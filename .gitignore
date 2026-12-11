@@ -1,0 +1,11 @@
+.tutor/
+clases/
+fotos/
+progreso.md
+vocabulario.md
+dashboard.html
+libros/
+.DS_Store
+__pycache__/
+.pytest_cache/
+.claude/settings.local.json
