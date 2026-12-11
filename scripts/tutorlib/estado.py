@@ -4,6 +4,7 @@ import subprocess
 from datetime import timedelta
 
 from tutorlib import anki, cli, curriculum, dias, errores, perfil, render, store, temas, vocab  # noqa: F401
+from tutorlib.errors import TutorError
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
 CLT = "нет служебных инструментов macOS: запусти «Обновить репетитора» в папке Espanol"
@@ -40,20 +41,28 @@ def _inferido_alto(state, cur) -> list[str]:
     return [t for t in cur if t in ids and temas.LEVELS.index(cur[t].nivel) == top]
 
 
-def plain(ctx, d) -> str:
-    cur = curriculum.load(ctx.curriculum_path)
+def _base(ctx, d, cur) -> list[tuple[str, str]]:
+    """Профиль, уровень и счет тем: общие строки plain и compacto."""
     s, p = d.state, d.state["perfil"]
-    today = dias.today(ctx)
     rows = [(k, _v(p.get(k))) for k in PERFIL_KEYS]
-    ob = perfil.onboarding(s)
-    rows.append(("onboarding", ob))
+    rows.append(("onboarding", perfil.onboarding(s)))
     if p.get("nivel"):
         info = temas.nivel_info(s, cur, ctx.cfg)
         rows += [("nivel_texto", temas.nivel_texto(info)), ("nivel_subir", "si" if info["sobre_umbral"] else "no")]
     else:
         rows += [("nivel_texto", temas.nivel_texto({"nivel": None})), ("nivel_subir", "no")]
+    est = list(temas.estados(s, cur).values())
+    rows.append(("temas", ", ".join(f"{x} {est.count(x)}" for x in temas.ESTADOS)))
+    return rows
+
+
+def plain(ctx, d) -> str:
+    cur = curriculum.load(ctx.curriculum_path)
+    s, p = d.state, d.state["perfil"]
+    today = dias.today(ctx)
+    rows = _base(ctx, d, cur)
+    ob = perfil.onboarding(s)
     est = temas.estados(s, cur)
-    rows.append(("temas", ", ".join(f"{x} {list(est.values()).count(x)}" for x in temas.ESTADOS)))
     tiempos = [t.id for lv in temas.LEVELS for t in cur.values()
                if t.nivel == lv and t.tipo == "tiempo" and not t.deprecated]
     rows.append(("tiempos", _v([f"{t}={est[t]}" for t in tiempos])))
@@ -106,15 +115,129 @@ def diag(ctx) -> str:
     return "\n".join(out)
 
 
-def cmd_estado(ctx, args, _stdin):
-    print(diag(ctx) if args.diag else plain(ctx, store.load(ctx)), file=ctx.out)
+def _palabra(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return "слово"
+    return "слова" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "слов"
+
+
+def _tema_errores(ctx, d, cur) -> str | None:
+    """Тема с наибольшим числом ошибок в последний день с ошибками за окно ERRORS_DAYS."""
+    desde = dias.today(ctx) - timedelta(days=ctx.cfg.ERRORS_DAYS)
+    by_day = {}
+    for e in d.errores:
+        if not e.get("tema"):
+            continue
+        day = dias.local_day(dias.parse_iso(e["t"]), ctx.tz, ctx.cfg.DAY_START_H)
+        if day >= desde:
+            by_day.setdefault(day, []).append(e)
+    if not by_day:
+        return None
+    count, last = {}, {}
+    for e in by_day[max(by_day)]:
+        tid = curriculum.resolve(cur, e["tema"]) or e["tema"]
+        count[tid] = count.get(tid, 0) + 1
+        last[tid] = max(last.get(tid, ""), e["t"])
+    tid = max(count, key=lambda x: (count[x], last[x]))
+    if tid in cur:
+        return cur[tid].es
+    return d.state["personales"].get(tid, {}).get("es")
+
+
+def apertura(ctx, d, anki_n, problema: str | None = None) -> str | None:
+    cur = curriculum.load(ctx.curriculum_path)
+    s = d.state
+    modo_anki = s["perfil"].get("vocab_modo") == "anki"
+    cap = ctx.cfg.OPENING_CAP
+    objs = []
+    k = min(anki_n or 0, cap) if modo_anki else min(vocab.count_due(d, ctx), cap)
+    if k > 0:
+        objs.append(f"{k} {_palabra(k)}" + (" в Anki" if modo_anki else ""))
+    tema = _tema_errores(ctx, d, cur)
+    if tema:
+        objs.append(f"{tema} из прошлого раза")
+    items = ["можно повторить " + " и ".join(objs)] if objs else []
+    listos = temas.luego_listos(s, cur, s["perfil"].get("nivel"))
+    if listos and listos[0] in cur:
+        items.append(f"уже по силам {cur[listos[0]].es} из «на потом»")
+    if perfil.onboarding(s) == "parcial":
+        items.append("можно продолжить знакомство")
+    prob = problema or next(iter(checks(ctx)), None) or (anki.linea_pendientes(d) if modo_anki and anki_n is None else None)
+    if prob:
+        items.append(prob.rstrip("."))
+    if not items:
+        return None
+    text = "; ".join(items)
+    return text[0].upper() + text[1:] + "."
+
+
+def compacto(ctx, d) -> str:
+    cur = curriculum.load(ctx.curriculum_path)
+    s = d.state
+    out = ["Состояние ученика:", *(f"{k}: {v}" for k, v in _base(ctx, d, cur))]
+    n = len(d.vocab["palabras"])
+    out.append(f"Слова: {n}" + (", расписание ведет Anki" if s["perfil"].get("vocab_modo") == "anki" else ""))
+    ob = perfil.onboarding(s)
+    if ob == "pendiente":
+        out.append("Знакомство не начато")
+    elif ob == "parcial":
+        parts = ["Знакомство не закончено"]
+        faltan = perfil.anketa_faltan(s)
+        if faltan:
+            parts.append("не заполнено: " + ", ".join(faltan))
+        pl = perfil.placement(s, cur)[-10:]
+        if pl:
+            parts.append("лесенка: " + ", ".join(f"{t} {lv} {'верно' if ok else 'неверно'}" for t, lv, ok in pl))
+        out.append("; ".join(parts))
+    out += checks(ctx)
+    return "\n".join(out)
+
+
+def hook(ctx, stdin_text: str) -> str:
+    try:
+        source = json.loads(stdin_text).get("source")
+    except (ValueError, AttributeError):
+        source = None
+    rules = (ctx.plugin / "rules" / "tutor.md").read_text(encoding="utf-8")
+    abre = source in ctx.cfg.APERTURA_SOURCES
+    try:
+        d = store.load(ctx)
+    except TutorError as e:
+        estado_txt = f"{e.line} (код {e.code})"
+        linea = estado_txt if abre else None
+    else:
+        estado_txt, linea = compacto(ctx, d), None
+        if abre:
+            anki_n, problema = None, None
+            if d.state["perfil"].get("vocab_modo") == "anki":
+                try:
+                    anki_n = anki.poll_due(ctx, d, ctx.cfg.ANKI_HOOK_TIMEOUT_S)
+                except anki.AnkiError as e:  # сюда доходит только чужой профиль
+                    problema = anki.linea(e, "")
+            linea = apertura(ctx, d, anki_n, problema)
+    canal = ctx.cfg.APERTURA_CANAL
+    contexto = rules + "\n\n" + estado_txt
+    if linea and canal in ("ambos", "contexto"):
+        contexto += "\n\nПервой фразой первого ответа скажи дословно: «" + linea + "»"
+    out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": contexto}}
+    if linea and canal in ("ambos", "system"):
+        out["systemMessage"] = linea
+    return json.dumps(out, ensure_ascii=False)
+
+
+def cmd_estado(ctx, args, stdin):
+    if args.hook:
+        print(hook(ctx, stdin or ""), file=ctx.out)
+    else:
+        print(diag(ctx) if args.diag else plain(ctx, store.load(ctx)), file=ctx.out)
     return 0
 
 
 def _setup(sub):
     p = sub.add_parser("estado")
     p.add_argument("--diag", action="store_true")
-    p.set_defaults(_func=cmd_estado)
+    p.add_argument("--hook", action="store_true")
+    p.set_defaults(_func=cmd_estado, _stdin=lambda a: a.hook)
 
 
 cli.register("estado", _setup)
