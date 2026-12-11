@@ -68,3 +68,12 @@ def ru_line():
 def cur(ctx):
     from tutorlib import curriculum
     return curriculum.load(ctx.curriculum_path)
+
+
+@pytest.fixture
+def poner_palabras(ctx):
+    from tutorlib import store, vocab  # импорт здесь: остальные тесты не падают, пока vocab.py нет
+    def poner(*items, clase_id=None):
+        store.write_cycle(ctx, lambda d: [vocab.add_or_merge(d.vocab, dict(i), "2026-12-11T10:00:00Z",
+                                                              "clase 2026-12-11", clase_id) for i in items])
+    return poner
