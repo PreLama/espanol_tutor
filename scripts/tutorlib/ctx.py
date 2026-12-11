@@ -91,7 +91,8 @@ def local_tz(env: Mapping[str, str]) -> tzinfo:
 
 
 def make_ctx(cfg: Config, env: Mapping[str, str], cwd: Path) -> Ctx:
+    from tutorlib.anki import Anki, http_transport  # внутри функции: anki импортирует store, тот - cli
     plugin = Path(__file__).resolve().parents[2]
     return Ctx(root=find_root(cwd, env), plugin=plugin, cfg=cfg,
-               clock=lambda: datetime.now(timezone.utc), tz=local_tz(env), anki=None,
+               clock=lambda: datetime.now(timezone.utc), tz=local_tz(env), anki=Anki(http_transport),
                curriculum_path=plugin / "curriculum/temas.json", out=sys.stdout)

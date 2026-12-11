@@ -10,11 +10,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 
 
-class NoAnki:
-    def call(self, action, timeout, **params):
-        raise AssertionError("Anki в тестах до задачи 15 не вызывается")
-
-
 @pytest.fixture
 def tdir(tmp_path):
     d = tmp_path / "Espanol"
@@ -29,11 +24,25 @@ def cfg():
 
 
 @pytest.fixture
-def ctx(tdir, cfg):
+def fake_anki():
+    from fakes import FakeAnki
+    return FakeAnki()
+
+
+@pytest.fixture(autouse=True)
+def sin_pgrep(monkeypatch):
+    from tutorlib import anki
+    monkeypatch.setattr(anki, "anki_corriendo", lambda: False)
+
+
+@pytest.fixture
+def ctx(tdir, cfg, fake_anki):
+    from tutorlib.anki import Anki
     from tutorlib.ctx import Ctx
+    fake_anki.lock = tdir / ".tutor" / "lock"
     return Ctx(root=tdir, plugin=REPO, cfg=cfg,
                clock=lambda: datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc),
-               tz=ZoneInfo("Europe/Madrid"), anki=NoAnki(),
+               tz=ZoneInfo("Europe/Madrid"), anki=Anki(fake_anki),
                curriculum_path=REPO / "tests/fixtures/temas_min.json", out=io.StringIO())
 
 
