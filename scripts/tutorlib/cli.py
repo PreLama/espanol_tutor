@@ -12,7 +12,7 @@ from tutorlib.ctx import Config, Ctx, make_ctx
 from tutorlib.errors import BAD_CALL, INTERNAL, TutorError
 
 _SUBCOMMANDS: dict[str, Callable] = {}
-COMMAND_MODULES: tuple[str, ...] = ("tutorlib.temas", "tutorlib.perfil")
+COMMAND_MODULES: tuple[str, ...] = ("tutorlib.temas", "tutorlib.perfil", "tutorlib.errores")
 
 
 def register(name: str, setup: Callable[[argparse._SubParsersAction], None]) -> None:

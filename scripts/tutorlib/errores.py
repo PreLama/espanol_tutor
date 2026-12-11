@@ -1,0 +1,103 @@
+"""Результаты упражнений и журнал ошибок; resultado, error (дизайн 5.3, 5.4)."""
+from collections import Counter
+from datetime import date
+
+from tutorlib import cli, curriculum, store, temas
+from tutorlib.dias import local_day, parse_iso, utc_iso
+from tutorlib.errors import BAD_CALL, TutorError
+
+SUBTIPOS = ("forma", "uso", "eleccion_tiempo", "concordancia", "regimen", "lexico", "calco", "ortografia")
+
+
+def add(d: store.Datos, items: list[tuple[str, str | None]], t: str, clase_id: str | None) -> None:
+    d.errores.extend({"t": t, "sub": s, "tema": tm, "clase_id": clase_id} for s, tm in items)
+
+
+def por_tema(d, desde: date, tz, start_hour: int, cur: dict | None = None) -> dict[str, int]:
+    c = Counter()
+    for e in d.errores:
+        tm = e.get("tema")
+        if tm and local_day(parse_iso(e["t"]), tz, start_hour) >= desde:
+            c[(cur and curriculum.resolve(cur, tm)) or tm] += 1
+    return dict(c)
+
+
+def por_subtipo(d) -> dict[str, int]:
+    return dict(Counter(e["sub"] for e in d.errores))
+
+
+def _check_sub(s: str) -> None:
+    if s not in SUBTIPOS:
+        raise TutorError(BAD_CALL, f"неизвестный подтип {s}, подтипы: {', '.join(SUBTIPOS)}")
+
+
+def _tema(state, cur, raw: str) -> str:
+    tid = temas.resolve_id(state, cur, raw)
+    if tid is None:
+        raise TutorError(BAD_CALL, f"неизвестная тема {raw}: найди id через tutor tema buscar <текст>")
+    return tid
+
+
+def cmd_resultado(ctx, args, _stdin):
+    cur = curriculum.load(ctx.curriculum_path)
+
+    def mutate(d):
+        tid = _tema(d.state, cur, args.tema)
+        for s in args.error + args.extra:
+            _check_sub(s)
+        if args.r == "ok" and args.error:
+            raise TutorError(BAD_CALL, "при ok ошибок целевой конструкции нет, побочные - через --extra")
+        if args.placement and tid.startswith("p:"):
+            raise TutorError(BAD_CALL, "в лесенке - только темы справочника")
+        if args.placement and args.r != "ok" and not args.error:
+            raise TutorError(BAD_CALL, "в лесенке неверный ответ пишется с подтипом: "
+                                       "tutor resultado <тема> fallo --placement --error <подтип>")
+        temas.canon(d.state, cur)
+        t = utc_iso(ctx.clock())
+        estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz)
+        items = [(s, tid) for s in args.error] + [(s, None) for s in args.extra]
+        add(d, items, t, None)
+        return f"записано: {tid} {args.r}, статус {estado}" + (f", ошибок {len(items)}" if items else "")
+
+    line, marks = store.write_cycle(ctx, mutate)
+    print("\n".join([line, *marks]), file=ctx.out)
+    return 0
+
+
+def cmd_error(ctx, args, _stdin):
+    cur = curriculum.load(ctx.curriculum_path)
+
+    def mutate(d):
+        items = []
+        for raw in args.items:
+            s, at, tm = raw.partition("@")
+            _check_sub(s)
+            if at and not tm:
+                raise TutorError(BAD_CALL, "пустая тема после @; форма: tutor error подтип[@тема] ...")
+            items.append((s, _tema(d.state, cur, tm) if at else None))
+        add(d, items, utc_iso(ctx.clock()), None)
+        return f"записано ошибок: {len(items)}"
+
+    line, marks = store.write_cycle(ctx, mutate)
+    print("\n".join([line, *marks]), file=ctx.out)
+    return 0
+
+
+def _setup_resultado(sub):
+    p = sub.add_parser("resultado")
+    p.add_argument("tema")
+    p.add_argument("r", choices=("ok", "fallo", "pista"))
+    p.add_argument("--error", nargs="+", action="extend", default=[])
+    p.add_argument("--extra", nargs="+", action="extend", default=[])
+    p.add_argument("--placement", action="store_true")
+    p.set_defaults(_func=cmd_resultado)
+
+
+def _setup_error(sub):
+    p = sub.add_parser("error")
+    p.add_argument("items", nargs="+")
+    p.set_defaults(_func=cmd_error)
+
+
+cli.register("resultado", _setup_resultado)
+cli.register("error", _setup_error)
