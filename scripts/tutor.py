@@ -1,0 +1,55 @@
+# /// script
+# requires-python = "==3.12.*"
+# dependencies = ["fsrs==6.3.4"]
+# ///
+import sys
+
+LOCK_WAIT_S = 5  # 5.2: окно повторов замка, с
+SNAPSHOT_EVERY_H = 6  # 5.2: снимок, если самый свежий старше, ч
+SNAPSHOT_KEEP = 10  # 5.2: сколько снимков хранить
+DAY_START_H = 4  # 5.2: граница дня, ч
+FIELD_MAX = 200  # 5.2, выбор билдера: лимит текстового поля
+RESUMEN_MAX = 3000  # 5.2, выбор билдера: лимит resumen_md
+CLASE_MAX = 9000  # 5.5: весь JSON clase, чтобы вызов был короче 10 000 символов
+SEARCH_LIMIT = 5  # выбор билдера: кандидатов tema buscar
+PRACTICANDO_MIN = 2  # 5.3
+DOMINADO_LAST = 5  # 5.3
+DOMINADO_OK = 4  # 5.3
+DOMINADO_DAYS = 2  # 5.3
+ROLLBACK_LAST = 3  # 5.3
+ROLLBACK_FAIL = 2  # 5.3
+LEVEL_MIN_CHECKED = 10  # 5.3
+LEVEL_UP_PCT = 70  # 5.3, выбор билдера: порог предложения повышения, %
+ERRORS_DAYS = 14  # 5.4: «за 2 недели»
+OLD_TOPIC_DAYS = 21  # 5.4, выбор билдера: «давняя тема»
+NEW_PER_DAY = 10  # 5.6
+SESSION_MAX = 15  # 5.6
+OPENING_CAP = 10  # 6.2
+ANKI_TIMEOUT_S = 3  # 5.6: «2-3 с»
+ANKI_HOOK_TIMEOUT_S = 1  # 5.5: короче 2-3 с
+CONTEXT_MAX = 8000  # 6.1
+LOG_TAIL = 20  # 5.5, выбор билдера: строк log.txt в --diag
+APERTURA_CANAL = "ambos"  # 6.2: ambos, system или contexto, меняется по итогам 9.3
+APERTURA_SOURCES = ("startup",)  # 5.5: добавить "resume", если так покажет 9.3
+
+
+def config():
+    from tutorlib.ctx import Config
+    return Config(**{n: globals()[n] for n in Config.__dataclass_fields__})
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # JSON estado --hook не зависит от локали процесса
+    try:
+        from tutorlib import cli
+        cfg = config()
+    except Exception:
+        # код 1 обертка приняла бы за промах кеша uv и пошла бы в сеть (5.5)
+        print("внутренняя ошибка репетитора: не загрузились его файлы. "
+              "Запусти «Обновить репетитора» в папке Espanol (код 13)")
+        return 13
+    return cli.main(sys.argv[1:], cfg)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

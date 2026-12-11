@@ -1,0 +1,64 @@
+import contextlib
+import io
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+class NoAnki:
+    def call(self, action, timeout, **params):
+        raise AssertionError("Anki в тестах до задачи 15 не вызывается")
+
+
+@pytest.fixture
+def tdir(tmp_path):
+    d = tmp_path / "Espanol"
+    (d / ".tutor").mkdir(parents=True)
+    return d
+
+
+@pytest.fixture
+def cfg():
+    import tutor
+    return tutor.config()
+
+
+@pytest.fixture
+def ctx(tdir, cfg):
+    from tutorlib.ctx import Ctx
+    return Ctx(root=tdir, plugin=REPO, cfg=cfg,
+               clock=lambda: datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc),
+               tz=ZoneInfo("Europe/Madrid"), anki=NoAnki(),
+               curriculum_path=REPO / "tests/fixtures/temas_min.json", out=io.StringIO())
+
+
+@pytest.fixture
+def run(ctx, cfg):
+    from tutorlib import cli
+
+    def _run(*argv, stdin=None):
+        ctx.out = io.StringIO()
+        with contextlib.redirect_stdout(ctx.out):
+            code = cli.main(list(argv), cfg, ctx_factory=lambda: ctx, stdin=io.StringIO(stdin or ""))
+        return code, ctx.out.getvalue()
+    return _run
+
+
+BAD = ("usage:", "unrecognized arguments", "invalid choice", "are required", "expected one argument",
+       "invalid int value", "traceback")
+
+
+@pytest.fixture
+def ru_line():
+    def check(out, code):
+        end = f" (код {code})\n"
+        assert out.count("\n") == 1 and out.endswith(end), out
+        assert re.search("[а-я]", out.removesuffix(end)), out
+        assert not any(b in out.lower() for b in BAD), out
+        return out
+    return check

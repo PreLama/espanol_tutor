@@ -1,0 +1,40 @@
+import dataclasses
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from conftest import REPO
+from tutorlib.ctx import find_root, local_tz, make_ctx
+from tutorlib.errors import BAD_CALL, INSTALL, INTERNAL, REFUSED, TutorError
+
+CONSTANTS = {
+    "LOCK_WAIT_S": 5, "SNAPSHOT_EVERY_H": 6, "SNAPSHOT_KEEP": 10, "DAY_START_H": 4,
+    "FIELD_MAX": 200, "RESUMEN_MAX": 3000, "CLASE_MAX": 9000, "SEARCH_LIMIT": 5,
+    "PRACTICANDO_MIN": 2, "DOMINADO_LAST": 5, "DOMINADO_OK": 4, "DOMINADO_DAYS": 2,
+    "ROLLBACK_LAST": 3, "ROLLBACK_FAIL": 2, "LEVEL_MIN_CHECKED": 10, "LEVEL_UP_PCT": 70,
+    "ERRORS_DAYS": 14, "OLD_TOPIC_DAYS": 21, "NEW_PER_DAY": 10, "SESSION_MAX": 15,
+    "OPENING_CAP": 10, "ANKI_TIMEOUT_S": 3, "ANKI_HOOK_TIMEOUT_S": 1, "CONTEXT_MAX": 8000,
+    "LOG_TAIL": 20, "APERTURA_CANAL": "ambos", "APERTURA_SOURCES": ("startup",),
+}
+HEADER = '# /// script\n# requires-python = "==3.12.*"\n# dependencies = ["fsrs==6.3.4"]\n# ///\n'
+def test_header_and_constants(cfg):
+    import tutor
+    assert (REPO / "scripts/tutor.py").read_text().startswith(HEADER)
+    assert {n: v for n, v in vars(tutor).items() if n.isupper()} == CONSTANTS == dataclasses.asdict(cfg)
+def test_tutor_error():
+    e = TutorError(11, "замок занят")
+    assert (e.code, e.line, BAD_CALL, REFUSED, INSTALL, INTERNAL) == (11, "замок занят", 10, 11, 12, 13)
+def test_find_root(tdir, tmp_path):
+    nested = tdir / "clases" / "a"; nested.mkdir(parents=True)
+    assert find_root(nested, {}) == tdir and find_root(Path("/"), {"TUTOR_DIR": str(tdir)}) == tdir
+    with pytest.raises(TutorError) as e: find_root(tmp_path, {})
+    assert (e.value.code, e.value.line) == (12, "нет папки репетитора: открой Claude в папке Espanol")
+def test_make_ctx_and_tz(tdir, cfg):
+    c = make_ctx(cfg, {"TUTOR_DIR": str(tdir), "TZ": "Asia/Tokyo"}, Path("/"))
+    assert (c.root, c.tdir, c.plugin, c.cfg, c.cmd, c.out) == (tdir, tdir / ".tutor", REPO, cfg, "-", sys.stdout)
+    assert c.tz == ZoneInfo("Asia/Tokyo") and c.clock().utcoffset() == timedelta(0)
+    assert local_tz({}).utcoffset(datetime.now()) is not None
+    assert local_tz({"TZ": "JST-9"}).utcoffset(datetime.now()) is not None  # негодный TZ пропускается
