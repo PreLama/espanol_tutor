@@ -1,7 +1,7 @@
 """Карточки словаря: дубликаты, слияние, удаление (дизайн 5.6)."""
 from fsrs import Card, Rating, Scheduler
 
-from tutorlib import cli, dias, store, textin
+from tutorlib import anki, cli, dias, store, textin
 from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 SCHEDULER = Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
@@ -150,9 +150,13 @@ def cmd_quitar(ctx, args, _stdin):
         textin.dup_key(es)
     except textin.Invalid as e:
         raise TutorError(BAD_CALL, e.msg) from None
-    card, marks = store.write_cycle(ctx, lambda d: quitar(d.vocab, es))
-    # точка расширения задачи 16: anki.delete_note(card) вне замка
-    print("\n".join([f"удалено: {card['es']}", *marks]), file=ctx.out)
+    (card, modo), marks = store.write_cycle(ctx, lambda d: (quitar(d.vocab, es), d.state["perfil"].get("vocab_modo")))
+    lines = [f"удалено: {card['es']}", *marks]
+    if modo == "anki" and card.get("anki_id"):
+        msg = anki.delete_note(ctx, card["anki_id"], card["es"])  # вне замка
+        if msg:
+            lines.append(msg)
+    print("\n".join(lines), file=ctx.out)
     return 0
 
 

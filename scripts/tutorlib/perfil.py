@@ -1,7 +1,7 @@
 """Профиль ученика и знакомство; perfil set (дизайн 5.2, 5.3)."""
 from typing import Callable
 
-from tutorlib import cli, curriculum, store, temas, textin
+from tutorlib import anki, cli, curriculum, store, temas, textin
 from tutorlib.errors import BAD_CALL, TutorError
 
 ANKETA = ("nombre", "escuela", "nivel_curso", "estudia", "objetivos")
@@ -76,9 +76,11 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
     if "onboarding" in vals and not (vals.get("nivel") or vals.get("nivel_curso") or p.get("nivel")):
         raise TutorError(BAD_CALL, "onboarding=listo только с уровнем: perfil set nivel=A2 onboarding=listo")
     antes = p.get("onboarding") == "listo"
+    if p.get("vocab_modo") == "anki" and vals.get("vocab_modo") == "builtin":
+        anki.volver_a_builtin(d.vocab)  # под замком, вместе со сменой режима (5.6)
     for k, v in vals.items():
         if k != "onboarding":
-            p[k] = v  # точка расширения задачи 16: смена vocab_modo переводит слова здесь, под замком
+            p[k] = v
     if not antes:
         nivel = vals.get("nivel") or vals.get("nivel_curso")
         if "nivel_curso" in vals and "nivel" not in vals:
@@ -123,10 +125,11 @@ def cmd_perfil_set(ctx, args, _stdin):
             raise TutorError(BAD_CALL, f"в паре нет знака «=»; {FORMA}")
         pairs.append((k, v))
     cur = curriculum.load(ctx.curriculum_path)
-    # точка расширения задачи 16: проверка Anki до замка при vocab_modo=anki
+    a_anki = dict(pairs).get("vocab_modo") == "anki" and store.load(ctx).state["perfil"].get("vocab_modo") != "anki"
+    if a_anki:
+        anki.precheck_switch(ctx)  # до замка: отказ отменяет весь вызов
     lines, marks = store.write_cycle(ctx, lambda d: set_fields(d, cur, pairs, ctx))
-    # точка расширения задачи 16: отправка слов в Anki после записи
-    print("\n".join([*lines, *marks]), file=ctx.out)
+    print("\n".join([*lines, *marks, *(anki.send_pending(ctx) if a_anki else [])]), file=ctx.out)
     return 0
 
 

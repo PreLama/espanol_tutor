@@ -3,7 +3,7 @@ import json
 import subprocess
 from datetime import timedelta
 
-from tutorlib import cli, curriculum, dias, errores, perfil, render, store, temas, vocab  # noqa: F401
+from tutorlib import anki, cli, curriculum, dias, errores, perfil, render, store, temas, vocab  # noqa: F401
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
 CLT = "нет служебных инструментов macOS: запусти «Обновить репетитора» в папке Espanol"
@@ -72,7 +72,7 @@ def plain(ctx, d) -> str:
     if ob != "listo":
         rows.append(("anketa_faltan", _v(perfil.anketa_faltan(s))))
         rows.append(("placement", _v([f"{t} {lv} {'ok' if ok else 'fallo'}" for t, lv, ok in perfil.placement(s, cur)])))
-    rows += [("aviso", a) for a in checks(ctx)]
+    rows += [("aviso", a) for a in [*checks(ctx), anki.linea_pendientes(d)] if a]
     return "\n".join(f"{k}: {v}" for k, v in rows)
 
 

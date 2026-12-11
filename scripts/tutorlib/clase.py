@@ -4,7 +4,7 @@ import hashlib
 import json
 from datetime import date
 
-from tutorlib import cli, curriculum, dias, errores, store, temas, textin, vocab
+from tutorlib import anki, cli, curriculum, dias, errores, store, temas, textin, vocab
 from tutorlib.errors import BAD_CALL, TutorError
 
 EJEMPLO = ('{"unidad": "5", "palabras": [{"es": "el billete", "ru": ["билет"], '
@@ -251,8 +251,7 @@ def cmd_clase(ctx, args, stdin):
     if n.get("ya"):
         print("уже записано", file=ctx.out)
         return 0
-    print("\n".join([_resumen(n), *marks]), file=ctx.out)
-    # точка расширения задачи 16: anki.send_pending(ctx) вне замка
+    print("\n".join([_resumen(n), *marks, *anki.send_pending(ctx)]), file=ctx.out)  # Anki - вне замка
     return 0
 
 

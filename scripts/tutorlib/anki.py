@@ -7,7 +7,8 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-from tutorlib import store
+from tutorlib import cli, store
+from tutorlib.errors import REFUSED, TutorError
 
 URL = "http://127.0.0.1:8765/"
 MODEL = "Espanol tutor"
@@ -73,11 +74,10 @@ class Anki:
         self.transport = transport
 
     def call(self, action: str, timeout: float, **params) -> Any:
-        import tutorlib.anki as mod  # шов anki_corriendo подменяется в тестах
         try:
             data = self.transport({"action": action, "version": 6, "params": params}, timeout)
         except AnkiError as e:
-            if e.kind == "cerrado" and mod.anki_corriendo():
+            if e.kind == "cerrado" and anki_corriendo():  # имя модуля: тесты подменяют шов
                 raise AnkiError("sin_addon") from None
             raise
         err = data.get("error")
@@ -143,3 +143,149 @@ def buscar_nota(ctx, es: str) -> int | None:
     infos = ctx.anki.call("notesInfo", t, notes=ids) or []
     hits = [i["noteId"] for i in infos if i and html.unescape(i["fields"]["es"]["value"]) == es]
     return min(hits) if hits else None
+
+
+def pendientes(vocab) -> list[dict]:
+    return sorted((p for p in vocab["palabras"] if not p.get("anki_id") and not p.get("anki_borrada")),
+                  key=lambda p: -p.get("id", 0))
+
+
+def linea_pendientes(d) -> str | None:
+    if d.state["perfil"].get("vocab_modo") == "anki" and pendientes(d.vocab):
+        return "есть слова для Anki: открой Anki и скажи «повторим слова»"
+    return None
+
+
+def _anki(d) -> bool:
+    return d.state["perfil"].get("vocab_modo") == "anki"
+
+
+def _mazo(d) -> str:
+    return d.state["perfil"].get("anki_mazo") or "Espanol"
+
+
+def _guardar_id(ctx, pid: int, nid: int | None, borrada: bool = False) -> None:
+    def mutate(x):
+        for p in x.vocab["palabras"]:
+            if p["id"] == pid:
+                p["anki_id"], p["anki_borrada"] = nid, borrada
+    store.write_cycle(ctx, mutate)
+
+
+def _enviar(ctx, d) -> int:
+    t = ctx.cfg.ANKI_TIMEOUT_S
+    unidad = d.state["perfil"].get("unidad")
+    tags = ["tutor"] + ([f"unidad_{str(unidad).replace(' ', '_')}"] if unidad else [])
+    n = 0
+    for p in pendientes(d.vocab):
+        try:
+            nid = ctx.anki.call("addNote", t, note={"deckName": _mazo(d), "modelName": MODEL,
+                                                    "fields": campos(p), "tags": tags})
+        except AnkiError as e:
+            if "duplicate" not in e.detail:
+                raise
+            nid = buscar_nota(ctx, p["es"])
+            if nid is None:
+                continue
+        _guardar_id(ctx, p["id"], nid)  # каждый id сразу на диск: обрыв не теряет отправленное
+        n += 1
+    return n
+
+
+def _log(ctx, e) -> None:
+    cli.log_failure(ctx.root, "anki", 0, e)
+
+
+def send_pending(ctx) -> list[str]:
+    d = store.load(ctx)
+    if not _anki(d) or not pendientes(d.vocab):
+        return []
+    try:
+        ensure_ready(ctx, d)
+        n = _enviar(ctx, store.load(ctx))
+    except AnkiError as e:
+        _log(ctx, e)
+        return [linea(e, "слова отправятся в Anki позже")]
+    return [f"в Anki отправлено слов: {n}"] if n else []
+
+
+def repasar(ctx) -> str:
+    d = store.load(ctx)
+    if not _anki(d):
+        raise TutorError(REFUSED, "словарь ведется в чате: скажи «повторим слова»")
+    t = ctx.cfg.ANKI_TIMEOUT_S
+    try:
+        ensure_ready(ctx, d)
+        n = _enviar(ctx, store.load(ctx))
+        d = store.load(ctx)
+        words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
+        infos = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
+        fixes = {}
+        for p, info in zip(words, infos):
+            if not info:
+                nid = buscar_nota(ctx, p["es"])
+                fixes[p["id"]] = (nid, nid is None)
+
+        def mutate(x):
+            for p in x.vocab["palabras"]:
+                if p["id"] in fixes:
+                    p["anki_id"], p["anki_borrada"] = fixes[p["id"]]
+        if fixes:
+            store.write_cycle(ctx, mutate)
+        ctx.anki.call("guiDeckReview", t, name=_mazo(d))
+    except AnkiError as e:
+        _log(ctx, e)
+        return linea(e, "открой Anki и повтори")
+    return f"открыл повторение колоды {_mazo(d)} в Anki" + (f", отправлено слов: {n}" if n else "")
+
+
+def poll_due(ctx, d, timeout) -> int | None:
+    if not _anki(d):
+        return None
+    try:
+        check_perfil(ctx, d, timeout)
+        q = termino("deck", _mazo(d)) + " is:due -is:suspended -is:buried"
+        return len(ctx.anki.call("findCards", timeout, query=q) or [])
+    except AnkiError as e:
+        if e.kind == "perfil":
+            raise
+        return None
+
+
+def precheck_switch(ctx) -> None:
+    t = ctx.cfg.ANKI_TIMEOUT_S
+    try:
+        check_acceso(ctx, t)
+        check_perfil(ctx, store.load(ctx), t)
+    except AnkiError as e:
+        if e.kind in ("cerrado", "timeout"):
+            raise TutorError(REFUSED, "открой Anki и попроси переключить снова") from None
+        raise TutorError(REFUSED, LINEAS[e.kind].format(perfil=e.detail)) from None
+
+
+def delete_note(ctx, note_id: int, es: str) -> str | None:
+    try:
+        check_perfil(ctx, store.load(ctx), ctx.cfg.ANKI_TIMEOUT_S)
+        ctx.anki.call("deleteNotes", ctx.cfg.ANKI_TIMEOUT_S, notes=[note_id])
+    except AnkiError as e:
+        _log(ctx, e)
+        return f"удали слово {es} и в Anki"
+    return None
+
+
+def volver_a_builtin(vocab) -> None:
+    for p in vocab["palabras"]:
+        p.update(fsrs=None, primer_repaso=None, dir="es_ru")
+
+
+def cmd_repasar(ctx, args, _stdin):
+    print(repasar(ctx), file=ctx.out)
+    return 0
+
+
+def _setup(sub):
+    g = sub.add_parser("anki").add_subparsers(dest="anki_cmd", required=True)
+    g.add_parser("repasar").set_defaults(_func=cmd_repasar)
+
+
+cli.register("anki", _setup)
