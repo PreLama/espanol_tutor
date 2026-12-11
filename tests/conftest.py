@@ -77,3 +77,25 @@ def poner_palabras(ctx):
         store.write_cycle(ctx, lambda d: [vocab.add_or_merge(d.vocab, dict(i), "2026-12-11T10:00:00Z",
                                                               "clase 2026-12-11", clase_id) for i in items])
     return poner
+
+
+@pytest.fixture
+def plugin_tpl(tmp_path):
+    p = tmp_path / "plugin"
+    (p / "templates").mkdir(parents=True)
+    (p / "templates/claude_md_block.md").write_text("Правило один.\nПравило два.\n", encoding="utf-8")
+    return p
+
+
+@pytest.fixture
+def arbol():
+    return lambda root: {str(p.relative_to(root)): p.read_bytes() for p in Path(root).rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def cur_sint():
+    from tutorlib.curriculum import Tema
+    rows = [("presente", "A1", "tiempo"), ("articulos", "A1", "gramatica"), ("ser_estar", "A1", "contraste"),
+            ("indefinido", "A2", "tiempo"), ("ir_a", "A2", "gramatica"), ("imperativo", "B1", "gramatica"),
+            ("subj_imperf", "B2", "tiempo")]
+    return {i: Tema(id=i, es=i, ru=i, nivel=n, tipo=t, suma="x", fuente="test") for i, n, t in rows}
