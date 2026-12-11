@@ -62,3 +62,9 @@ def ru_line():
         assert not any(b in out.lower() for b in BAD), out
         return out
     return check
+
+
+@pytest.fixture
+def cur(ctx):
+    from tutorlib import curriculum
+    return curriculum.load(ctx.curriculum_path)

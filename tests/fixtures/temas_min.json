@@ -1,0 +1,138 @@
+[
+  {
+    "id": "presente",
+    "es": "Presente de indicativo",
+    "ru": "Настоящее время",
+    "alias": [
+      "presente regular"
+    ],
+    "nivel": "A1",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "ser_estar",
+    "es": "Ser y estar",
+    "ru": "Ser и estar",
+    "alias": [
+      "ser/estar"
+    ],
+    "nivel": "A1",
+    "tipo": "contraste",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "saludar",
+    "es": "Saludar y presentarse",
+    "ru": "Приветствие и знакомство",
+    "alias": [],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "indefinido",
+    "es": "Pretérito indefinido",
+    "ru": "Прошедшее завершенное",
+    "alias": [
+      "indefinido",
+      "pretérito perfecto simple",
+      "простое прошедшее"
+    ],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "imperfecto",
+    "es": "Pretérito imperfecto",
+    "ru": "Прошедшее незавершенное",
+    "alias": [],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "indefinido_irreg",
+    "es": "Indefinido: formas irregulares",
+    "ru": "Неправильные формы indefinido",
+    "alias": [],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "indefinido"
+    ],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "por_para",
+    "es": "Por y para",
+    "ru": "Por и para",
+    "alias": [
+      "por/para"
+    ],
+    "nivel": "A2",
+    "tipo": "contraste",
+    "requiere": [],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "indef_imperf",
+    "es": "Indefinido o imperfecto",
+    "ru": "Indefinido или imperfecto",
+    "alias": [],
+    "nivel": "B1",
+    "tipo": "contraste",
+    "requiere": [
+      "indefinido",
+      "imperfecto"
+    ],
+    "suma": "x",
+    "fuente": "test",
+    "ru_trampas": "в русском одно прошедшее время, поэтому выбор между indefinido и imperfecto непривычен"
+  },
+  {
+    "id": "subj_presente",
+    "es": "Presente de subjuntivo",
+    "ru": "Настоящее сослагательного",
+    "alias": [],
+    "nivel": "B1",
+    "tipo": "tiempo",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "x",
+    "fuente": "test"
+  },
+  {
+    "id": "pasado_simple",
+    "es": "Pasado simple",
+    "ru": "Простое прошедшее (старое)",
+    "alias": [],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "x",
+    "fuente": "test",
+    "deprecated": true,
+    "reemplazo": "indefinido"
+  }
+]
