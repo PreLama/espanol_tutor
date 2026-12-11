@@ -89,13 +89,31 @@ def checks(ctx) -> list[str]:
     return out
 
 
+def diag(ctx) -> str:
+    parts = ctx.plugin.parts
+    cached = any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
+    out = [f"plugin: {ctx.plugin.name if cached else 'dev'}"]
+    try:
+        v = json.loads((ctx.tdir / "state.json").read_text(encoding="utf-8")).get("schema_version", "-")
+    except FileNotFoundError:
+        v = "нет"
+    except (OSError, ValueError, AttributeError):
+        v = "не читается"
+    out.append(f"schema_version: {v}")
+    log = ctx.tdir / "log.txt"
+    tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-ctx.cfg.LOG_TAIL:] if log.exists() else []
+    out += ["log.txt:", *tail] if tail else ["log.txt: пусто"]
+    return "\n".join(out)
+
+
 def cmd_estado(ctx, args, _stdin):
-    print(plain(ctx, store.load(ctx)), file=ctx.out)
+    print(diag(ctx) if args.diag else plain(ctx, store.load(ctx)), file=ctx.out)
     return 0
 
 
 def _setup(sub):
     p = sub.add_parser("estado")
+    p.add_argument("--diag", action="store_true")
     p.set_defaults(_func=cmd_estado)
 
 
