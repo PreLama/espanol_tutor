@@ -1,0 +1,140 @@
+"""Профиль ученика и знакомство; perfil set (дизайн 5.2, 5.3)."""
+from typing import Callable
+
+from tutorlib import cli, curriculum, store, temas, textin
+from tutorlib.errors import BAD_CALL, TutorError
+
+ANKETA = ("nombre", "escuela", "nivel_curso", "estudia", "objetivos")
+OBJETIVOS = ("vida", "dele", "trabajo", "viajes")
+FORMA = "форма: perfil set поле=значение ..."
+ESPANOL_POR_NIVEL = {"A1": "ru", "A2": "ru", "B1": "mixto", "B2": "es"}
+
+
+def _one_of(*allowed: str) -> Callable[[str], str]:
+    def parse(v: str) -> str:
+        if v not in allowed:
+            raise textin.Invalid("допустимо " + ", ".join(allowed))
+        return v
+    return parse
+
+
+def _objetivos(v: str) -> list[str]:
+    out = []
+    for x in (p.strip() for p in v.split(",")):
+        if x not in OBJETIVOS:
+            raise textin.Invalid("допустимо через запятую " + ", ".join(OBJETIVOS))
+        if x not in out:
+            out.append(x)
+    return out
+
+
+_text = lambda v: v
+FIELDS: dict[str, Callable[[str], object]] = {
+    "nombre": _text, "genero": _one_of("f", "m"), "trato": _one_of("ty", "vy"),
+    "escuela": _text, "nivel_curso": _one_of(*temas.LEVELS), "unidad": _text, "estudia": _text,
+    "objetivos": _objetivos, "trabajo": _text,
+    "nivel": _one_of(*temas.LEVELS), "espanol": _one_of("ru", "mixto", "es"),
+    "vocab_modo": _one_of("builtin", "anki"), "anki_mazo": _text, "anki_perfil": _text,
+    "onboarding": _one_of("listo"),
+}
+
+
+def _parse(pairs, cfg) -> dict[str, object]:
+    vals = {}
+    for k, v in pairs:
+        if k not in FIELDS:
+            raise TutorError(BAD_CALL, f"неизвестное поле {k}, поля: {', '.join(FIELDS)}; {FORMA}")
+        try:
+            vals[k] = FIELDS[k](textin.field(v, k, cfg.FIELD_MAX))
+        except textin.Invalid as e:
+            msg = e.msg if e.msg.startswith(k) else f"{k}: {e.msg}"
+            raise TutorError(BAD_CALL, f"{msg}; {FORMA}") from None
+    return vals
+
+
+def apply_inferido(state, cur, nivel) -> None:
+    top = temas.LEVELS.index(nivel)
+    for t in cur.values():
+        if t.deprecated:
+            continue
+        e = state["temas"].get(t.id)
+        if temas.LEVELS.index(t.nivel) < top:
+            if e is None or (not e["bases"] and not e["res"]):
+                e = temas.entry(state, t.id)
+                e["estado"], e["bases"] = "visto", ["inferido"]
+        elif e is not None and "inferido" in e["bases"]:
+            e["bases"] = [b for b in e["bases"] if b != "inferido"]
+            if not e["bases"] and e["estado"] == "visto":
+                e["estado"] = "nuevo"
+
+
+def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[str]:
+    state = d.state
+    temas.canon(state, cur)
+    vals = _parse(pairs, ctx.cfg)
+    p = state["perfil"]
+    if "onboarding" in vals and not (vals.get("nivel") or vals.get("nivel_curso") or p.get("nivel")):
+        raise TutorError(BAD_CALL, "onboarding=listo только с уровнем: perfil set nivel=A2 onboarding=listo")
+    antes = p.get("onboarding") == "listo"
+    for k, v in vals.items():
+        if k != "onboarding":
+            p[k] = v  # точка расширения задачи 16: смена vocab_modo переводит слова здесь, под замком
+    if not antes:
+        nivel = vals.get("nivel") or vals.get("nivel_curso")
+        if "nivel_curso" in vals and "nivel" not in vals:
+            p["nivel"] = nivel
+        if nivel:
+            apply_inferido(state, cur, nivel)
+            if "espanol" not in vals:
+                p["espanol"] = ESPANOL_POR_NIVEL[nivel]
+    if "onboarding" in vals:
+        p["onboarding"] = "listo"
+    return ["профиль записан: " + ", ".join(vals)]
+
+
+def onboarding(state) -> str:
+    p = state["perfil"]
+    if p.get("onboarding") == "listo":
+        return "listo"
+    filled = any(p.get(k) not in (None, []) for k in (*ANKETA, "trabajo", "genero", "nivel"))
+    pl = any(r.get("pl") for e in state["temas"].values() for r in e.get("res", []))
+    return "parcial" if filled or p.get("trato", "ty") != "ty" or pl else "pendiente"
+
+
+def anketa_faltan(state) -> list[str]:
+    p = state["perfil"]
+    out = [k for k in ANKETA if p.get(k) in (None, [])]
+    if "trabajo" in (p.get("objetivos") or []) and not p.get("trabajo"):
+        out.append("trabajo")
+    return out
+
+
+def placement(state, cur) -> list[tuple[str, str, bool]]:
+    rows = [(r["t"], tid, r["r"] == "ok") for tid, e in state["temas"].items() if tid in cur
+            for r in e.get("res", []) if r.get("pl")]
+    return [(tid, cur[tid].nivel, ok) for _, tid, ok in sorted(rows, key=lambda x: x[0])]
+
+
+def cmd_perfil_set(ctx, args, _stdin):
+    pairs = []
+    for raw in args.pares:
+        k, eq, v = raw.partition("=")
+        if not eq:
+            raise TutorError(BAD_CALL, f"в паре нет знака «=»; {FORMA}")
+        pairs.append((k, v))
+    cur = curriculum.load(ctx.curriculum_path)
+    # точка расширения задачи 16: проверка Anki до замка при vocab_modo=anki
+    lines, marks = store.write_cycle(ctx, lambda d: set_fields(d, cur, pairs, ctx))
+    # точка расширения задачи 16: отправка слов в Anki после записи
+    print("\n".join([*lines, *marks]), file=ctx.out)
+    return 0
+
+
+def _setup(sub):
+    p = sub.add_parser("perfil").add_subparsers(dest="_perfil", required=True)
+    s = p.add_parser("set")
+    s.add_argument("pares", nargs="+")
+    s.set_defaults(_func=cmd_perfil_set)
+
+
+cli.register("perfil", _setup)
