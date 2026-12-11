@@ -1,0 +1,109 @@
+from dataclasses import replace
+import pytest
+from tutorlib import store, temas
+
+D10, D11 = '2026-12-10T10:00:00Z', '2026-12-11T10:00:00Z'
+NIGHT = '2026-12-11T02:30:00Z'          # 03:30 в Мадриде, до 04:00: еще 10-е
+OK = {'t': D11, 'r': 'ok', 'pl': False}
+
+def st(nivel=None):
+    s = store.blank().state
+    s['perfil']['nivel'] = nivel
+    return s
+
+@pytest.fixture
+def add(ctx):
+    return lambda s, tid, r, t=D11, pl=False: temas.add_result(s, tid, r, t, pl, ctx.cfg, ctx.tz)
+
+def test_practicando_and_pista(add):
+    s = st()
+    assert [add(s, 'presente', r) for r in ('pista', 'pista', 'ok')] == ['nuevo', 'nuevo', 'practicando']
+
+def test_dominado_two_days_and_rollback(add):
+    s = st()
+    assert [add(s, 'presente', 'ok', t) for t in (D10, D10, D10, NIGHT)][-1] == 'practicando'
+    assert add(s, 'presente', 'ok', D11) == 'dominado'
+    assert add(s, 'presente', 'fallo') == 'dominado'        # 1 неверный из последних 3
+    assert add(s, 'presente', 'pista') == 'practicando'     # 2 из 3: откат
+    assert add(s, 'presente', 'ok') == 'practicando'        # 3 верных из последних 5
+
+def test_placement_bases(add):
+    s = st()
+    s['temas']['presente'] = {'estado': 'visto', 'bases': ['clase', 'inferido'], 'res': []}
+    s['temas']['saludar'] = {'estado': 'visto', 'bases': ['inferido'], 'res': []}
+    assert add(s, 'ser_estar', 'ok', pl=True) == 'visto' and s['temas']['ser_estar']['bases'] == ['probado']
+    assert add(s, 'presente', 'fallo', pl=True) == 'visto' and s['temas']['presente']['bases'] == ['clase']
+    assert add(s, 'saludar', 'pista', pl=True) == 'nuevo' and s['temas']['saludar']['bases'] == []
+
+def test_on_clase_zona_luego(cur):
+    s = st('A2')
+    temas.luego_add(s, cur, 'subj_presente', D11)
+    temas.luego_add(s, cur, 'subj_presente', D11)
+    assert s['luego'] == [{'tema': 'subj_presente', 't': D11}] and 'subj_presente' not in s['temas']
+    assert temas.zona(s, cur, 'indefinido', 'A2') == (False, ['presente'])
+    assert temas.zona(s, cur, 'indef_imperf', 'B1') == (False, ['indefinido', 'imperfecto'])
+    temas.on_clase(s, 'presente')
+    assert temas.zona(s, cur, 'indefinido', 'A2') == (True, []) and temas.zona(s, cur, 'subj_presente', 'A2') == (False, [])
+    assert temas.luego_listos(s, cur, 'A2') == [] and temas.luego_listos(s, cur, 'B1') == ['subj_presente']
+    temas.on_clase(s, 'subj_presente')
+    assert s['temas']['subj_presente']['estado'] == 'visto' and s['luego'] == []
+    s['temas']['por_para'] = {'estado': 'practicando', 'bases': [], 'res': []}
+    temas.on_clase(s, 'por_para')                           # без recompute: тот дал бы visto
+    assert s['temas']['por_para'] == {'estado': 'practicando', 'bases': ['clase'], 'res': []}
+
+def test_nivel_info(cfg, cur):
+    c2, s = replace(cfg, LEVEL_MIN_CHECKED=2), st('A2')
+    assert temas.nivel_texto(temas.nivel_info(st(), cur, c2)) == 'уровень не задан'
+    s['temas']['indefinido'] = {'estado': 'practicando', 'bases': [], 'res': [dict(OK, r='fallo')]}  # recompute дал бы nuevo
+    s['personales']['p:x'] = {'es': 'x', 'ru': None, 'nivel': 'A2', 't': D11}
+    s['temas']['p:x'] = {'estado': 'dominado', 'bases': [], 'res': [OK] * 5}   # личная не считается
+    i = temas.nivel_info(s, cur, c2)
+    assert (i['checked'], i['pct'], temas.nivel_texto(i)) == (1, None, 'в работе: A2')
+    s['temas']['imperfecto'] = {'estado': 'visto', 'bases': ['probado'], 'res': [OK]}
+    i = temas.nivel_info(s, cur, c2)        # тем A2 четыре: deprecated pasado_simple не входит
+    assert (i['pct'], i['sobre_umbral'], temas.nivel_texto(i)) == (25, False, 'A2, освоено 25%')
+    for tid in ('imperfecto', 'por_para'):
+        s['temas'][tid] = {'estado': 'dominado', 'bases': [], 'res': [OK]}
+    assert temas.nivel_info(s, cur, c2)['sobre_umbral']                      # 75 > 70
+
+def test_personal_resolve_id_canon(cur):
+    s = st()
+    pid = temas.ensure_personal(s, 'En el mercado', 'На рынке', 'A1', D10)
+    assert pid.startswith('p:') and temas.ensure_personal(s, 'en el mercado', None, 'A2', D11) == pid
+    assert s['personales'] == {pid: {'es': 'En el mercado', 'ru': 'На рынке', 'nivel': 'A1', 't': D10}}
+    assert temas.resolve_id(s, cur, pid) == pid and temas.resolve_id(s, cur, 'p:otro') is None
+    assert temas.resolve_id(s, cur, 'pasado_simple') == 'indefinido' and temas.resolve_id(s, cur, 'nope') is None
+    s['temas']['pasado_simple'] = {'estado': 'practicando', 'bases': ['clase'], 'res': [OK, OK]}
+    s['temas']['indefinido'] = {'estado': 'visto', 'bases': ['inferido'], 'res': []}
+    s['luego'] = [{'tema': 'pasado_simple', 't': D10}]
+    s['clases'] = [{'id': 'c1', 't': D10, 'temas': ['pasado_simple']}]
+    temas.canon(s, cur)
+    assert s['temas'] == {'indefinido': {'estado': 'practicando', 'bases': ['clase', 'inferido'], 'res': [OK, OK]}}
+    assert s['luego'][0]['tema'] == 'indefinido' and s['clases'][0]['temas'] == ['indefinido']
+def test_tema_buscar_lines(ctx, run):
+    def seed(d):
+        d.state['perfil']['nivel'] = 'A2'
+        temas.on_clase(d.state, 'presente')
+        temas.ensure_personal(d.state, 'En el mercado', None, 'A1', D11)
+    store.write_cycle(ctx, seed)
+    code, out = run('tema', 'buscar', 'indefinido')
+    assert code == 0 and out.splitlines() == [
+        'indefinido | Pretérito indefinido / Прошедшее завершенное | A2 | nuevo | в зоне',
+        'indefinido_irreg | Indefinido: formas irregulares / Неправильные формы indefinido | A2 | nuevo | рано: нужны indefinido',
+        'indef_imperf | Indefinido o imperfecto / Indefinido или imperfecto | B1 | nuevo | рано: уровень B1; нужны indefinido, imperfecto'
+        ' | ловушка: в русском одно прошедшее время, поэтому выбор между indefinido и imperfecto непривычен']
+    assert run('tema', 'buscar', 'presente')[1].splitlines()[0] == (
+        'presente | Presente de indicativo / Настоящее время | A1 | visto (clase) | было на уроке | в зоне')
+    line = run('tema', 'buscar', 'en', 'el', 'mercado')[1].splitlines()[0]
+    assert line.startswith('p:') and line.endswith(' | En el mercado | A1 | nuevo | в зоне')
+    code, out = run('tema', 'buscar', 'xyzzy')
+    assert (code, out.strip()) == (0, 'совпадений нет')
+
+def test_luego_add_cli(ctx, run):
+    assert run('luego', 'add', 'subj_presente')[0] == 0
+    assert run('luego', 'add', 'pasado_simple')[1].startswith('в «на потом»: indefinido')   # старый id
+    for bad in ('p:mercado', 'nope'):
+        code, out = run('luego', 'add', bad)
+        assert code == 10 and 'tema buscar' in out
+    s = store.load(ctx).state
+    assert [x['tema'] for x in s['luego']] == ['subj_presente', 'indefinido'] and s['temas'] == {}
