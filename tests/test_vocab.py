@@ -1,8 +1,11 @@
 import json
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
+from fsrs import Card, State
 
-from tutorlib import store, textin, vocab
+from tutorlib import dias, store, textin, vocab
 
 B = {"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}
 CAP = ({"es": "el capital", "ru": ["капитал"]}, {"es": "la capital", "ru": ["столица"]})
@@ -54,3 +57,88 @@ def test_quitar_rechazo(poner_palabras, run, tdir, es, linea):
     poner_palabras(*CAP); antes = arbol_datos(tdir)
     code, out = run("vocab", "quitar", es)
     assert (code, out.strip(), arbol_datos(tdir)) == (11, linea, antes)
+
+LINEA = "1 | {} | {} | {} | Compré el ___ en la estación."
+def N(n): return [{"es": f"palabra{i}", "ru": [f"слово{i}"]} for i in range(n)]
+def hora(ctx, iso): ctx.clock = lambda: dias.parse_iso(iso)
+def vencer(ctx, run, ids):  # «fallo» 08.12 - срок 09.12: к 11.12 слова со сроком, primer_repaso не сегодня
+    hora(ctx, "2026-12-08T10:00:00Z")
+    assert all(run("vocab", "review", str(i), "fallo")[0] == 0 for i in ids)
+    hora(ctx, "2026-12-11T10:00:00Z")
+def due_ids(run):
+    code, out = run("vocab", "due"); assert code == 0
+    return [int(l.split(" | ")[0]) for l in out.splitlines() if " | " in l]
+
+def test_planificador():
+    s = vocab.SCHEDULER
+    assert (s.learning_steps, s.relearning_steps, s.enable_fuzzing) == ((), (), False)
+# 1/1/2/8 дня: w[0..3] = 0.212, 1.2931, 2.3065, 8.2956, при retention 0.9 первый интервал = round(S), не меньше 1;
+# числа из чтения исходников, не из прогона: при расхождении правится ожидание, а не планировщик
+@pytest.mark.parametrize("res,rating,dias_", [("ok", "good", 2), ("pista", "hard", 1), ("fallo", "again", 1), ("facil", "easy", 8)])
+def test_intervalo_en_dias(poner_palabras, run, tdir, res, rating, dias_):
+    poner_palabras(B)
+    code, out = run("vocab", "review", "1", res)
+    assert (code, out.splitlines()[0]) == (0, f"записано: {rating}")
+    v = leer(tdir)
+    assert Card.from_dict(v["palabras"][0]["fsrs"]).due == datetime(2026, 12, 11, 10, tzinfo=timezone.utc) + timedelta(days=dias_)
+    assert v["repasos"] == [{"t": "2026-12-11T10:00:00Z", "palabra": 1, "r": res, "rating": rating}]
+def test_linea_y_alternancia(poner_palabras, run, ctx, tdir):
+    assert run("vocab", "due")[1].strip() == "сейчас повторять нечего"
+    poner_palabras(B)
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет")]
+    vencer(ctx, run, [1])
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete")]
+    run("vocab", "review", "1", "ok")
+    assert leer(tdir)["palabras"][0]["dir"] == "es_ru"
+def test_limite_nuevos(poner_palabras, run):
+    poner_palabras(*N(12))
+    assert len(due_ids(run)) == 10
+    for i in (1, 2, 3): run("vocab", "review", str(i), "ok")
+    assert len(due_ids(run)) == 7  # оцененные сегодня ушли в расписание до 13.12, остаток лимита 7
+def test_tamano_y_orden(poner_palabras, run, ctx):
+    poner_palabras(*N(20)); vencer(ctx, run, range(1, 21)); poner_palabras(B)
+    assert due_ids(run) == list(range(1, 16))  # 15 со сроком, новое слово 21 не влезло
+def test_nuevas_del_ultimo_clase(poner_palabras, run, ctx):
+    poner_palabras(*N(2), clase_id="c1"); poner_palabras(B, clase_id="c2")
+    poner_palabras({"es": "la vía", "ru": ["путь"]}, clase_id="c1")
+    store.write_cycle(ctx, lambda d: d.state["clases"].extend(
+        {"id": c, "t": "2026-12-10T10:00:00Z", "temas": []} for c in ("c1", "c2", "c3")))
+    vencer(ctx, run, [1])
+    assert due_ids(run) == [1, 3, 4, 2]  # сначала срок; новые: последний урок со словами c2 (c3 без слов), затем по убыванию id
+def test_plazo_en_dia_local(poner_palabras, run, ctx):
+    poner_palabras(B)
+    c = Card(card_id=1, state=State.Review, stability=2.0, difficulty=5.0,
+             due=datetime(2026, 12, 12, 4, 30, tzinfo=timezone.utc))
+    store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(fsrs=c.to_dict()))
+    assert due_ids(run) == []  # Мадрид: срок 12.12 05:30, сегодня 11.12
+    ctx.tz = ZoneInfo("America/New_York")
+    assert due_ids(run) == [1]  # Нью-Йорк: срок 11.12 23:30, сегодня 11.12
+def test_primer_repaso_0030(poner_palabras, run, ctx, tdir):
+    poner_palabras(B); hora(ctx, "2026-12-11T23:30:00Z")  # 00:30 12.12 в Мадриде - еще день 11.12
+    run("vocab", "review", "1", "ok")
+    assert leer(tdir)["palabras"][0]["primer_repaso"] == "2026-12-11"
+def test_modo_anki(poner_palabras, run, ctx, tdir):
+    poner_palabras(*N(2)); run("vocab", "review", "1", "facil")  # срок через 8 дней
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
+    antes = arbol_datos(tdir)
+    code, out = run("vocab", "review", "2", "ok")
+    assert (code, out.strip(), arbol_datos(tdir)) == (0, "в режиме anki повтор в чате не записывается", antes)
+    assert run("vocab", "due")[1].splitlines()[0] == "режим anki: этот повтор в Anki не засчитается"
+    assert due_ids(run) == [2, 1]
+def test_vuelta_de_anki(poner_palabras, run, ctx, tdir):  # как после миграции задачи 16: fsrs null, старый primer_repaso
+    poner_palabras(*N(12))
+    store.write_cycle(ctx, lambda d: [p.update(primer_repaso="2026-11-01") for p in d.vocab["palabras"]])
+    assert len(due_ids(run)) == 10
+    run("vocab", "review", "1", "ok")
+    assert leer(tdir)["palabras"][0]["primer_repaso"] == "2026-12-11" and len(due_ids(run)) == 9
+def test_count_due(poner_palabras, run, ctx):
+    poner_palabras(*N(32)); vencer(ctx, run, range(1, 21))
+    d = store.load(ctx)
+    assert vocab.count_due(d, ctx) == 30  # 20 со сроком + 10 новых, без SESSION_MAX
+    d.state["perfil"]["vocab_modo"] = "anki"
+    assert vocab.count_due(d, ctx) == 0
+def test_review_rechazos(poner_palabras, run, tdir):
+    poner_palabras(B); antes = arbol_datos(tdir)
+    code, out = run("vocab", "review", "9", "ok")
+    assert (code, out.strip(), arbol_datos(tdir)) == (11, "нет слова с номером 9 (код 11)", antes)
+    assert run("vocab", "review", "1", "bien")[0] == 10

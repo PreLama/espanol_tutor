@@ -1,6 +1,12 @@
 """Карточки словаря: дубликаты, слияние, удаление (дизайн 5.6)."""
-from tutorlib import cli, store, textin
+from fsrs import Card, Rating, Scheduler
+
+from tutorlib import cli, dias, store, textin
 from tutorlib.errors import BAD_CALL, REFUSED, TutorError
+
+SCHEDULER = Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
+RATING = {"ok": Rating.Good, "pista": Rating.Hard, "fallo": Rating.Again, "facil": Rating.Easy}
+ANKI_REVIEW = "в режиме anki повтор в чате не записывается"
 
 
 def find(vocab: dict, es: str) -> list[dict]:
@@ -53,6 +59,91 @@ def quitar(vocab, es) -> dict:
     return m[0]
 
 
+def _anki(d) -> bool:
+    return d.state["perfil"].get("vocab_modo") == "anki"
+
+
+def _split(d, ctx):
+    """Слова со сроком по (срок, id), новые по порядку показа и остаток лимита новых."""
+    today = dias.today(ctx)
+    con_plazo, nuevas = [], []
+    for p in d.vocab["palabras"]:
+        if p["fsrs"] is None:
+            nuevas.append(p)
+        else:
+            due = Card.from_dict(p["fsrs"]).due
+            if dias.local_day(due, ctx.tz, ctx.cfg.DAY_START_H) <= today:
+                con_plazo.append((due, p["id"], p))
+    ids = {p["clase_id"] for p in d.vocab["palabras"]}
+    ultimo = next((c["id"] for c in reversed(d.state["clases"]) if c["id"] in ids), None)
+    nuevas.sort(key=lambda p: (p["clase_id"] != ultimo, -p["id"]))
+    hoy = sum(p["primer_repaso"] == today.isoformat() for p in d.vocab["palabras"])
+    return [x[2] for x in sorted(con_plazo, key=lambda x: x[:2])], nuevas, max(0, ctx.cfg.NEW_PER_DAY - hoy)
+
+
+def _tarjeta(p) -> dict:
+    es, ru = p["es"], ", ".join(p["ru"])
+    pregunta, respuesta = (es, ru) if p["dir"] == "es_ru" else (ru, es)
+    return {"id": p["id"], "dir": p["dir"], "pregunta": pregunta, "respuesta": respuesta,
+            "ejemplo": p["ejemplos"][0] if p["ejemplos"] else ""}
+
+
+def due(d, ctx) -> list[dict]:
+    if _anki(d):
+        cards = sorted(d.vocab["palabras"], key=lambda p: -p["id"])
+    else:
+        con_plazo, nuevas, resto = _split(d, ctx)
+        cards = con_plazo + nuevas[:resto]
+    return [_tarjeta(p) for p in cards[:ctx.cfg.SESSION_MAX]]
+
+
+def count_due(d, ctx) -> int:
+    if _anki(d):
+        return 0
+    con_plazo, nuevas, resto = _split(d, ctx)
+    return len(con_plazo) + min(len(nuevas), resto)
+
+
+def review(d, pid: int, outcome: str, ctx) -> str:
+    if _anki(d):
+        return ANKI_REVIEW
+    p = next((x for x in d.vocab["palabras"] if x["id"] == pid), None)
+    if p is None:
+        raise TutorError(REFUSED, f"нет слова с номером {pid}")
+    if p["fsrs"] is None:
+        card = Card(card_id=pid)
+        p["primer_repaso"] = dias.today(ctx).isoformat()
+    else:
+        card = Card.from_dict(p["fsrs"])
+    card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=ctx.clock())
+    p["fsrs"] = card.to_dict()
+    p["dir"] = "ru_es" if p["dir"] == "es_ru" else "es_ru"
+    rating = RATING[outcome].name.lower()
+    d.vocab["repasos"].append({"t": dias.utc_iso(ctx.clock()), "palabra": pid, "r": outcome, "rating": rating})
+    return rating
+
+
+def cmd_due(ctx, args, _stdin):
+    d = store.load(ctx)
+    lines = ["режим anki: этот повтор в Anki не засчитается"] if _anki(d) else []
+    for c in due(d, ctx):
+        lines.append(f"{c['id']} | {'ES→RU' if c['dir'] == 'es_ru' else 'RU→ES'} | {c['pregunta']} | "
+                     f"{c['respuesta']} | {c['ejemplo'] or '-'}")
+    if not any(" | " in l for l in lines):
+        lines.append("сейчас повторять нечего")
+    print("\n".join(lines), file=ctx.out)
+    return 0
+
+
+def cmd_review(ctx, args, _stdin):
+    if _anki(store.load(ctx)):
+        print(ANKI_REVIEW, file=ctx.out)
+        return 0
+    rating, marks = store.write_cycle(ctx, lambda d: review(d, args.id, args.resultado, ctx))
+    print("\n".join([f"записано: {rating}", *marks]), file=ctx.out)
+    return 0
+
+
 def cmd_quitar(ctx, args, _stdin):
     try:
         es = textin.field(" ".join(args.es), "es", ctx.cfg.FIELD_MAX)
@@ -70,6 +161,11 @@ def setup_cli(sub):
     q = g.add_parser("quitar")
     q.add_argument("es", nargs="+")
     q.set_defaults(_func=cmd_quitar)
+    g.add_parser("due").set_defaults(_func=cmd_due)
+    r = g.add_parser("review")
+    r.add_argument("id", type=int)
+    r.add_argument("resultado", choices=RATING)
+    r.set_defaults(_func=cmd_review)
 
 
 cli.register("vocab", setup_cli)
