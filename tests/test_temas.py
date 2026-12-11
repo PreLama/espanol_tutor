@@ -1,3 +1,4 @@
+import dataclasses
 from dataclasses import replace
 import pytest
 from tutorlib import store, temas
@@ -107,3 +108,11 @@ def test_luego_add_cli(ctx, run):
         assert code == 10 and 'tema buscar' in out
     s = store.load(ctx).state
     assert [x['tema'] for x in s['luego']] == ['subj_presente', 'indefinido'] and s['temas'] == {}
+
+def test_estados_deprecated_and_personal(cur_sint):
+    cur = {**cur_sint, "viejo": dataclasses.replace(cur_sint["presente"], id="viejo", deprecated=True, reemplazo="presente")}
+    state = store.blank().state
+    state["temas"]["viejo"] = {"estado": "practicando", "bases": ["clase"], "res": []}
+    state["personales"]["p:tapas"] = {"es": "tapas", "ru": "тапас", "nivel": "A1", "t": "2026-12-11T10:00:00Z"}
+    e = temas.estados(state, cur)
+    assert "viejo" not in e and e["presente"] == "practicando" and e["p:tapas"] == "nuevo" and len(e) == 8

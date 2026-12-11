@@ -209,3 +209,16 @@ def _setup_luego(sub):
 
 cli.register("tema", _setup_tema)
 cli.register("luego", _setup_luego)
+
+
+def estados(state: dict, cur: dict) -> dict[str, str]:
+    """Статусы тем справочника и личных; запись под старым id читается для его замены (5.3)."""
+    out = {tid: state["temas"].get(tid, {}).get("estado", "nuevo") for tid, t in cur.items() if not t.deprecated}
+    for tid in state["personales"]:
+        out[tid] = state["temas"].get(tid, {}).get("estado", "nuevo")
+    for old, e in state["temas"].items():
+        if old in cur and cur[old].deprecated:
+            new = curriculum.resolve(cur, old)
+            if new and new in out and new not in state["temas"]:
+                out[new] = e.get("estado", "nuevo")
+    return out
