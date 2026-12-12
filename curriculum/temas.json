@@ -1,0 +1,354 @@
+[
+  {
+    "id": "presente",
+    "es": "Presente de indicativo",
+    "ru": "Настоящее время",
+    "alias": [
+      "presente regular",
+      "presente simple",
+      "настоящее время"
+    ],
+    "nivel": "A1",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "Правильные глаголы на -ar, -er, -ir во всех лицах, включая vosotros; что происходит обычно и сейчас.",
+    "fuente": "Gramática A1-A2 9.1.1"
+  },
+  {
+    "id": "articulos",
+    "es": "Artículos definidos e indefinidos",
+    "ru": "Артикли",
+    "alias": [
+      "artículo",
+      "артикль"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "el, la, los, las и un, una, unos, unas; слияния al и del; новое вводится с un, уже известное - с el.",
+    "fuente": "Gramática A1-A2 3.1-3.2",
+    "ru_trampas": "в русском артиклей нет: артикль пропускают или ставят наугад; новое - un, известное или единственное - el"
+  },
+  {
+    "id": "genero_numero",
+    "es": "Género y número",
+    "ru": "Род и число",
+    "alias": [
+      "género",
+      "plural",
+      "род",
+      "множественное число"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Род существительных и прилагательных, окончания -o/-a и согласные; множественное число на -s и -es.",
+    "fuente": "Gramática A1-A2 1.2-1.3, 2.2-2.3",
+    "ru_trampas": "род часто не совпадает с русским: la leche, el coche, la sal"
+  },
+  {
+    "id": "pronombres_sujeto",
+    "es": "Pronombres personales sujeto",
+    "ru": "Личные местоимения-подлежащее",
+    "alias": [
+      "pronombres personales",
+      "личные местоимения",
+      "tú y usted"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "yo, tú, él, ella, usted, nosotros, vosotros, ellos, ustedes; tú и usted; обычно местоимение опускается.",
+    "fuente": "Gramática A1-A2 7.1.1",
+    "ru_trampas": "местоимение-подлежащее обычно опускают: hablo español, а не yo hablo español"
+  },
+  {
+    "id": "demostrativos",
+    "es": "Demostrativos",
+    "ru": "Указательные слова",
+    "alias": [
+      "este ese aquel",
+      "указательные местоимения"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "este, ese, aquel по роду и числу и esto, eso, aquello; три степени удаленности вместо двух в русском.",
+    "fuente": "Gramática A1-A2 4"
+  },
+  {
+    "id": "posesivos",
+    "es": "Posesivos átonos",
+    "ru": "Притяжательные перед существительным",
+    "alias": [
+      "mi tu su",
+      "притяжательные местоимения"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "mi, tu, su, nuestro, vuestro, su перед существительным; согласуются с предметом, а не с владельцем.",
+    "fuente": "Gramática A1-A2 5",
+    "ru_trampas": "su значит и «его», и «ее», и «их», и «ваш»; согласуется с предметом: sus libros"
+  },
+  {
+    "id": "numeros",
+    "es": "Numerales",
+    "ru": "Числительные",
+    "alias": [
+      "números",
+      "числа",
+      "цифры"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Количественные до тысяч, род у сотен (doscientas), порядковые до десятого.",
+    "fuente": "Gramática A1-A2 6.1"
+  },
+  {
+    "id": "muy_mucho",
+    "es": "Muy y mucho",
+    "ru": "Muy и mucho",
+    "alias": [
+      "muy mucho",
+      "очень много"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "muy перед прилагательным и наречием; mucho с существительным (согласуется) и после глагола.",
+    "fuente": "Gramática A1-A2 6.1, 11.2",
+    "ru_trampas": "оба переводятся «очень/много»: muy bien, но trabajo mucho и mucha gente"
+  },
+  {
+    "id": "hay_estar",
+    "es": "Hay y estar",
+    "ru": "Hay и estar: где что находится",
+    "alias": [
+      "hay",
+      "haber impersonal",
+      "есть / находится"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "hay - есть ли что-то (с un или без артикля), estar - где находится известное (с el).",
+    "fuente": "Gramática A1-A2 3.3, 12.1",
+    "ru_trampas": "русское «есть» и «находится»: hay un banco aquí, но el banco está aquí; *hay el banco - ошибка"
+  },
+  {
+    "id": "gustar",
+    "es": "Gustar y verbos parecidos",
+    "ru": "Gustar: «мне нравится»",
+    "alias": [
+      "me gusta",
+      "encantar",
+      "нравиться"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "me, te, le, nos, os, les + gusta/gustan; глагол согласуется с тем, что нравится.",
+    "fuente": "Gramática A1-A2 12.1, 7.1.3",
+    "ru_trampas": "подлежащее - то, что нравится: me gustan los libros; с существительным нужен артикль: me gusta el café"
+  },
+  {
+    "id": "interrogativos",
+    "es": "Interrogativos",
+    "ru": "Вопросительные слова",
+    "alias": [
+      "preguntas",
+      "вопросы",
+      "qué cuál"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "qué, quién, dónde, cómo, cuál, cuánto; ударение на письме и знаки ¿?",
+    "fuente": "Gramática A1-A2 7.3, 8.8"
+  },
+  {
+    "id": "reflexivos",
+    "es": "Verbos reflexivos",
+    "ru": "Возвратные глаголы",
+    "alias": [
+      "verbos pronominales",
+      "возвратные глаголы",
+      "se"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "llamarse, levantarse, ducharse: me, te, se, nos, os, se перед глаголом.",
+    "fuente": "Gramática A1-A2 7.1.4"
+  },
+  {
+    "id": "ser_estar",
+    "es": "Ser y estar",
+    "ru": "Ser и estar",
+    "alias": [
+      "ser/estar",
+      "ser o estar",
+      "быть"
+    ],
+    "nivel": "A1",
+    "tipo": "contraste",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "ser - кто или что это, происхождение, профессия, характер; estar - где и в каком состоянии.",
+    "fuente": "Gramática A1-A2 12.1, 12.2.1",
+    "ru_trampas": "в русском настоящем связки нет, а в испанском выбор обязателен; состояние - estar: estoy cansado"
+  },
+  {
+    "id": "coordinacion",
+    "es": "Y, o, pero, ni",
+    "ru": "Союзы y, o, pero, ni",
+    "alias": [
+      "conjunciones",
+      "союзы"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Соединение предложений: и, или, но, ни; позже e вместо y и u вместо o перед тем же звуком.",
+    "fuente": "Gramática A1-A2 14.1-14.3"
+  },
+  {
+    "id": "porque",
+    "es": "Por qué y porque",
+    "ru": "Por qué и porque",
+    "alias": [
+      "causa",
+      "почему потому что"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Вопрос ¿por qué? и ответ porque: раздельно с ударением в вопросе, слитно в ответе.",
+    "fuente": "Gramática A1-A2 8.9, 15.3.4"
+  },
+  {
+    "id": "adverbios_lugar_tiempo",
+    "es": "Adverbios de lugar y tiempo",
+    "ru": "Наречия места и времени",
+    "alias": [
+      "aquí allí",
+      "наречия"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "aquí, ahí, allí, cerca, lejos; hoy, ahora, mañana, siempre, nunca.",
+    "fuente": "Gramática A1-A2 8.2"
+  },
+  {
+    "id": "relativo_que",
+    "es": "El relativo que",
+    "ru": "Относительное que",
+    "alias": [
+      "que relativo",
+      "который"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "que связывает предложения: el libro que leo, la profesora que tengo.",
+    "fuente": "Gramática A1-A2 7.2, 15.2"
+  },
+  {
+    "id": "tambien_tampoco",
+    "es": "También y tampoco",
+    "ru": "También и tampoco",
+    "alias": [
+      "tampoco",
+      "тоже"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Согласие с утверждением - también, с отрицанием - tampoco: yo también, yo tampoco.",
+    "fuente": "Gramática A1-A2 6.2, 8.5",
+    "ru_trampas": "русское «тоже» после отрицания - tampoco: no me gusta, a mí tampoco"
+  },
+  {
+    "id": "saludar_presentarse",
+    "es": "Saludar y presentarse",
+    "ru": "Приветствие и знакомство",
+    "alias": [
+      "saludos",
+      "presentaciones",
+      "знакомство"
+    ],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Поздороваться, представиться и представить другого, ответить и попрощаться.",
+    "fuente": "Funciones A1-A2 5.1-5.5, 5.21"
+  },
+  {
+    "id": "datos_personales",
+    "es": "Pedir y dar datos personales",
+    "ru": "Спросить и рассказать о себе",
+    "alias": [
+      "información personal",
+      "о себе"
+    ],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Имя, откуда, где живешь, чем занимаешься, телефон и почта.",
+    "fuente": "Funciones A1-A2 1.2-1.3"
+  },
+  {
+    "id": "pedir_comprar",
+    "es": "Pedir en un bar y comprar",
+    "ru": "Заказать и купить",
+    "alias": [
+      "pedir objetos",
+      "en el bar",
+      "покупки"
+    ],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Попросить что-то в кафе и магазине, спросить цену, поблагодарить.",
+    "fuente": "Funciones A1-A2 4.3, 5.12"
+  },
+  {
+    "id": "gustos_preferencias",
+    "es": "Hablar de gustos y preferencias",
+    "ru": "Говорить о вкусах",
+    "alias": [
+      "gustos",
+      "предпочтения"
+    ],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [
+      "gustar"
+    ],
+    "suma": "Что нравится и что нет, что предпочитаешь; согласие и несогласие со вкусом собеседника.",
+    "fuente": "Funciones A1-A2 3.2, 3.5, 2.9-2.10"
+  },
+  {
+    "id": "disculparse_agradecer",
+    "es": "Disculparse y agradecer",
+    "ru": "Извиниться и поблагодарить",
+    "alias": [
+      "perdón",
+      "gracias",
+      "вежливость"
+    ],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "perdón, lo siento, gracias и ответы на них в быту и на работе.",
+    "fuente": "Funciones A1-A2 5.10, 5.12"
+  }
+]

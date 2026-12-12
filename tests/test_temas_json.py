@@ -1,0 +1,91 @@
+# tests/test_temas_json.py
+import json, re, subprocess
+from pathlib import Path
+import pytest
+from tutorlib import curriculum
+from tutorlib.temas import LEVELS
+
+ROOT = Path(__file__).resolve().parents[1]
+PATH = ROOT / "curriculum" / "temas.json"
+TIPOS = {"tiempo", "gramatica", "contraste", "funcion"}
+ID_RE = re.compile(r"[a-z][a-z0-9_]*")
+
+def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
+    """По строке на нарушение: id не fullmatch ID_RE, tipo не из TIPOS, nivel не из LEVELS, пустые es/ru/suma/fuente, suma > 200,
+    requiere на несуществующий id, цикл по requiere, deprecated без reemplazo или resolve(cur, id) не дает живую тему;
+    цепочка reemplazo проходится своим обходом не дальше len(cur) шагов; resolve вызывается только после него."""
+    out = []
+    for tid, t in cur.items():
+        if not ID_RE.fullmatch(tid) or t.id != tid:
+            out.append(f"{tid}: плохой id")
+        if t.tipo not in TIPOS:
+            out.append(f"{tid}: tipo {t.tipo}")
+        if t.nivel not in LEVELS:
+            out.append(f"{tid}: nivel {t.nivel}")
+        for campo in ("es", "ru", "suma", "fuente"):
+            if not getattr(t, campo).strip():
+                out.append(f"{tid}: пустое {campo}")
+        if len(t.suma) > 200:
+            out.append(f"{tid}: suma длиннее 200")
+        out += [f"{tid}: requiere {r} нет" for r in t.requiere if r not in cur]
+        if t.deprecated:
+            nxt, pasos = t.reemplazo, 0
+            while nxt in cur and cur[nxt].deprecated and pasos < len(cur):
+                nxt, pasos = cur[nxt].reemplazo, pasos + 1
+            if nxt not in cur or cur[nxt].deprecated or curriculum.resolve(cur, tid) is None:
+                out.append(f"{tid}: reemplazo не ведет к живой теме")
+    color = dict.fromkeys(cur, 0)  # 0 белый, 1 серый, 2 черный
+
+    def dfs(tid):
+        color[tid] = 1
+        for r in cur[tid].requiere:
+            if r in cur and (color[r] == 1 or (color[r] == 0 and dfs(r))):
+                return True
+        color[tid] = 2
+        return False
+
+    if any(color[tid] == 0 and dfs(tid) for tid in cur):
+        out.append("цикл по requiere")
+    return out
+
+def T(tid, **kw):
+    return curriculum.Tema(**{"id": tid, "es": "x", "ru": "x", "alias": (), "nivel": "A1",
+                              "tipo": "gramatica", "requiere": (), "suma": "x", "fuente": "x",
+                              "ru_trampas": None, "deprecated": False, "reemplazo": None, **kw})
+
+@pytest.mark.parametrize("cur", [
+    {"a": T("a", requiere=("x",))}, {"a": T("a", requiere=("b",)), "b": T("b", requiere=("a",))},
+    {"a": T("a", deprecated=True)}, {"a": T("a", deprecated=True, reemplazo="x")},
+    {"p:a": T("p:a")}, {"a": T("a", tipo="verbo")}, {"a": T("a", nivel="C1")},
+    {"a": T("a", suma="x" * 201)}, {"a": T("a", fuente="")},
+    {"a": T("a", deprecated=True, reemplazo="b"), "b": T("b", deprecated=True, reemplazo="a")}])
+def test_problemas_detecta(cur):
+    assert problemas(cur)
+
+def test_estructura():
+    assert problemas(curriculum.load(PATH)) == []
+
+def test_ids_unicos():  # на сыром JSON: словарь по id прячет повторы
+    ids = []
+    def hook(pairs):
+        keys = [k for k, _ in pairs]
+        assert len(keys) == len(set(keys)), f"повтор ключа: {keys}"
+        ids.extend(v for k, v in pairs if k == "id")
+        return dict(pairs)
+    json.loads(PATH.read_text(encoding="utf-8"), object_pairs_hook=hook)
+    assert len(ids) == len(set(ids))
+
+def git(*a):
+    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
+
+def test_ids_de_releases_no_desaparecen(tmp_path):
+    ref = next((r for r in ("refs/remotes/origin/stable", "refs/heads/stable")
+                if git("rev-parse", "--verify", "--quiet", r).returncode == 0), None)
+    if ref is None:
+        pytest.skip("релизов еще нет: нет ветки stable")
+    old = git("show", f"{ref}:curriculum/temas.json")
+    if old.returncode != 0:
+        pytest.skip("в stable еще нет curriculum/temas.json")
+    (tmp_path / "old.json").write_text(old.stdout, encoding="utf-8")
+    # каждый сдвиг stable проходил этот тест (9.4), поэтому вершины stable достаточно
+    assert set(curriculum.load(tmp_path / "old.json")) <= set(curriculum.load(PATH))
