@@ -17,11 +17,16 @@ def test_resultado_error_extra_one_lock(ctx, run, monkeypatch):
 def test_resultado_bad_calls(run, tdir):
     for args, hint in ((['nope', 'ok'], 'tema buscar'),
                        (['presente', 'fallo', '--error', 'mal'], 'concordancia'),
-                       (['presente', 'ok', '--error', 'forma'], '--extra'),
-                       (['presente', 'fallo', '--placement'], '--error')):
+                       (['presente', 'ok', '--error', 'forma'], '--extra')):
         code, out = run('resultado', *args)
         assert code == 10 and hint in out, args
     assert not (tdir / '.tutor' / 'state.json').exists()
+
+def test_placement_no_se_sin_subtipo(ctx, run):   # «не знаю» в лесенке: fallo без ошибки в журнале
+    assert run('resultado', 'presente', 'fallo', '--placement')[0] == 0
+    assert run('resultado', 'ser_estar', 'pista', '--placement')[0] == 0
+    assert [r['r'] for k in ('presente', 'ser_estar') for r in S(ctx)['temas'][k]['res']] == ['fallo', 'pista']
+    assert E(ctx) == []
 
 def test_resultado_old_id_and_personal(ctx, run):
     pid = store.write_cycle(ctx, lambda d: temas.ensure_personal(d.state, 'En el mercado', None, 'A1', T))[0]

@@ -5,6 +5,7 @@ import pytest
 
 from conftest import REPO
 from tutorlib import curriculum, estado, store
+from tutorlib.errores import SUBTIPOS
 from tutorlib.perfil import OBJETIVOS
 
 
@@ -46,6 +47,9 @@ ANCLAS = ["4-6 строк", "Одно задание за раз", "не зна�
 def test_reglas_cubren_5_4():
     md = (REPO / "rules/tutor.md").read_text()
     assert [a for a in ANCLAS if a not in md] == []
+def test_reglas_dan_subtipos():   # без списка модель придумывает подтип и получает код 10
+    md = (REPO / "rules/tutor.md").read_text()
+    assert ", ".join(f"`{x}`" for x in SUBTIPOS) in md
 def test_bloque_regla_de_emergencia():
     t = (REPO / "templates/claude_md_block.md").read_text()
     assert FRASE in t and "кодом 12" in t and "дословно" in t and "по одному" in t

@@ -49,9 +49,6 @@ def cmd_resultado(ctx, args, _stdin):
             raise TutorError(BAD_CALL, "при ok ошибок целевой конструкции нет, побочные - через --extra")
         if args.placement and tid.startswith("p:"):
             raise TutorError(BAD_CALL, "в лесенке - только темы справочника")
-        if args.placement and args.r != "ok" and not args.error:
-            raise TutorError(BAD_CALL, "в лесенке неверный ответ пишется с подтипом: "
-                                       "tutor resultado <тема> fallo --placement --error <подтип>")
         temas.canon(d.state, cur)
         t = utc_iso(ctx.clock())
         estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz)
