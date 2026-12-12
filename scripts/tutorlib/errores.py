@@ -81,7 +81,8 @@ def cmd_error(ctx, args, _stdin):
 
 
 def _setup_resultado(sub):
-    p = sub.add_parser("resultado")
+    p = sub.add_parser("resultado", usage="tutor resultado <тема> ok|fallo|pista [--error подтип ...] "
+                       "[--extra подтип ...] [--placement] (тема и результат - первыми)")
     p.add_argument("tema")
     p.add_argument("r", choices=("ok", "fallo", "pista"))
     p.add_argument("--error", nargs="+", action="extend", default=[])

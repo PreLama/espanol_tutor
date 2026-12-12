@@ -119,4 +119,4 @@ def test_escape_campos_y_busqueda(ctx, fake_anki):
                               "ejemplo": "Uso ___ aquí", "fuente": "clase 2026-12-11"}
     assert anki.query_es(es) == r'"note:Espanol tutor" "es:a&lt;b &amp; c\_d\:e"'
     nid = fake_anki.add_nota({"es": "a&lt;b &amp; c_d:e"})
-    assert anki.buscar_nota(ctx, es) == nid
+    assert anki.buscar_nota(ctx, es, "Espanol") == nid

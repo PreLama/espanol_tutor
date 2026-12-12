@@ -66,6 +66,8 @@ def main(argv: list[str], cfg: Config, *, ctx_factory: Callable[[], Ctx] | None 
     factory = ctx_factory or (lambda: make_ctx(cfg, os.environ, Path.cwd()))
     ctx = None
     try:
+        if argv[:2] in (["tema", "buscar"], ["vocab", "quitar"]) and "--" not in argv:
+            argv = [*argv[:2], "--", *argv[2:]]  # свободный текст: «-mente» - не опция
         args = build_parser().parse_args(argv)
         ctx = factory()
         ctx.cmd = _sub(argv)

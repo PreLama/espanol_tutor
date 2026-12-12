@@ -57,7 +57,7 @@ mkdir -p ~/Espanol-dev/.tutor && claude plugin list --json > "$TMPDIR/lista.json
 cd ~/Espanol-dev && claude --plugin-dir ~/Developer/español
 ```
 
-- Установщик до выпуска проверяется переменными `REPO` и `REF`: `REF=candidato bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/candidato/instalar.sh)"`.
+- Установщик до выпуска проверяется переменными `ESPANOL_REPO` и `ESPANOL_REF`: `ESPANOL_REF=candidato bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/candidato/instalar.sh)"`.
 - На машине владельца с его хуками и скиллами - строка установки с флагом изоляции: `bash -c "$(curl ...)" _ --aislar`. Он отключает в папке ученика все глобальные плагины. Если этого мало, отдельный профиль: `CLAUDE_CONFIG_DIR=~/.claude-tutor` в окружении запуска.
 
 ### Выпуск (дизайн 9.4)
@@ -83,3 +83,11 @@ git switch main && git merge stable
 ### Восстановление из снимка
 
 Скопировать `state.json`, `vocab.json`, `errores.jsonl` из `.tutor/backups/<снимок>/` в `.tutor/`, затем в сессии репетитора вызвать `tutor panel` - он пересоберет файлы прогресса. Если что-то не так, `tutor estado --diag` покажет версию плагина, схему данных и последние ошибки.
+
+## Источники
+
+Карта тем (`curriculum/temas.json`) опирается на структуру и уровни «Plan curricular del Instituto Cervantes» (PCIC, Instituto Cervantes): в поле `fuente` каждой темы указаны инвентарь, уровень и номер раздела. Текст PCIC не воспроизводится: названия, описания и группировка тем свои. Проект не связан с Instituto Cervantes и им не одобрен.
+
+---
+
+Made with love for everyone learning Spanish. Free and open. Made by Pretty Lama.

@@ -62,7 +62,16 @@ def test_json_roto_no_se_toca(tmp_path, capsys):
     poner(tmp_path, "{roto")
     assert ins.main([str(tmp_path)]) == 1 and len(capsys.readouterr().out.strip().splitlines()) == 1
     assert p(tmp_path).read_text() == "{roto" and not p(tmp_path, "settings.local.json.bak").exists()
-    assert MARCA in (tmp_path / "CLAUDE.md").read_text()                          # блок пишется всегда
+    assert not (tmp_path / "CLAUDE.md").exists()                                  # M6: при отказе папка не меняется
+def test_claude_md_roto_una_linea(tmp_path, capsys):                             # M6: не traceback
+    (tmp_path / "CLAUDE.md").write_bytes("привет".encode("cp1251"))
+    assert ins.main([str(tmp_path)]) == 1 and "CLAUDE.md поврежден" in capsys.readouterr().out and not p(tmp_path).exists()
+def test_enlaces_se_conservan(tmp_path):                                         # M7: запись идет в цель ссылки
+    real = tmp_path / "real"; real.mkdir(); c = tmp_path / "c"; (c / ".claude").mkdir(parents=True)
+    (real / "s.json").write_text("{}"); (real / "C.md").write_text("mio\n")
+    (c / ".claude/settings.local.json").symlink_to(real / "s.json"); (c / "CLAUDE.md").symlink_to(real / "C.md")
+    assert ins.main([str(c)]) == 0 and (c / "CLAUDE.md").is_symlink() and (c / ".claude/settings.local.json").is_symlink()
+    assert MARCA in (real / "C.md").read_text() and "espanol@espanol" in (real / "s.json").read_text()
 def test_aislar(tmp_path):
     assert aislar(tmp_path, LISTA) == 0
     s = leer(tmp_path)
@@ -86,3 +95,12 @@ def test_bloque_igual_que_tutor(tmp_path, ctx):
 def test_solo_biblioteca_estandar(tmp_path):                                     # -S: без site-packages, fsrs не найти
     r = subprocess.run([sys.executable, "-S", str(RAIZ / "scripts/instalar_settings.py"), str(tmp_path)])
     assert r.returncode == 0 and leer(tmp_path)["enabledPlugins"] == {"espanol@espanol": True}
+def test_aislar_se_revierte_sin_bandera(tmp_path):                               # M7
+    poner(tmp_path, json.dumps({"enabledPlugins": {"mio@x": False}, "model": "opus"}))
+    antes = p(tmp_path).read_text()
+    assert aislar(tmp_path, LISTA) == 0 and leer(tmp_path)["syncClaudeAiPlugins"] is False
+    assert aislar(tmp_path, LISTA) == 0                                          # повтор с флагом ничего не теряет
+    assert ins.main([str(tmp_path)]) == 0
+    s = leer(tmp_path)
+    assert s["enabledPlugins"] == {"mio@x": False, "espanol@espanol": True} and "syncClaudeAiPlugins" not in s
+    assert not p(tmp_path, "espanol-aislado.json").exists() and p(tmp_path, "settings.local.json.bak").read_text() == antes

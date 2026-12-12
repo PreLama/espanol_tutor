@@ -2,13 +2,15 @@
 import copy
 import hashlib
 import json
-from datetime import date
+from datetime import date, timedelta
 
 from tutorlib import anki, cli, curriculum, dias, errores, store, temas, textin, vocab
-from tutorlib.errors import BAD_CALL, TutorError
+from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 EJEMPLO = ('{"unidad": "5", "palabras": [{"es": "el billete", "ru": ["билет"], '
            '"ejemplo": "Compré el ___ en la estación."}], "errores": [{"sub": "concordancia"}]}')
+FORMA = "tutor clase --json '{...}' (апостроф внутри JSON - только ’, прямой рвет аргумент)"
+REPETIDO_MIN = 10
 TOP = ("resumen_md", "unidad", "temas", "palabras", "errores", "luego", "foto")
 
 
@@ -17,6 +19,8 @@ def parse(raw: str) -> dict:
         payload = json.loads(raw)
     except json.JSONDecodeError as e:
         raise TutorError(BAD_CALL, f"JSON урока не разобран: строка {e.lineno}, позиция {e.colno}") from None
+    except ValueError:  # число длиннее лимита цифр Python
+        raise TutorError(BAD_CALL, "JSON урока не разобран: слишком длинное число") from None
     if not isinstance(payload, dict):
         raise TutorError(BAD_CALL, "JSON урока должен быть объектом {...}")
     return payload
@@ -53,6 +57,9 @@ def _no_tema(path, tid) -> str:
 
 def validate(payload: dict, d, cur, cfg) -> list[str]:
     pr = _Problems()
+    for k in ("resumen_md", "unidad"):  # пустое необязательное поле - то же, что его отсутствие
+        if payload.get(k, 0) in (None, ""):
+            del payload[k]
     for k in payload:
         if k not in TOP:
             pr.append(f"- {k}: неизвестное поле")
@@ -106,6 +113,9 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
         if not isinstance(w, dict):
             pr.append(f"- {p}: нужен объект слова")
             continue
+        for k in ("ejemplo", "tags"):
+            if w.get(k, 0) in (None, ""):
+                del w[k]
         pr.keys(w, ("es", "ru", "ejemplo", "tags"), p)
         if "es" not in w:
             pr.append(f"- {p}.es: нужно слово")
@@ -180,7 +190,10 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
         temas.luego_add(state, cur, tid, t)
     state["clases"].append({"id": cid, "t": t, "temas": tids})
     path = ctx.root / "clases" / f"{day.isoformat()}.md"
-    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    try:
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
+    except UnicodeDecodeError:
+        raise TutorError(REFUSED, f"файл clases/{path.name} не читается: переименуй его и повтори запись урока") from None
     if f"<!-- clase_id: {cid} -->" not in old:
         d.extra[path] = old + block_md(payload, cid, t, tids, state)
     return {"temas": len(tids), "palabras": len(payload.get("palabras", [])),
@@ -222,18 +235,24 @@ def _resumen(n: dict) -> str:
 
 
 def cmd_clase(ctx, args, stdin):
-    raw = args.json if args.json is not None else (stdin or "")
+    raw = args.json or ""
     if not raw.strip():
-        raise TutorError(BAD_CALL, "нужен JSON урока: tutor clase <<'EOF' ... EOF или tutor clase --json '...'")
+        raise TutorError(BAD_CALL, "нужен JSON урока. Форма: " + FORMA)
     if len(raw) > ctx.cfg.CLASE_MAX:
         raise TutorError(BAD_CALL, f"урок длиннее {ctx.cfg.CLASE_MAX} символов: раздели его на два вызова clase")
     payload = parse(raw)
-    cid = clase_id(payload, dias.today(ctx))
+    hoy = dias.today(ctx)
+    cid = clase_id(payload, hoy)
+    ayer, ahora = clase_id(payload, hoy - timedelta(days=1)), ctx.clock()
     cur = curriculum.load(ctx.curriculum_path)
     d = store.load(ctx)
-    if any(c["id"] == cid for c in d.state["clases"]):
+    # тот же урок, повторенный через границу дня (03:59 и 04:01), - повтор, а не новый урок
+    if any(c["id"] == cid or (c["id"] == ayer and ahora - dias.parse_iso(c["t"]) < timedelta(minutes=REPETIDO_MIN))
+           for c in d.state["clases"]):
         print("уже записано", file=ctx.out)
         return 0
+    sin_hueco = [w["es"] for w in payload.get("palabras") or [] if isinstance(w, dict) and isinstance(w.get("es"), str)
+                 and isinstance(w.get("ejemplo"), str) and w["ejemplo"].strip() and "___" not in w["ejemplo"]]
     problems = validate(payload, d, cur, ctx.cfg)
     if problems:
         print("\n".join([*problems, "пример: " + EJEMPLO]), file=ctx.out)
@@ -251,14 +270,15 @@ def cmd_clase(ctx, args, stdin):
     if n.get("ya"):
         print("уже записано", file=ctx.out)
         return 0
-    print("\n".join([_resumen(n), *marks, *anki.send_pending(ctx)]), file=ctx.out)  # Anki - вне замка
+    nota = ["пример без ___ не сохранен: " + ", ".join(sin_hueco)] if sin_hueco else []
+    print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx)]), file=ctx.out)  # Anki - вне замка
     return 0
 
 
 def _setup(sub):
-    p = sub.add_parser("clase")
+    p = sub.add_parser("clase", usage=FORMA)  # одна форма: heredoc и stdin всегда спрашивают разрешение
     p.add_argument("--json", default=None)
-    p.set_defaults(_func=cmd_clase, _stdin=lambda a: a.json is None)
+    p.set_defaults(_func=cmd_clase)
 
 
 cli.register("clase", _setup)

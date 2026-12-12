@@ -46,15 +46,39 @@ def resolve(cur: dict[str, Tema], tid: str) -> str | None:
 
 
 def _fold(s: str) -> str:
+    """Без ударений, пунктуации и подчеркиваний: «¿por qué?», «Ser, estar» и id ищутся как слова."""
     s = unicodedata.normalize("NFD", search_key(s))
-    return "".join(c for c in s if not unicodedata.combining(c))
+    s = "".join(" " if c == "_" or unicodedata.category(c)[0] in "PS" else c for c in s if not unicodedata.combining(c))
+    return " ".join(s.split())
 
 
-def _score(names, q: str) -> int | None:
-    best = None
+def _raiz(w: str) -> str:
+    # падежи: «артиклей» находит «артикли», «условного» - «условное»
+    return w[:max(4, len(w) - 3)] if len(w) > 5 and "а" <= w[0] <= "я" else w
+
+
+def _palabra(w: str, ns: list[str]) -> int | None:
+    """0 - целое слово, 1 - начало слова или общая основа, 2 - подстрока (не короче трех букв: «ya» не находит «haya»)."""
+    if w in ns:
+        return 0
+    r = _raiz(w)
+    if any(x.startswith(r) for x in ns):
+        return 1
+    return 2 if len(w) > 2 and any(w in x for x in ns) else None
+
+
+def _score(names, q: str, parcial: bool = False) -> int | None:
+    """Меньше - лучше: 0 точное имя, 1 начало имени, 2-4 все слова запроса; parcial - минус длина найденных слов."""
+    best, qs = None, q.split()
     for name in names:
         n = _fold(name)
-        sc = 0 if n == q else 1 if n.startswith(q) else 2 if all(w in n for w in q.split()) else None
+        ps = [_palabra(w, n.split()) for w in qs]
+        if parcial:
+            hay = [len(w) for w, x in zip(qs, ps) if x is not None]
+            # длинное слово весомее («прошедшее» против «время»); одни служебные con, en, el - не совпадение
+            sc = -sum(hay) if hay and max(hay) > 3 else None
+        else:
+            sc = 0 if n == q else 1 if n.startswith(q) else None if None in ps else 2 + max(ps)
         if sc is not None and (best is None or sc < best):
             best = sc
     return best
@@ -62,16 +86,19 @@ def _score(names, q: str) -> int | None:
 
 def buscar(cur: dict[str, Tema], personales: dict, text: str, limit: int) -> list[str]:
     q = _fold(text)
-    if not q.split():
+    if not q:
         return []
-    found = []
-    for k, t in enumerate(cur.values()):
-        if not t.deprecated:
-            sc = _score((t.es, t.ru, *t.alias), q)
+    for parcial in (False, True):  # все слова запроса; если пусто - любое («ser vs estar», «прошедшее время»)
+        found = []
+        for k, t in enumerate(cur.values()):
+            if not t.deprecated:
+                sc = _score((t.id, t.es, t.ru, *t.alias), q, parcial)
+                if sc is not None:
+                    found.append((sc, 0, k, t.id))
+        for k, (pid, p) in enumerate(personales.items()):
+            sc = _score([x for x in (p.get("es"), p.get("ru")) if x], q, parcial)
             if sc is not None:
-                found.append((sc, 0, k, t.id))
-    for k, (pid, p) in enumerate(personales.items()):
-        sc = _score([x for x in (p.get("es"), p.get("ru")) if x], q)
-        if sc is not None:
-            found.append((sc, 1, k, pid))
+                found.append((sc, 1, k, pid))
+        if found:
+            break
     return [x[3] for x in sorted(found)[:limit]]

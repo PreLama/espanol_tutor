@@ -115,9 +115,15 @@ def dashboard_html(ctx, d, cur) -> str:
 
 def render_all(ctx, d) -> None:
     cur = curriculum.load(ctx.curriculum_path)
-    store.write_atomic(ctx.root / "progreso.md", progreso_md(ctx, d, cur))
-    store.write_atomic(ctx.root / "vocabulario.md", vocabulario_md(d))
-    store.write_atomic(ctx.root / "dashboard.html", dashboard_html(ctx, d, cur))
+    fallo = None
+    for name, text in (("progreso.md", lambda: progreso_md(ctx, d, cur)), ("vocabulario.md", lambda: vocabulario_md(d)),
+                       ("dashboard.html", lambda: dashboard_html(ctx, d, cur))):
+        try:  # сбой одного файла не оставляет старыми остальные
+            store.write_atomic(ctx.root / name, text())
+        except OSError as e:
+            fallo = fallo or e
+    if fallo:
+        raise fallo
 
 
 def abrir(path: Path) -> bool:

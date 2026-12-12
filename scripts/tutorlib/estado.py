@@ -149,7 +149,8 @@ def _tema_errores(ctx, d, cur) -> str | None:
     tid = max(count, key=lambda x: (count[x], last[x]))
     if tid in cur:
         return cur[tid].es
-    return d.state["personales"].get(tid, {}).get("es")
+    es = d.state["personales"].get(tid, {}).get("es")
+    return es and es.replace("«", "").replace("»", "")  # имя личной темы не закрывает кавычки приказа «скажи дословно»
 
 
 def apertura(ctx, d, anki_n, problema: str | None = None) -> str | None:
@@ -187,7 +188,7 @@ def compacto(ctx, d) -> str:
     out.append(f"Слова: {n}" + (", расписание ведет Anki" if s["perfil"].get("vocab_modo") == "anki" else ""))
     ob = perfil.onboarding(s)
     if ob == "pendiente":
-        out.append("Знакомство не начато")
+        out.append("Знакомство не начато: на первую же реплику ученика, какой бы она ни была, запусти скилл empezar")
     elif ob == "parcial":
         parts = ["Знакомство не закончено"]
         faltan = perfil.anketa_faltan(s)
@@ -224,7 +225,8 @@ def hook(ctx, stdin_text: str) -> str:
                     problema = anki.linea(e, "")
             linea = apertura(ctx, d, anki_n, problema)
     canal = ctx.cfg.APERTURA_CANAL
-    contexto = rules + "\n\n" + estado_txt
+    # бюджет контекста: режется состояние, правила и строка открытия остаются целыми
+    contexto = rules + "\n\n" + estado_txt[:max(0, ctx.cfg.CONTEXT_MAX - len(rules) - len(linea or "") - 100)]
     if linea and canal in ("ambos", "contexto"):
         contexto += "\n\nПервой фразой первого ответа скажи дословно: «" + linea + "»"
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": contexto}}

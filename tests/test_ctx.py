@@ -38,3 +38,14 @@ def test_make_ctx_and_tz(tdir, cfg):
     assert c.tz == ZoneInfo("Asia/Tokyo") and c.clock().utcoffset() == timedelta(0)
     assert local_tz({}).utcoffset(datetime.now()) is not None
     assert local_tz({"TZ": "JST-9"}).utcoffset(datetime.now()) is not None  # негодный TZ пропускается
+
+
+def test_dia_segun_TZ_del_entorno(tdir, cfg):   # 9.1: запуск с другим TZ через переменную окружения
+    from datetime import date, timezone
+    from tutorlib import dias
+    hoy = {}
+    for tz in ("Pacific/Auckland", "America/Los_Angeles"):
+        c = make_ctx(cfg, {"TUTOR_DIR": str(tdir), "TZ": tz}, Path("/"))
+        c.clock = lambda: datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+        hoy[tz] = dias.today(c)
+    assert hoy == {"Pacific/Auckland": date(2026, 12, 11), "America/Los_Angeles": date(2026, 12, 10)}

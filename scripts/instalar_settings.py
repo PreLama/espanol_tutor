@@ -44,7 +44,7 @@ def merge(s: dict, repo: str, ref: str, plugins: list[dict] | None) -> dict:
         if not isinstance(plugins, list):
             raise ValueError("plugins")
         for p in plugins:
-            if p["scope"] in AISLAR_SCOPES and p["id"] != PLUGIN_ID:
+            if p["scope"] in AISLAR_SCOPES and p["id"] != PLUGIN_ID and not p["id"].endswith("@builtin"):
                 en[p["id"]] = False
         s["syncClaudeAiPlugins"] = False
     return s
@@ -78,9 +78,10 @@ def main(argv: list[str]) -> int:
         try:
             return 0 if instalado(_lista(Path(a.comprobar)), a.carpeta) else 1
         except ValueError:
-            return 1
-    bloque.ensure(a.carpeta / "CLAUDE.md", (ARCH / "templates/claude_md_block.md").read_text(encoding="utf-8"))
+            return 2   # список не прочитан: это не «плагина нет»
     path = a.carpeta / ".claude" / "settings.local.json"
+    if path.is_symlink():
+        path = path.resolve()   # запись идет в цель ссылки, ссылка остается
     malo = path
     try:
         texto = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -91,15 +92,34 @@ def main(argv: list[str]) -> int:
             plugins = _lista(malo)
             malo = path
         s2 = merge(s, a.repo, a.ref, plugins)
-    except ValueError:   # JSONDecodeError - тоже ValueError
-        print(f"{malo} поврежден: исправь или удали его и запусти установку снова")
+        # что отключила изоляция, помнит файл рядом: запуск без --aislar возвращает ровно это и чужие false не трогает
+        nota = path.with_name("espanol-aislado.json")
+        prev = json.loads(nota.read_text(encoding="utf-8")) if nota.exists() else {"ids": [], "sync": False}
+        if plugins is not None:
+            en, en2 = s.get("enabledPlugins", {}), s2["enabledPlugins"]
+            prev = {"ids": sorted(set(prev["ids"]) | {k for k, v in en2.items() if v is False and en.get(k) is not False}),
+                    "sync": prev["sync"] or s.get("syncClaudeAiPlugins") is not False}
+        elif nota.exists():
+            for k in prev["ids"]:
+                if s2["enabledPlugins"].get(k) is False:
+                    del s2["enabledPlugins"][k]
+            if prev["sync"] and s2.get("syncClaudeAiPlugins") is False:
+                del s2["syncClaudeAiPlugins"]
+        malo = a.carpeta / "CLAUDE.md"   # после разбора настроек: при отказе в папке ничего не изменено
+        bloque.ensure(malo, (ARCH / "templates/claude_md_block.md").read_text(encoding="utf-8"))
+    except ValueError:   # JSONDecodeError и UnicodeDecodeError - тоже ValueError
+        print(f"6. файл {malo} поврежден, установка остановлена: покажи эту строку тому, кто ставил репетитора")
         return 1
-    if s2 == s:
-        return 0
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        shutil.copyfile(path, path.with_name("settings.local.json.bak"))
-    store.write_atomic(path, json.dumps(s2, ensure_ascii=False, indent=2) + "\n")
+    if s2 != s:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        bak = path.with_name("settings.local.json.bak")
+        if path.exists() and not bak.exists():   # .bak - настройки до первой установки, повторы его не затирают
+            shutil.copyfile(path, bak)
+        store.write_atomic(path, json.dumps(s2, ensure_ascii=False, indent=2) + "\n")
+    if plugins is not None:
+        store.write_atomic(nota, json.dumps(prev, ensure_ascii=False) + "\n")
+    else:
+        nota.unlink(missing_ok=True)
     return 0
 
 

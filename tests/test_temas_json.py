@@ -110,3 +110,32 @@ def test_anclas():
     assert {"perfecto", "indefinido"} <= set(cur["perfecto_indefinido"].requiere)
     assert {"indefinido", "imperfecto"} <= set(cur["indefinido_imperfecto"].requiere)
     assert cur["indefinido_imperfecto"].ru_trampas == RU_TRAMPAS_IND_IMP
+
+def test_requiere_no_sube_de_nivel():                                            # M19
+    cur = curriculum.load(PATH)
+    assert [(t.id, r) for t in cur.values() for r in t.requiere if LEVELS.index(cur[r].nivel) > LEVELS.index(t.nivel)] == []
+
+def test_nombres_y_alias_sin_colisiones():                                       # M19: один алиас - одна тема
+    vistos = {}
+    for t in curriculum.load(PATH).values():
+        for n in {curriculum._fold(x) for x in (t.es, t.ru, *t.alias)}:
+            assert vistos.setdefault(n, t.id) == t.id, (n, vistos[n], t.id)
+
+@pytest.mark.parametrize("q,primero", [                                          # I8 и I16: запросы из аудита
+    ("прошедшее время", "perfecto"), ("субхунтив", "subjuntivo_presente"), ("сослагательного наклонения", "subjuntivo_presente"),
+    ("артиклей", "articulos"), ("условного наклонения", "condicional"), ("ser vs estar", "ser_estar"), ("hablé", "indefinido"),
+    ("fui", "indefinido_irregular"), ("estoy comiendo", "estar_gerundio"), ("me gustaría", "condicional"), ("espero que", "deseos"),
+    ("no hables", "subjuntivo_presente"), ("прямое дополнение", "pronombres_od"), ("subjunctive", "subjuntivo_presente"),
+    ("¿por qué?", "porque"), ("Ser, estar", "ser_estar"), ("ir_a_infinitivo", "ir_a_infinitivo"), ("indefinido", "indefinido"),
+    ("ya", "ya_todavia"), ("-mente", "adverbios_mente"), ("hora", "hora_fecha"), ("lunes", "hora_fecha"), ("nunca", "negacion"),
+    ("nadie", "negacion"), ("отрицание", "negacion"), ("предлоги", "preposiciones"), ("a personal", "a_personal"),
+    ("sino", "pero_sino"), ("todavía", "ya_todavia"), ("participio", "participio"), ("ударение", "acentuacion"),
+    ("орфография", "acentuacion")])
+def test_buscar_encuentra(q, primero):
+    assert curriculum.buscar(curriculum.load(PATH), {}, q, 5)[0] == primero
+
+def test_buscar_sin_ruido_de_subcadenas():
+    cur = curriculum.load(PATH)
+    assert curriculum.buscar(cur, {}, "ya", 5) == ["ya_todavia"] and curriculum.buscar(cur, {}, "zzzz", 5) == []
+    for q in ("expresiones con echar", "en el mercado"):                        # служебные слова - не совпадение
+        assert curriculum.buscar(cur, {}, q, 5) == [], q

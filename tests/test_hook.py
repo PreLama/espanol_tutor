@@ -71,3 +71,17 @@ def test_build_por_canal(canal, sm, en_ac):
     ac = out["hookSpecificOutput"]["additionalContext"]
     assert ac.splitlines()[:2] == ["# R", ""] and ac.endswith(gen_rules_json.PEDIDO)
     assert (out.get("systemMessage") == gen_rules_json.FALLA, gen_rules_json.FALLA in ac) == (sm, en_ac)
+
+def test_subcarpeta_y_sin_plugin_root(hk):                                       # M4, M5
+    fake_uv(hk.pb, "ok", out=GOOD)
+    sub = hk.alumno / "clases" / "2026"; sub.mkdir(parents=True)
+    r, _ = hook(hk, cwd=sub)
+    assert (r.returncode, r.stdout) == (0, GOOD)
+    hk.env.pop("CLAUDE_PLUGIN_ROOT")
+    r, _ = hook(hk)
+    assert (r.returncode, r.stdout) == (0, GOOD)
+def test_timeout_no_deja_huerfanos(hk):                                          # M5: идет около 5 с
+    fake_uv(hk.pb, "slow")
+    assert_respaldo(hook(hk)[0])
+    time.sleep(0.3)
+    assert subprocess.run(["pgrep", "-f", str(hk.pb / "uv")], capture_output=True).returncode == 1

@@ -44,7 +44,7 @@
     "requiere": [],
     "suma": "Род существительных и прилагательных, окончания -o/-a и согласные; множественное число на -s и -es.",
     "fuente": "Gramática A1-A2 1.2-1.3, 2.2-2.3",
-    "ru_trampas": "род часто не совпадает с русским: la leche, el coche, la sal"
+    "ru_trampas": "род часто не совпадает с русским: la leche, el coche, el problema, la nariz"
   },
   {
     "id": "pronombres_sujeto",
@@ -60,7 +60,7 @@
     "requiere": [],
     "suma": "yo, tú, él, ella, usted, nosotros, vosotros, ellos, ustedes; tú и usted; обычно местоимение опускается.",
     "fuente": "Gramática A1-A2 7.1.1",
-    "ru_trampas": "местоимение-подлежащее обычно опускают: hablo español, а не yo hablo español"
+    "ru_trampas": "местоимение-подлежащее обычно опускают: hablo español; yo hablo español - только при выделении или противопоставлении"
   },
   {
     "id": "demostrativos",
@@ -277,6 +277,23 @@
     "ru_trampas": "русское «тоже» после отрицания - tampoco: no me gusta, a mí tampoco"
   },
   {
+    "id": "preposiciones",
+    "es": "Preposiciones a, en, de, con",
+    "ru": "Предлоги a, en, de, con",
+    "alias": [
+      "preposiciones",
+      "al del",
+      "предлоги",
+      "предлоги места"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Куда - a, где - en, откуда и чей - de, с кем - con; слияние al и del: voy al cine, vengo del trabajo.",
+    "fuente": "Nociones generales A1-A2 3; Gramática A1-A2 3.1",
+    "ru_trampas": "«в» при движении - a, при месте - en: voy a Madrid, estoy en Madrid"
+  },
+  {
     "id": "saludar_presentarse",
     "es": "Saludar y presentarse",
     "ru": "Приветствие и знакомство",
@@ -352,6 +369,30 @@
     "fuente": "Funciones A1-A2 5.10, 5.12"
   },
   {
+    "id": "hora_fecha",
+    "es": "La hora, los días y las fechas",
+    "ru": "Время, дни недели и даты",
+    "alias": [
+      "hora",
+      "qué hora es",
+      "días de la semana",
+      "lunes",
+      "meses",
+      "fecha",
+      "часы",
+      "который час",
+      "дни недели",
+      "месяцы",
+      "дата"
+    ],
+    "nivel": "A1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "¿Qué hora es? Es la una, son las tres y media. El lunes, los lunes; el 5 de mayo; en enero.",
+    "fuente": "Nociones generales A1-A2 4.1",
+    "ru_trampas": "дни недели с артиклем и без предлога: el lunes - в понедельник, los lunes - по понедельникам"
+  },
+  {
     "id": "perfecto",
     "es": "Pretérito perfecto",
     "ru": "Прошедшее, связанное с настоящим (perfecto)",
@@ -373,7 +414,9 @@
     "alias": [
       "pretérito perfecto simple",
       "pasado simple",
-      "простое прошедшее"
+      "простое прошедшее",
+      "hablé",
+      "comí"
     ],
     "nivel": "A2",
     "tipo": "tiempo",
@@ -434,7 +477,11 @@
     "ru": "Indefinido: неправильные формы",
     "alias": [
       "irregulares del indefinido",
-      "неправильный indefinido"
+      "неправильный indefinido",
+      "fui",
+      "fue",
+      "tuve",
+      "hice"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
@@ -502,7 +549,8 @@
     "alias": [
       "lo la los las",
       "complemento directo",
-      "leísmo"
+      "leísmo",
+      "прямое дополнение"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
@@ -517,7 +565,8 @@
     "ru": "Местоимения косвенного дополнения",
     "alias": [
       "le les",
-      "complemento indirecto"
+      "complemento indirecto",
+      "косвенное дополнение"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
@@ -581,7 +630,9 @@
     "alias": [
       "gerundio",
       "presente continuo",
-      "сейчас делаю"
+      "сейчас делаю",
+      "estoy comiendo",
+      "estoy hablando"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
@@ -598,7 +649,7 @@
     "alias": [
       "futuro próximo",
       "voy a",
-      "планы"
+      "собираюсь"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
@@ -620,7 +671,7 @@
     "nivel": "A2",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "tener que - личная обязанность, hay que - общее правило; poder + инфинитив.",
+    "suma": "tener que - личная обязанность, hay que - общее правило, deber - долг и совет.",
     "fuente": "Gramática A1-A2 12.1"
   },
   {
@@ -710,6 +761,96 @@
     "requiere": [],
     "suma": "Женский род прилагательного + -mente: rápidamente, fácilmente.",
     "fuente": "Gramática A1-A2 8.1"
+  },
+  {
+    "id": "negacion",
+    "es": "Negación: no, nunca, nada, nadie",
+    "ru": "Отрицание",
+    "alias": [
+      "nunca",
+      "nada",
+      "nadie",
+      "ninguno",
+      "doble negación",
+      "отрицание"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "no перед глаголом; nunca, nada, nadie после глагола требуют no: no viene nadie; перед глаголом - без no: nadie viene.",
+    "fuente": "Gramática A1-A2 6.1, 8.2",
+    "ru_trampas": "второе отрицание нужно только при слове после глагола: no viene nadie, но nadie viene"
+  },
+  {
+    "id": "a_personal",
+    "es": "A ante persona",
+    "ru": "Предлог a перед человеком",
+    "alias": [
+      "a personal",
+      "a + persona",
+      "a личное",
+      "veo a María"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "preposiciones"
+    ],
+    "suma": "Прямое дополнение-человек вводится через a: veo a María, но veo la tele; с tener обычно без a: tengo dos hermanos.",
+    "fuente": "Gramática A1-A2 12.2.2",
+    "ru_trampas": "в русском предлога нет: «вижу Марию» - veo a María"
+  },
+  {
+    "id": "ya_todavia",
+    "es": "Ya, todavía, aún",
+    "ru": "Ya и todavía: уже и еще",
+    "alias": [
+      "ya",
+      "todavía",
+      "todavía no",
+      "aún",
+      "уже",
+      "еще не"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "ya - уже, todavía и aún - все еще, todavía no - еще не: ya he comido, todavía no he comido.",
+    "fuente": "Gramática A1-A2 9.1.1, 9.1.6",
+    "ru_trampas": "«еще» - не только todavía: «еще кофе» - más café, «еще раз» - otra vez"
+  },
+  {
+    "id": "participio",
+    "es": "Participio",
+    "ru": "Причастие",
+    "alias": [
+      "participios irregulares",
+      "hecho dicho visto",
+      "причастие"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "hablado, comido, vivido; неправильные: hecho, dicho, visto, escrito, puesto, vuelto, abierto, roto.",
+    "fuente": "Gramática A1-A2 9.4.3"
+  },
+  {
+    "id": "acentuacion",
+    "es": "Acentuación y tilde",
+    "ru": "Ударение и знак ударения",
+    "alias": [
+      "acento",
+      "tilde",
+      "ortografía",
+      "agudas llanas esdrújulas",
+      "ударение",
+      "орфография"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Ударение на предпоследнем слоге при гласной, n, s на конце, иначе на последнем; исключения пишутся с tilde: café, árbol, médico.",
+    "fuente": "Ortografía A1-A2 2.1"
   },
   {
     "id": "pedir_permiso_favor",
@@ -805,11 +946,15 @@
     "alias": [
       "condicional",
       "pospretérito",
-      "бы"
+      "бы",
+      "me gustaría",
+      "podría"
     ],
     "nivel": "B1",
     "tipo": "tiempo",
-    "requiere": [],
+    "requiere": [
+      "futuro"
+    ],
     "suma": "hablaría: вежливая просьба, совет и гипотеза; те же неправильные основы, что у futuro.",
     "fuente": "Gramática B1-B2 9.1.5"
   },
@@ -836,7 +981,12 @@
     "alias": [
       "subjuntivo",
       "presente de subjuntivo",
-      "сабхунтив"
+      "сабхунтив",
+      "субхунтив",
+      "subjunctive",
+      "imperativo negativo",
+      "no hables",
+      "отрицательный императив"
     ],
     "nivel": "B1",
     "tipo": "tiempo",
@@ -850,7 +1000,8 @@
     "ru": "Желания: ojalá, quiero que",
     "alias": [
       "ojalá",
-      "quiero que"
+      "quiero que",
+      "espero que"
     ],
     "nivel": "B1",
     "tipo": "gramatica",
@@ -926,6 +1077,24 @@
     "requiere": [],
     "suma": "aunque + indicativo для известного факта: aunque llueve, salgo; sin embargo, a pesar de.",
     "fuente": "Gramática B1-B2 15.3"
+  },
+  {
+    "id": "pero_sino",
+    "es": "Pero y sino",
+    "ru": "Pero и sino",
+    "alias": [
+      "sino",
+      "sino que",
+      "но а"
+    ],
+    "nivel": "B1",
+    "tipo": "contraste",
+    "requiere": [
+      "coordinacion"
+    ],
+    "suma": "pero добавляет возражение, sino заменяет отрицаемое: no es caro, sino barato; с глаголом - sino que.",
+    "fuente": "Gramática B1-B2 14.3",
+    "ru_trampas": "русское «а» после отрицания - sino, не pero: «не дорогой, а дешевый» - no es caro, sino barato"
   },
   {
     "id": "conectores",
@@ -1009,7 +1178,7 @@
     "es": "Dejar de, seguir + gerundio",
     "ru": "Связки: перестать, продолжать",
     "alias": [
-      "perífrasis",
+      "perífrasis de gerundio",
       "dejar de",
       "seguir"
     ],
@@ -1315,8 +1484,7 @@
     "es": "Lo + adjetivo",
     "ru": "Lo + прилагательное",
     "alias": [
-      "lo bueno",
-      "lo que"
+      "lo bueno"
     ],
     "nivel": "B2",
     "tipo": "gramatica",

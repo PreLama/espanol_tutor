@@ -13,6 +13,8 @@ def ensure(claude_md: Path, block_text: str) -> bool:
     body = block_text.rstrip("\n")
     digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
     block = f"<!-- espanol:begin sha256={digest} -->\n{body}\n{END}"
+    if claude_md.is_symlink():
+        claude_md = claude_md.resolve()   # запись идет в цель ссылки, ссылка остается
     if not claude_md.exists():
         store.write_atomic(claude_md, block + "\n")
         return True

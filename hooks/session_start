@@ -1,6 +1,17 @@
 #!/bin/sh
 # Хук SessionStart (5.5): правила и состояние ученика; при любом сбое - готовый rules/tutor.json. Код всегда 0.
-[ -d .tutor ] || exit 0
+# папка ученика ищется вверх, как в tutor: сессия в подпапке тоже получает правила
+d=$PWD
+while [ ! -d "$d/.tutor" ]; do
+    [ "$d" = / ] && exit 0
+    d=$(dirname "$d")
+done
+: "${CLAUDE_PLUGIN_ROOT:=$(cd "$(dirname "$0")/.." && pwd)}"
+# kill одной обертки оставил бы uv и python сиротами
+matar() {
+    for c in $(pgrep -P "$1" 2>/dev/null); do matar "$c"; done
+    kill -KILL "$1" 2>/dev/null
+}
 t=$(mktemp -d) || exit 0
 trap 'rm -rf "$t"' EXIT
 cat >"$t/in"
@@ -11,7 +22,7 @@ i=0
 muerto=0
 while kill -0 "$pid" 2>/dev/null; do
     if [ "$i" -ge 50 ]; then
-        kill -KILL "$pid" 2>/dev/null
+        matar "$pid"
         muerto=1
         break
     fi

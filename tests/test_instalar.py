@@ -51,6 +51,8 @@ elif a == ["plugin", "install", "espanol@espanol", "--scope", "local"]:
     settings(lambda s: s.setdefault("enabledPlugins", {{}}).update({{"espanol@espanol": True}}))
     json.dump({{"cwd": os.getcwd()}}, open(st, "w"))
 elif a == ["plugin", "list", "--json"]:
+    if os.environ.get("FAKE_FALLA") == "lista":
+        print("{{}}"); sys.exit(0)
     fila = lambda i, sc, **kw: {{"id": i, "scope": sc, "enabled": True, "version": "1", "installPath": "/p", **kw}}
     lista = [fila("superpowers@claude-plugins-official", "user")]
     if os.path.exists(st):
@@ -90,7 +92,7 @@ def entorno(tmp_path):
     _fake(fake / "claude", CLAUDE, **kw)
     _fake(fake / "uv", UV, **kw)
     shutil.copy2(fake / "claude", binp / "claude")
-    (binp / "xcode-select").write_text("#!/bin/sh\nexit 0\n"); (binp / "xcode-select").chmod(0o755)
+    (binp / "xcode-select").write_text("#!/bin/sh\n[ -z \"$FAKE_SIN_CLT\" ]\n"); (binp / "xcode-select").chmod(0o755)
     env = {"HOME": str(home), "PATH": f"{binp}:/usr/bin:/bin", "CLAUDE_APP": str(tmp_path / "Claude.app"),
            "TMPDIR": str(t), "LANG": "en_US.UTF-8"}
     return env, home / "Alumna", log
@@ -120,8 +122,12 @@ def test_falla_paso5_se_detiene(entorno):                                       
     assert "autoUpdate" not in (c / ".claude/settings.local.json").read_text()
     assert not (c / "Обновить репетитора.command").exists()
 
+def test_paso9_no_culpa_al_paso5(entorno):                                       # I18: список плагинов не читается
+    env, c, _ = entorno; r = correr(dict(env, FAKE_FALLA="lista"), str(c)); out = r.stdout.splitlines()
+    assert r.returncode == 1 and out[-1].startswith("9. не смог проверить установку") and "5. плагин поставлен" in out
+
 def test_boton_reinstala_su_carpeta(entorno):
-    env, c, log = entorno; correr(dict(env, REPO="yo/fork", REF="main"), "--aislar", str(c))
+    env, c, log = entorno; correr(dict(env, ESPANOL_REPO="yo/fork", ESPANOL_REF="main", REPO="otro/ajeno", REF="x"), "--aislar", str(c))
     b = c / "Обновить репетитора.command"; t = b.read_text()
     assert os.access(b, os.X_OK) and "__" not in t and "raw.githubusercontent.com/yo/fork/main/instalar.sh" in t and "--aislar" in t
     assert leer(c)["syncClaudeAiPlugins"] is False and leer(c)["enabledPlugins"]["superpowers@claude-plugins-official"] is False
@@ -135,11 +141,35 @@ def test_carpeta_por_defecto_y_avisos(entorno):
     subprocess.run(["git", "init", "-q", str(h / "repo")], check=True)
     assert "git-репозитория" in correr(env, str(h / "repo/Espanol")).stdout
 
+def test_boton_fuera_de_la_carpeta(entorno, tmp_path):                          # I3: кнопку унесли на рабочий стол
+    env, c, log = entorno; correr(env, str(c)); n = len(calls(log, "claude"))
+    b = tmp_path / "Обновить репетитора.command"; shutil.copy(c / b.name, b)
+    r = subprocess.run(["/bin/bash", str(b)], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert r.returncode == 1 and "папки ученика" in r.stdout and len(calls(log, "claude")) == n and not (tmp_path / ".tutor").exists()
+
+def test_carpeta_rara(entorno):                                                  # I4: домашняя папка и путь из Терминала
+    env, _, _ = entorno; h = Path(env["HOME"])
+    for raro in ("~", "~/", str(h), "."):
+        r = correr(env, raro); assert r.returncode == 1 and "домашней" in r.stdout.splitlines()[-1], raro
+    assert not (h / ".tutor").exists()
+
+def test_clt_no_espera_sin_fin(entorno):                                         # C1
+    env, c, _ = entorno
+    r = correr(dict(env, FAKE_SIN_CLT="1", CLT_INTENTOS="2", CLT_PAUSA="0"), str(c), timeout=30)
+    assert r.returncode == 1 and r.stdout.splitlines()[-1].startswith("1. служебные инструменты не поставились")
+
 def test_sin_app_y_sin_cli(entorno, tmp_path):
     env, c, log = entorno; r = correr(dict(env, CLAUDE_APP=str(tmp_path / "nada")), str(c))
     assert r.returncode == 1 and "https://claude.com/download" in r.stdout.splitlines()[-1] and not c.exists()
     (tmp_path / "bin/claude").unlink(); r = correr(env, str(c))
     assert r.returncode == 0 and "готово" in r.stdout.splitlines() and any("https://claude.ai/install.sh" in a for a, _ in calls(log, "curl"))
+
+def test_app_en_home_y_cli_que_no_se_instala(entorno, tmp_path):                 # M7
+    env, c, _ = entorno; h = Path(env["HOME"]); (h / "Applications/Claude.app").mkdir(parents=True)
+    assert correr(dict(env, CLAUDE_APP=str(tmp_path / "nada")), str(c)).returncode == 0
+    (tmp_path / "bin/claude").unlink(); (tmp_path / "fake/claude").unlink()       # официальный установщик CLI ничего не поставил
+    r = correr(env, str(h / "Otra")); out = r.stdout.splitlines()
+    assert r.returncode == 1 and out[-1].startswith("3. не поставилась командная строка Claude") and "3. приложение Claude на месте" not in out
 
 def test_datos_intactos(entorno):                                                # перенос на новый Mac
     env, c, _ = entorno; (c / ".tutor").mkdir(parents=True); (c / ".tutor/state.json").write_text('{"schema_version": "1.0"}')

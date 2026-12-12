@@ -3,12 +3,13 @@ import html
 import http.client
 import json
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable
 
 from tutorlib import cli, store
-from tutorlib.errors import REFUSED, TutorError
+from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 URL = "http://127.0.0.1:8765/"
 MODEL = "Espanol tutor"
@@ -32,6 +33,10 @@ class AnkiError(Exception):
         self.detail = detail
 
 
+OTRA_COLECCION = ("в Anki нет ни одного твоего слова: похоже, открыта другая коллекция или колода удалена. "
+                  "Слова в репетиторе целы; чтобы отправить их в открытую коллекцию заново, скажи «отправь слова в Anki заново»")
+
+
 def linea(e: AnkiError, cerrado: str) -> str:
     if e.kind == "cerrado":
         return cerrado
@@ -43,8 +48,14 @@ def http_transport(payload: dict, timeout: float) -> dict:
                                  headers={"Content-Type": "application/json"}, method="POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
+        fin = time.monotonic() + timeout  # таймаут сокета - на каждое чтение, а нужен предел на весь ответ
         with opener.open(req, timeout=timeout) as r:
-            body = r.read()
+            trozos = []
+            while trozo := r.read1(65536):
+                trozos.append(trozo)
+                if time.monotonic() > fin:
+                    raise TimeoutError
+            body = b"".join(trozos)
     except urllib.error.HTTPError as e:
         raise AnkiError("permiso" if e.code == 403 else "accion") from None
     except urllib.error.URLError as e:
@@ -64,7 +75,7 @@ def http_transport(payload: dict, timeout: float) -> dict:
 
 def anki_corriendo() -> bool:
     try:
-        return subprocess.run(["pgrep", "-x", "Anki"], capture_output=True, timeout=1).returncode == 0
+        return subprocess.run(["pgrep", "-ix", "Anki"], capture_output=True, timeout=1).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -135,9 +146,11 @@ def query_es(es: str) -> str:
     return termino("note", MODEL) + " " + termino("es", html.escape(es))
 
 
-def buscar_nota(ctx, es: str) -> int | None:
+def buscar_nota(ctx, es: str, mazo: str) -> int | None:
     t = ctx.cfg.ANKI_TIMEOUT_S
-    ids = ctx.anki.call("findNotes", t, query=query_es(es)) or []
+    # сначала своя колода: одноименная заметка из чужой не привяжется; вся коллекция - для слов, отправленных до смены колоды
+    ids = (ctx.anki.call("findNotes", t, query=query_es(es) + " " + termino("deck", mazo))
+           or ctx.anki.call("findNotes", t, query=query_es(es)) or [])
     if not ids:
         return None
     infos = ctx.anki.call("notesInfo", t, notes=ids) or []
@@ -172,11 +185,12 @@ def _guardar_id(ctx, pid: int, nid: int | None, borrada: bool = False) -> None:
     store.write_cycle(ctx, mutate)
 
 
-def _enviar(ctx, d) -> int:
+def _enviar(ctx, d) -> tuple[int, int]:
+    """Отправлено и оставлено: Anki назвал слово дублем, а поиск его заметку не нашел."""
     t = ctx.cfg.ANKI_TIMEOUT_S
     unidad = d.state["perfil"].get("unidad")
     tags = ["tutor"] + ([f"unidad_{str(unidad).replace(' ', '_')}"] if unidad else [])
-    n = 0
+    n = sin_nota = 0
     for p in pendientes(d.vocab):
         try:
             nid = ctx.anki.call("addNote", t, note={"deckName": _mazo(d), "modelName": MODEL,
@@ -184,12 +198,18 @@ def _enviar(ctx, d) -> int:
         except AnkiError as e:
             if "duplicate" not in e.detail:
                 raise
-            nid = buscar_nota(ctx, p["es"])
+            nid = buscar_nota(ctx, p["es"], _mazo(d))
             if nid is None:
+                sin_nota += 1
                 continue
         _guardar_id(ctx, p["id"], nid)  # каждый id сразу на диск: обрыв не теряет отправленное
         n += 1
-    return n
+    return n, sin_nota
+
+
+def _cuenta(n: int, sin_nota: int) -> list[str]:
+    return ([f"в Anki отправлено слов: {n}"] if n else []) + (
+        [f"Anki счел дублями и не принял слов: {sin_nota}; найди и убери дубли в Anki"] if sin_nota else [])
 
 
 def _log(ctx, e) -> None:
@@ -202,29 +222,43 @@ def send_pending(ctx) -> list[str]:
         return []
     try:
         ensure_ready(ctx, d)
-        n = _enviar(ctx, store.load(ctx))
+        n, sin_nota = _enviar(ctx, store.load(ctx))
     except AnkiError as e:
         _log(ctx, e)
         return [linea(e, "слова отправятся в Anki позже")]
-    return [f"в Anki отправлено слов: {n}"] if n else []
+    except Exception as e:  # занятый замок или нестандартный ответ: урок уже записан, код остается 0
+        _log(ctx, e)
+        return ["слова отправятся в Anki позже"]
+    return _cuenta(n, sin_nota)
 
 
-def repasar(ctx) -> str:
+def _olvidar_notas(x) -> None:
+    for p in x.vocab["palabras"]:
+        p["anki_id"], p["anki_borrada"] = None, False
+
+
+def repasar(ctx, reenviar: bool = False) -> str:
     d = store.load(ctx)
     if not _anki(d):
-        raise TutorError(REFUSED, "словарь ведется в чате: скажи «повторим слова»")
+        # код 10: строка адресована модели, она исправит вызов сама
+        raise TutorError(BAD_CALL, "словарь ведется в чате: вместо anki repasar вызови tutor vocab due")
+    if reenviar:  # по прямой просьбе ученика: все слова уходят заново, уцелевшие заметки привязываются как дубли
+        store.write_cycle(ctx, _olvidar_notas)
+        d = store.load(ctx)
     t = ctx.cfg.ANKI_TIMEOUT_S
     try:
         ensure_ready(ctx, d)
-        n = _enviar(ctx, store.load(ctx))
+        n, sin_nota = _enviar(ctx, store.load(ctx))
         d = store.load(ctx)
         words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
         infos = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
         fixes = {}
         for p, info in zip(words, infos):
             if not info:
-                nid = buscar_nota(ctx, p["es"])
+                nid = buscar_nota(ctx, p["es"], _mazo(d))
                 fixes[p["id"]] = (nid, nid is None)
+        if len(words) > 1 and len(fixes) == len(words) and all(b for _, b in fixes.values()):
+            return OTRA_COLECCION  # пропало все сразу: это другая коллекция, а не удаление слов учеником
 
         def mutate(x):
             for p in x.vocab["palabras"]:
@@ -236,7 +270,11 @@ def repasar(ctx) -> str:
     except AnkiError as e:
         _log(ctx, e)
         return linea(e, "открой Anki и повтори")
-    return f"открыл повторение колоды {_mazo(d)} в Anki" + (f", отправлено слов: {n}" if n else "")
+    except (TypeError, KeyError, AttributeError) as e:  # ответ AnkiConnect не той формы
+        _log(ctx, e)
+        return linea(AnkiError("accion"), "")
+    return "\n".join([f"открыл повторение колоды {_mazo(d)} в Anki" + (f", отправлено слов: {n}" if n else ""),
+                      *_cuenta(0, sin_nota)])
 
 
 def poll_due(ctx, d, timeout) -> int | None:
@@ -279,13 +317,15 @@ def volver_a_builtin(vocab) -> None:
 
 
 def cmd_repasar(ctx, args, _stdin):
-    print(repasar(ctx), file=ctx.out)
+    print(repasar(ctx, args.reenviar), file=ctx.out)
     return 0
 
 
 def _setup(sub):
     g = sub.add_parser("anki").add_subparsers(dest="anki_cmd", required=True)
-    g.add_parser("repasar").set_defaults(_func=cmd_repasar)
+    r = g.add_parser("repasar")
+    r.add_argument("--reenviar", action="store_true")
+    r.set_defaults(_func=cmd_repasar)
 
 
 cli.register("anki", _setup)

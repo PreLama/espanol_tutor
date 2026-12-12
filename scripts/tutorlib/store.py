@@ -3,6 +3,7 @@ import copy
 import fcntl
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -32,6 +33,9 @@ PERFIL = {
     "onboarding": None,
 }
 SNAP_FMT = "%Y%m%dT%H%M%SZ"
+SNAP_RE = re.compile(r"\d{8}T\d{6}Z(-premig)?")
+ICLOUD = ("файлы репетитора выгружены в iCloud: папку Espanol нельзя держать в iCloud, "
+          "покажи это тому, кто ставил репетитора")
 
 
 @dataclass
@@ -56,7 +60,8 @@ def _paths(ctx):
 
 def _snaps(ctx) -> list[Path]:
     b = ctx.tdir / "backups"
-    return sorted((p for p in b.iterdir() if p.is_dir() and not p.name.startswith(".")),
+    # чужая папка в backups (old, «untitled folder») - не снимок
+    return sorted((p for p in b.iterdir() if p.is_dir() and SNAP_RE.fullmatch(p.name)),
                   key=lambda p: p.name) if b.is_dir() else []
 
 
@@ -68,9 +73,16 @@ def _ilegible(name: str) -> TutorError:
     return TutorError(REFUSED, f"файл .tutor/{name} не читается: его восстанавливают вручную из .tutor/backups")
 
 
+def _forma(x, **claves) -> bool:
+    """Только верхние ключи: файл после ручной правки дает код 11, а не KeyError глубже."""
+    return isinstance(x, dict) and all(isinstance(x.get(k), t) for k, t in claves.items())
+
+
 def load(ctx) -> Datos:
     s, v, e = _paths(ctx)
     if not s.exists():
+        if ctx.tdir.is_dir() and any(ctx.tdir.glob(".*.icloud")):  # заглушка вместо файла - не «данных нет»
+            raise TutorError(REFUSED, ICLOUD)
         if v.exists() or e.exists() or _snaps(ctx):
             raise _incompleto("state.json")
         return blank()
@@ -83,17 +95,21 @@ def load(ctx) -> Datos:
         raise _ilegible("state.json")
     if major > int(SCHEMA_VERSION.split(".")[0]):
         raise TutorError(INSTALL, NEWER)
+    if not _forma(state, perfil=dict, temas=dict, luego=list, personales=dict, clases=list):
+        raise _ilegible("state.json")
     for p in (v, e):
         if not p.exists():
             raise _incompleto(p.name)
     try:
         vocab = json.loads(v.read_text(encoding="utf-8"))
-        if not isinstance(vocab, dict):
+        if not _forma(vocab, palabras=list, repasos=list, next_id=int):
             raise ValueError
     except ValueError:
         raise _ilegible("vocab.json") from None
     try:
         errores = [json.loads(l) for l in e.read_text(encoding="utf-8").splitlines() if l.strip()]
+        if not all(isinstance(x, dict) for x in errores):
+            raise ValueError
     except ValueError:
         raise _ilegible("errores.jsonl") from None
     return Datos(state, vocab, errores)
@@ -139,11 +155,13 @@ def _dump(x) -> str:
 
 def commit(ctx, d: Datos, extra: dict[Path, str] | None = None) -> None:
     s, v, e = _paths(ctx)
+    for tmp in ctx.tdir.glob(".tmp-*"):  # остатки записи, оборванной kill -9; мы под замком
+        tmp.unlink(missing_ok=True)
     if s.exists():
-        snaps = _snaps(ctx)
         now = ctx.clock()
-        if not snaps or now - datetime.strptime(snaps[-1].name[:16], SNAP_FMT).replace(
-                tzinfo=timezone.utc) > timedelta(hours=ctx.cfg.SNAPSHOT_EVERY_H):
+        # снимок «из будущего» (часы уходили вперед) не останавливает новые снимки
+        ult = ultimo_snap(ctx)
+        if ult is None or now - ult > timedelta(hours=ctx.cfg.SNAPSHOT_EVERY_H):
             snapshot(ctx)
             rotate(ctx)
     files = list((extra or {}).items()) + [
@@ -154,6 +172,13 @@ def commit(ctx, d: Datos, extra: dict[Path, str] | None = None) -> None:
         write_atomic(p.with_name(p.name + ".new"), text)
     for p, _ in files:
         os.replace(p.with_name(p.name + ".new"), p)
+
+
+def ultimo_snap(ctx) -> datetime | None:
+    """Время последнего снимка; снимок «из будущего» (часы уходили вперед) не считается."""
+    now = ctx.clock()
+    ts = [t for t in (datetime.strptime(p.name[:16], SNAP_FMT).replace(tzinfo=timezone.utc) for p in _snaps(ctx)) if t <= now]
+    return ts[-1] if ts else None
 
 
 def snapshot(ctx, premig: bool = False) -> Path:

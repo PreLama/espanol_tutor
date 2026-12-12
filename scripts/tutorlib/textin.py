@@ -14,7 +14,8 @@ class Invalid(Exception):
 def field(value: object, name: str, max_len: int, multiline: bool = False) -> str:
     if not isinstance(value, str):
         raise Invalid(f"{name}: нужен текст")
-    s = unicodedata.normalize("NFC", value).strip()
+    # невидимые символы формата (U+200B, U+202E) делали бы одинаковые слова разными
+    s = "".join(c for c in unicodedata.normalize("NFC", value) if unicodedata.category(c) != "Cf").strip()
     if not s:
         raise Invalid(f"{name}: пусто")
     for c in s:

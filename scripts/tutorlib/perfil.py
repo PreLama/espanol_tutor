@@ -4,7 +4,7 @@ from typing import Callable
 from tutorlib import anki, cli, curriculum, store, temas, textin
 from tutorlib.errors import BAD_CALL, TutorError
 
-ANKETA = ("nombre", "escuela", "nivel_curso", "estudia", "objetivos")
+ANKETA = ("nombre", "genero", "escuela", "nivel_curso", "estudia", "objetivos")
 OBJETIVOS = ("vida", "dele", "trabajo", "viajes")
 FORMA = "форма: perfil set поле=значение ..."
 ESPANOL_POR_NIVEL = {"A1": "ru", "A2": "ru", "B1": "mixto", "B2": "es"}

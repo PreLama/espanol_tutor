@@ -2,6 +2,8 @@
 # requires-python = "==3.12.*"
 # dependencies = ["fsrs==6.3.4"]
 # ///
+# Made with love for everyone learning Spanish. Free and open. Made by Pretty Lama.
+import os
 import sys
 
 LOCK_WAIT_S = 5  # 5.2: окно повторов замка, с
@@ -52,4 +54,12 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = 13
+    try:
+        rc = main()
+        sys.stdout.flush()
+    except BrokenPipeError:   # `tutor ... | true`: код main() остается
+        pass
+    except Exception:
+        print("внутренняя ошибка репетитора (код 13)")
+    os._exit(rc)   # не 1 и не 120: их обертка приняла бы за промах кеша и повторила запись

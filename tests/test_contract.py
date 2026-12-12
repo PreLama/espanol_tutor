@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO
-from tutorlib import clase, cli, curriculum, store
+from tutorlib import clase, cli, curriculum, perfil, store
 from tutorlib.errores import SUBTIPOS
 from tutorlib.errors import TutorError
 
@@ -79,10 +79,11 @@ def extract(text: str, kind: str, path: str = "") -> list[Call]:
     calls, fence = [], False
     for i, l in enumerate(lineas):
         if kind == "md":
-            if l.lstrip().startswith("```"):
+            if l.lstrip().startswith(("```", "~~~")):
                 fence = not fence
                 continue
             if fence:
+                l = l.strip().removeprefix("$ ")   # блок с отступом внутри списка и приглашение оболочки
                 if l.startswith("tutor "):
                     calls.append(_llamada(path, i + 1, l[len("tutor "):], lineas, i + 1, kind))
             else:
@@ -137,6 +138,13 @@ def check(call: Call, parser, cur_real, cur_min, forma: str, cfg) -> list[str]:
         parser.parse_args(args)
     except TutorError as e:
         return pr + [e.line]
+    if cmd == "resultado" and "--error" in toks and "ok" in alts[pos_res] and len(alts[pos_res]) == 1:
+        pr.append("при ok ошибок целевой конструкции нет: --error не пишется")
+    if toks[:2] == ["perfil", "set"]:
+        try:
+            perfil._parse([tuple(t.split("=", 1)) for t in toks[2:] if "=" in t and not _hueco(t.split("=", 1)[1])], cfg)
+        except TutorError as e:
+            pr.append(e.line)
     if pos_res is not None and pos_res < len(alts):
         pr += [f"исход {o} не из {sorted(RESULTADOS[cmd])}" for o in alts[pos_res] if o not in RESULTADOS[cmd]]
     subs, temas, en_sub = [], [], False
@@ -179,7 +187,7 @@ def archivos() -> list[tuple[Path, str]]:
         for p in sorted((REPO / base).rglob("*")) if (REPO / base).is_dir() else []:
             if p.is_file() and not p.name.startswith("."):
                 out.append((p, "md" if p.suffix == ".md" else "sh"))
-    out += [(REPO / r, k) for r, k in (("rules/tutor.md", "md"), ("hooks/session_start", "sh"), ("instalar.sh", "sh"))
+    out += [(REPO / r, k) for r, k in (("rules/tutor.md", "md"), ("README.md", "md"), ("hooks/session_start", "sh"), ("instalar.sh", "sh"))
             if (REPO / r).exists()]
     return out
 
@@ -205,13 +213,14 @@ def test_extraccion():
     bloque("tutor clase <<EOF", '{"unidad": 5}', "EOF"), bloque('tutor clase <<"EOF"', '{"unidad": 5}', "EOF"),
     '`tutor tema buscar "por para"`', "`tutor estadoo`", "`tutor estado --foo`", "`tutor resultado`",
     "`tutor resultado <тема> bien`", "`tutor resultado <тема> facil`", "`tutor resultado <тема> ok --error mal`",
-    "`tutor vocab review <id> regular`", "`tutor error mal`", "`tutor error forma:indefinido_irregular`", "`tutor tema buscar 'it's'`", bloque("tutor clase <<'EOF'", "{}", "EOF"),
+    "`tutor vocab review <id> regular`", "`tutor resultado ser_estar ok --error forma`", "`tutor perfil set espanol=poco`",
+    bloque("   $ tutor estadoo").replace(B, "~~~"), "`tutor error mal`", "`tutor error forma:indefinido_irregular`", "`tutor tema buscar 'it's'`", bloque("tutor clase <<'EOF'", "{}", "EOF"),
     bloque("""tutor clase --json '{"unidad": 5}'"""),          # не та форма при forma="heredoc"
 ])
 def test_rechaza(texto, cfg):
     assert problemas(texto, cfg) != []
 @pytest.mark.parametrize("texto", [
-    "`tutor estado --diag`", "`tutor tema buscar 'por para'`", "`tutor vocab review <id> facil`",
+    "`tutor estado --diag`", "`tutor perfil set espanol=mixto nombre='Ana'`", "`tutor tema buscar 'por para'`", "`tutor vocab review <id> facil`",
     "`tutor resultado <тема> ok|fallo|pista [--error <подтип> ...] [--extra <подтип> ...] [--placement]`",
     "`tutor resultado <тема> fallo --error concordancia`", "`tutor error concordancia`", "`tutor error forma@indefinido_irregular concordancia lexico`",
     bloque("tutor clase <<'EOF'", """{"unidad": 5, "resumen_md": "it's"}""", "EOF"),

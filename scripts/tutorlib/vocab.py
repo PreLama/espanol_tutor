@@ -6,6 +6,7 @@ from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 SCHEDULER = Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
 RATING = {"ok": Rating.Good, "pista": Rating.Hard, "fallo": Rating.Again, "facil": Rating.Easy}
+GENERO = {a: "m" if a in ("el", "un", "los", "unos") else "f" for a in textin.ARTICLES}  # el billete = un billete
 ANKI_REVIEW = "в режиме anki повтор в чате не записывается"
 
 
@@ -14,8 +15,12 @@ def find(vocab: dict, es: str) -> list[dict]:
     out = []
     for p in vocab["palabras"]:
         k, a = textin.dup_key(p["es"])
-        if k == key and (a == art or a is None or art is None):
+        if k == key and (a is None or art is None or GENERO[a] == GENERO[art]):
             out.append(p)
+    if len(out) > 1:  # старые данные с парой el/un: точный артикль выбирает одну
+        exactas = [p for p in out if textin.dup_key(p["es"])[1] == art]
+        if len(exactas) == 1:
+            return exactas
     return out
 
 
@@ -28,14 +33,15 @@ def add_or_merge(vocab, item, t, fuente, clase_id) -> dict:
     if len(m) > 1:
         raise textin.Invalid(varias(m))
     if not m:
-        p = {"id": vocab["next_id"], "es": item["es"], "ru": list(item["ru"]),
+        p = {"id": vocab["next_id"], "es": item["es"],
+             "ru": [],
              "ejemplos": [item["ejemplo"]] if item.get("ejemplo") else [], "fuente": fuente,
              "tags": list(dict.fromkeys(item.get("tags") or [])), "t": t, "clase_id": clase_id,
              "fsrs": None, "dir": "es_ru", "primer_repaso": None, "anki_id": None, "anki_borrada": False}
         vocab["palabras"].append(p)
         vocab["next_id"] += 1
-        return p
-    [p] = m
+    else:
+        [p] = m
     have = {textin.search_key(r) for r in p["ru"]}
     for r in item["ru"]:
         if textin.search_key(r) not in have:
@@ -104,22 +110,31 @@ def count_due(d, ctx) -> int:
     return len(con_plazo) + min(len(nuevas), resto)
 
 
-def review(d, pid: int, outcome: str, ctx) -> str:
+REPETIDO_S = 60
+
+
+def review(d, pid: int, outcome: str, ctx) -> str | None:
     if _anki(d):
         return ANKI_REVIEW
     p = next((x for x in d.vocab["palabras"] if x["id"] == pid), None)
     if p is None:
         raise TutorError(REFUSED, f"нет слова с номером {pid}")
+    now = ctx.clock()
+    prev = next((r for r in reversed(d.vocab["repasos"]) if r["palabra"] == pid), None)
+    if prev and abs((now - dias.parse_iso(prev["t"])).total_seconds()) < REPETIDO_S:
+        return None  # двойной вызов за одну реплику: вторая оценка исказила бы интервал
     if p["fsrs"] is None:
         card = Card(card_id=pid)
         p["primer_repaso"] = dias.today(ctx).isoformat()
     else:
         card = Card.from_dict(p["fsrs"])
-    card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=ctx.clock())
+        if card.last_review:
+            now = max(now, card.last_review)  # часы Mac ушли назад: расписание не откатывается
+    card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=now)
     p["fsrs"] = card.to_dict()
     p["dir"] = "ru_es" if p["dir"] == "es_ru" else "es_ru"
     rating = RATING[outcome].name.lower()
-    d.vocab["repasos"].append({"t": dias.utc_iso(ctx.clock()), "palabra": pid, "r": outcome, "rating": rating})
+    d.vocab["repasos"].append({"t": dias.utc_iso(now), "palabra": pid, "r": outcome, "rating": rating})
     return rating
 
 
@@ -140,7 +155,7 @@ def cmd_review(ctx, args, _stdin):
         print(ANKI_REVIEW, file=ctx.out)
         return 0
     rating, marks = store.write_cycle(ctx, lambda d: review(d, args.id, args.resultado, ctx))
-    print("\n".join([f"записано: {rating}", *marks]), file=ctx.out)
+    print("\n".join([f"записано: {rating}" if rating else "уже записано", *marks]), file=ctx.out)
     return 0
 
 
@@ -150,7 +165,16 @@ def cmd_quitar(ctx, args, _stdin):
         textin.dup_key(es)
     except textin.Invalid as e:
         raise TutorError(BAD_CALL, e.msg) from None
-    (card, modo), marks = store.write_cycle(ctx, lambda d: (quitar(d.vocab, es), d.state["perfil"].get("vocab_modo")))
+    def mutate(d):
+        m = find(d.vocab, es)
+        ult = store.ultimo_snap(ctx)
+        # только слово моложе последнего снимка: иначе серия удалений вытеснила бы ротацией всю историю
+        if len(m) == 1 and (ult is None or not m[0].get("t") or dias.parse_iso(m[0]["t"]) >= ult):
+            # shortcut: снимок той же секунды не перезаписывается; значимо только для скриптов, тогда - имя с долями секунды
+            store.snapshot(ctx)
+            store.rotate(ctx)
+        return quitar(d.vocab, es), d.state["perfil"].get("vocab_modo")
+    (card, modo), marks = store.write_cycle(ctx, mutate)
     lines = [f"удалено: {card['es']}", *marks]
     if modo == "anki" and card.get("anki_id"):
         msg = anki.delete_note(ctx, card["anki_id"], card["es"])  # вне замка

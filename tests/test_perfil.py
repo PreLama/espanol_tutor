@@ -23,10 +23,10 @@ def test_perfil_set_bad_calls(run, tdir):
 def test_onboarding_anketa_placement(ctx, cur):
     d = store.blank()
     assert perfil.onboarding(d.state) == 'pendiente'
-    assert perfil.anketa_faltan(d.state) == ['nombre', 'escuela', 'nivel_curso', 'estudia', 'objetivos']
+    assert perfil.anketa_faltan(d.state) == ['nombre', 'genero', 'escuela', 'nivel_curso', 'estudia', 'objetivos']
     perfil.set_fields(d, cur, [('trato', 'vy'), ('objetivos', 'trabajo')], ctx)
     assert perfil.onboarding(d.state) == 'parcial'
-    assert perfil.anketa_faltan(d.state) == ['nombre', 'escuela', 'nivel_curso', 'estudia', 'trabajo']
+    assert perfil.anketa_faltan(d.state) == ['nombre', 'genero', 'escuela', 'nivel_curso', 'estudia', 'trabajo']
     d2 = store.blank()
     d2.state['temas']['presente'] = {'estado': 'visto', 'bases': ['probado'], 'res': [{'t': T, 'r': 'ok', 'pl': True}]}
     assert perfil.onboarding(d2.state) == 'parcial'

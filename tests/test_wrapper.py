@@ -8,7 +8,7 @@ import pytest
 from fakes import copy_plugin, fake_uv, shell_env, uv_calls
 
 REPO = Path(__file__).resolve().parents[1]
-NET = "нет интернета для первой загрузки, подключись и повтори (код 12)"
+NET = "репетитор не запустился: проверь интернет и повтори; не помогло - запусти «Обновить репетитора» в папке Espanol (код 12)"
 
 @pytest.fixture
 def sb(tmp_path):
@@ -28,13 +28,13 @@ def test_sin_red_una_linea(sb):
     assert (r.returncode, r.stdout.splitlines(), r.stderr) == (12, [NET], "")   # текста uv нет
     a, b = uv_calls(sb.pb)
     assert a["argv"][:4] == ["run", "--quiet", "--offline", "--script"] and a["http_timeout"] is None
-    assert b["argv"][:3] == ["run", "--quiet", "--script"] and b["http_timeout"] == "10"
+    assert b["argv"][:3] == ["run", "--quiet", "--script"] and b["http_timeout"] == "5"
 def test_reintento_exitoso_recibe_stdin(sb):
     fake_uv(sb.pb, "cache_miss", out="listo")
     r = tutor(sb, "clase", stdin='{"unidad": 5}')
     assert (r.returncode, r.stdout, r.stderr) == (0, "listo", "")
     assert [c["stdin"] for c in uv_calls(sb.pb)] == [None, '{"unidad": 5}']
-@pytest.mark.parametrize("miss,llamadas,rc", [(0, 1, 0), (1, 2, 0), (2, 2, 0), (9, 2, 0), (14, 2, 0), (128, 2, 0),
+@pytest.mark.parametrize("miss,llamadas,rc", [(0, 1, 0), (1, 2, 0), (2, 2, 0), (9, 1, 12), (14, 1, 12), (128, 1, 12),
     (10, 1, 10), (11, 1, 11), (12, 1, 12), (13, 1, 13), (129, 1, 129), (137, 1, 137)])
 def test_reintento_por_codigo(sb, miss, llamadas, rc):
     fake_uv(sb.pb, "cache_miss", miss_code=miss)
@@ -43,7 +43,8 @@ def test_reintento_por_codigo(sb, miss, llamadas, rc):
 def test_reintento_pasa_codigo(sb, code, out):   # повтор: 10-13 и больше 128 без строки «нет интернета»
     fake_uv(sb.pb, "cache_miss", code=code, out=out)
     r = tutor(sb, "estado")
-    assert (r.returncode, r.stdout, len(uv_calls(sb.pb))) == (code, out, 2)
+    cortado = "команда репетитора прервана, запись не подтверждена (код 137)\n" if code > 128 else ""
+    assert (r.returncode, r.stdout, len(uv_calls(sb.pb))) == (code, out + cortado, 2)
 def test_estado_hook_sin_reintento(sb):
     fake_uv(sb.pb, "cache_miss")
     r = tutor(sb, "estado", "--hook")

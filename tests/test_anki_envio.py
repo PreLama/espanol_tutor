@@ -20,8 +20,20 @@ def test_envio_cierre_a_mitad(ctx, fake_anki):
 def test_duplicado_sin_nota(ctx, fake_anki):
     sembrar(ctx, ["el uno", "el dos"], **A)
     fake_anki.errores["addNote"] = "cannot create note because it is a duplicate"
-    assert anki.send_pending(ctx) == []
+    assert anki.send_pending(ctx) == ["Anki счел дублями и не принял слов: 2; найди и убери дубли в Anki"]   # M18: не молча
     assert es_add(fake_anki) == ["el dos", "el uno"] and len(anki.pendientes(store.load(ctx).vocab)) == 2
+def test_coleccion_vacia_no_marca_borradas(ctx, fake_anki, run):                  # I9: Anki переустановлен
+    sembrar(ctx, [{"es": "el uno", "anki_id": 901}, {"es": "el dos", "anki_id": 902}, {"es": "el tres", "anki_id": 903}], **A)
+    code, out = run("anki", "repasar")
+    assert code == 0 and "другая коллекция" in out and "guiDeckReview" not in fake_anki.acciones()
+    assert [(p["anki_id"], p["anki_borrada"]) for p in ps(ctx).values()] == [(901, False), (902, False), (903, False)]
+    code, out = run("anki", "repasar", "--reenviar")                              # по просьбе ученика слова уходят заново
+    assert code == 0 and "отправлено слов: 3" in out and all(p["anki_id"] in fake_anki.notas for p in ps(ctx).values())
+def test_respuesta_rara_no_rompe_la_clase(ctx, fake_anki, run, monkeypatch):      # M2: код 13 при записанном уроке
+    sembrar(ctx, [], **A)
+    monkeypatch.setattr(anki, "ensure_ready", lambda *a: (_ for _ in ()).throw(TypeError("deckNames: null")))
+    code, out = run("clase", "--json", json.dumps({"palabras": [{"es": "el andén", "ru": ["перрон"]}]}))
+    assert code == 0 and out.strip().splitlines()[-1] == "слова отправятся в Anki позже" and "el andén" in ps(ctx)
 def test_builtin_a_anki_duplicado_y_notas_viejas(ctx, fake_anki, run):
     n1, n2 = fake_anki.add_nota({"es": "el billete"}), fake_anki.add_nota({"es": "el coche"})
     sembrar(ctx, [{"es": "el billete", "anki_id": n1}, "el coche", {"es": "la mesa", "fsrs": CARD}, "el tren"],
@@ -51,7 +63,7 @@ def test_anki_a_builtin(ctx, fake_anki, run):
     assert p["la cosa0"]["anki_id"] == 100 and p["el borrado"]["anki_borrada"] is True
     assert len(vocab.due(store.load(ctx), ctx)) == ctx.cfg.NEW_PER_DAY
     code, out = run("anki", "repasar")
-    assert (code, out.strip()) == (11, "словарь ведется в чате: скажи «повторим слова» (код 11)")
+    assert (code, out.strip()) == (10, "словарь ведется в чате: вместо anki repasar вызови tutor vocab due (код 10)")
 def test_poll_due_sin_suspendidas_ni_enterradas(ctx, fake_anki):
     sembrar(ctx, **A)
     fake_anki.tarjetas = [{"id": i, "mazo": "Espanol", "due": d, "suspended": s, "buried": b}
@@ -87,12 +99,12 @@ def test_clase_en_anki(ctx, fake_anki, run, modo, ultima):
     sembrar(ctx, ["la mesa"], **A)          # осталось с прошлой отправки
     fake_anki.modo = modo
     body = json.dumps({"palabras": [{"es": "el andén", "ru": ["перрон"]}]})   # элемент palabras[] по задаче 12
-    code, out = run("clase", stdin=body)
+    code, out = run("clase", "--json", body)
     lines = out.strip().splitlines()
     assert code == 0 and lines[0].lower().startswith("урок записан") and lines[-1] == ultima
     assert (ps(ctx)["el andén"]["anki_id"] is None) == (modo is not None)
     n = len(fake_anki.calls)
-    assert run("clase", stdin=body)[0] == 0 and len(fake_anki.calls) == n   # повтор по clase_id
+    assert run("clase", "--json", body)[0] == 0 and len(fake_anki.calls) == n   # повтор по clase_id
 def test_quitar_borra_nota(ctx, fake_anki, run):
     nid = fake_anki.add_nota({"es": "el billete"})
     sembrar(ctx, [{"es": "el billete", "anki_id": nid}, {"es": "la mesa", "anki_id": 5}], **A)
@@ -111,7 +123,7 @@ def test_anki_abierto_sin_conector(ctx, fake_anki, run, monkeypatch):  # Anki з
     sembrar(ctx, **A)
     fake_anki.modo = "cerrado"
     monkeypatch.setattr(anki, "anki_corriendo", lambda: True)
-    code, out = run("clase", stdin=json.dumps({"palabras": [{"es": "el andén", "ru": ["перрон"]}]}))
+    code, out = run("clase", "--json", json.dumps({"palabras": [{"es": "el andén", "ru": ["перрон"]}]}))
     lines = out.strip().splitlines()
     assert code == 0 and lines[0].lower().startswith("урок записан")
     assert lines[-1] != "слова отправятся в Anki позже" and "2055492159" in lines[-1] and lines[-1].endswith("(код A6)")

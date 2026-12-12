@@ -4,9 +4,11 @@
 set -u
 echo "sudo не нужен"
 
-REPO="${REPO:-PreLama/espanol_tutor}"
-REF="${REF:-stable}"
+# имена с префиксом: чужие REPO и REF из окружения ученика не меняют источник
+REPO="${ESPANOL_REPO:-PreLama/espanol_tutor}"
+REF="${ESPANOL_REF:-stable}"
 CLAUDE_APP="${CLAUDE_APP:-/Applications/Claude.app}"
+[ -d "$CLAUDE_APP" ] || { [ -d "$HOME/Applications/Claude.app" ] && CLAUDE_APP="$HOME/Applications/Claude.app"; }
 UV="$HOME/.local/bin/uv"
 
 AISLAR=""
@@ -37,7 +39,13 @@ py() { "$UV" run --quiet --no-project --python 3.12 "$A/scripts/instalar_setting
 if ! xcode-select -p >/dev/null 2>&1; then
     echo "1. macOS поставит служебные инструменты, 5-15 минут"
     xcode-select --install >>"$LOG" 2>&1
-    until xcode-select -p >/dev/null 2>&1; do sleep 20; done
+    n=0
+    until xcode-select -p >/dev/null 2>&1; do
+        # 30 минут: отмена в окне macOS не должна оставлять установку висеть молча
+        [ "$n" -lt "${CLT_INTENTOS:-90}" ] || fallo "1. служебные инструменты не поставились: нажми «Установить» в окне macOS и запусти установку снова"
+        n=$((n + 1))
+        sleep "${CLT_PAUSA:-20}"
+    done
 fi
 echo "1. служебные инструменты на месте"
 
@@ -64,20 +72,26 @@ if [ -z "$CLAUDE" ]; then
     curl -fsSL https://claude.ai/install.sh 2>>"$LOG" | bash >>"$LOG" 2>&1
     [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"
 fi
+[ -n "$CLAUDE" ] || fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
 echo "3. приложение Claude на месте"
 
 # 4. Папка ученика
 if [ -z "$CARPETA" ]; then
     printf "Папка ученика (Enter - Espanol): "
-    read -r CARPETA </dev/tty 2>/dev/null || CARPETA=""
+    { read -r CARPETA </dev/tty; } 2>/dev/null || CARPETA=""
     echo
+    CARPETA="${CARPETA//\\/}"   # путь, перетащенный в Терминал, приходит с \ перед пробелами
 fi
 CARPETA="${CARPETA:-Espanol}"
 case "$CARPETA" in
+    "~") CARPETA="$HOME" ;;
     "~/"*) CARPETA="$HOME/${CARPETA#\~/}" ;;
     /*) ;;
     *) CARPETA="$HOME/$CARPETA" ;;
 esac
+mkdir -p "$CARPETA" && CARPETA="$(cd "$CARPETA" && pwd)" || fallo "4. не удалось создать папку $CARPETA"
+# .tutor в домашней папке сделал бы папкой ученика весь дом
+[ "$(cd "$CARPETA" && pwd -P)" != "$(cd "$HOME" && pwd -P)" ] || fallo "4. папка ученика не может быть домашней папкой: запусти установку снова и нажми Enter"
 mkdir -p "$CARPETA/.tutor" || fallo "4. не удалось создать папку $CARPETA"
 case "$CARPETA" in
     "$HOME/Library/Mobile Documents/"*|"$HOME/Desktop/"*|"$HOME/Documents/"*)
@@ -118,12 +132,22 @@ echo "6. настройки папки записаны"
 
 # 8. Кнопка «Обновить репетитора»
 B="$CARPETA/Обновить репетитора.command"
+rm -f "$B"   # новый файл: без карантина и чужих атрибутов старого
 sed -e "s#__REPO__#$REPO#g" -e "s#__REF__#$REF#g" -e "s#__AISLAR__#${AISLAR:+--aislar}#g" \
-    "$A/templates/actualizar.command" >"$B" && chmod +x "$B"
+    "$A/templates/actualizar.command" >"$B" && chmod +x "$B" || fallo "8. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
 echo "8. кнопка «Обновить репетитора» в папке"
 
 # 9. Итог
-"$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.json" "$CARPETA" || fallo "$NO_PLUGIN"
+NO_VISTO="9. не смог проверить установку: покажи это тому, кто ставил репетитора (подробности: $LOG)"
+"$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" || fallo "$NO_VISTO"
+rc=0
+py --comprobar "$T/l.json" "$CARPETA" || rc=$?
+case $rc in
+    0) ;;
+    1) fallo "$NO_PLUGIN" ;;
+    *) fallo "$NO_VISTO" ;;
+esac
+rm -f "$LOG"
 echo "готово"
 echo "открой Claude → Code → папка Espanol → Доверять → напиши hola"
 echo "если ответил обычный Claude, закрой и открой заново"

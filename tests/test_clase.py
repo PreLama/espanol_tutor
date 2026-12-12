@@ -13,7 +13,7 @@ def P(ctx, **kw):
     a = T(ctx)[0]
     return {"unidad": "5", "temas": [{"id": a}], "errores": [{"sub": "concordancia", "tema": a}],
             "palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}], **kw}
-def clase(run, p): return run("clase", stdin=json.dumps(p, ensure_ascii=False))
+def clase(run, p): return run("clase", "--json", json.dumps(p, ensure_ascii=False))
 def test_todo_o_nada(run, ctx, tdir):
     mal = P(ctx, temas=[{"id": "no-existe"}], errores=[{"sub": "mal"}], luego=["p:colores"],
             palabras=[{"es": "el\nbillete", "ru": ["билет"]}, {"es": "el andén", "ru": [], "ejemplo": "Espero en el andén."}],
@@ -27,12 +27,18 @@ def test_todo_o_nada(run, ctx, tdir):
     assert not any(l.startswith("- resumen_md") for l in lines)  # перевод строки разрешен только там
     assert arbol_datos(tdir) == {}
 @pytest.mark.parametrize("stdin,frag", [
-    (None, "tutor clase --json"), ("{", "JSON урока не разобран"), ("[]", "JSON урока должен быть объектом"),
+    (None, "Форма: tutor clase --json '{...}' (апостроф внутри JSON - только ’"), ("{", "JSON урока не разобран"), ("[]", "JSON урока должен быть объектом"),
     ('{"resumen_md": "hola"}', "- temas, palabras или unidad:"),
     (json.dumps({"unidad": "5", "resumen_md": "a" * 9000}), "урок длиннее 9000 символов")])
 def test_rechazo_de_entrada(run, tdir, stdin, frag):
-    code, out = run("clase", stdin=stdin)
-    assert code == 10 and frag in out and arbol_datos(tdir) == {}
+    code, out = run("clase", *(["--json", stdin] if stdin is not None else []))
+    assert code == 10 and frag in out and "EOF" not in out and arbol_datos(tdir) == {}
+def test_stdin_no_se_lee(run, tdir):                                             # I6: одна форма, только --json
+    code, out = run("clase", stdin='{"unidad": "5"}')
+    assert code == 10 and "tutor clase --json" in out and arbol_datos(tdir) == {}
+def test_apostrofo_roto_da_pista(run, tdir):                                     # I7: оболочка разорвала аргумент
+    code, out = run("clase", "--json", '{"resumen_md": "Ana', "s", "libro")
+    assert code == 10 and "только ’" in out and arbol_datos(tdir) == {}
 def test_ejemplo_y_clase_id(ctx, cfg):
     assert cl.validate(json.loads(cl.EJEMPLO), store.blank(), curriculum.load(ctx.curriculum_path), cfg) == []
     d = date(2026, 12, 11)

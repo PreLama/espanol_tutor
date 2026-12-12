@@ -37,7 +37,8 @@ def test_buscar_alias_ru_nfd(cur):
 def test_buscar_ranking_limit_deprecated(cur):
     assert curriculum.buscar(cur, {}, 'indefinido', 5) == ['indefinido', 'indefinido_irreg', 'indef_imperf']
     assert curriculum.buscar(cur, {}, 'indefinido', 2) == ['indefinido', 'indefinido_irreg']
-    assert curriculum.buscar(cur, {}, 'pasado simple', 5) == []           # deprecated не ищется
+    assert 'pasado_simple' not in curriculum.buscar(cur, {}, 'pasado simple', 5)   # deprecated не ищется
+    assert curriculum.buscar(cur, {}, 'zzzz', 5) == []
     assert curriculum.buscar(cur, {}, '   ', 5) == []
 
 def test_buscar_personal(cur):
