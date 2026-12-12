@@ -1,0 +1,3 @@
+{"name": "espanol", "description": "Репетитор испанского для Claude Code", "owner": {"name": "PreLama"},
+ "plugins": [{"name": "espanol", "source": "./",
+              "description": "Репетитор испанского: темы, упражнения и словарь с повторением"}]}
