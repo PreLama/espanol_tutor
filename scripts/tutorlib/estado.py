@@ -3,7 +3,7 @@ import json
 import subprocess
 from datetime import timedelta
 
-from tutorlib import anki, cli, curriculum, dias, errores, perfil, store, temas, vocab
+from tutorlib import anki, cli, curriculum, dias, errores, novedades, perfil, store, temas, vocab
 from tutorlib.errors import TutorError
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
@@ -248,6 +248,12 @@ def hook(ctx, stdin_text: str) -> str:
                 except anki.AnkiError as e:  # сюда доходит только чужой профиль
                     problema = anki.linea(e, "")
             linea = apertura(ctx, d, anki_n, problema)
+            try:
+                nueva = novedades.linea(ctx)
+            except Exception:   # проверка обновления не должна ронять хук
+                nueva = None
+            if nueva:
+                linea = nueva + "." + (" " + linea if linea else "")
     canal = ctx.cfg.APERTURA_CANAL
     # бюджет контекста: режется состояние, правила и строка открытия остаются целыми
     contexto = rules + "\n\n" + estado_txt[:max(0, ctx.cfg.CONTEXT_MAX - len(rules) - len(linea or "") - 100)]

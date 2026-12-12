@@ -35,6 +35,12 @@ def sin_pgrep(monkeypatch):
     monkeypatch.setattr(anki, "anki_corriendo", lambda: False)
 
 
+@pytest.fixture(autouse=True)
+def sin_red(monkeypatch):   # проверка обновления в хуке не ходит на GitHub из тестов
+    from tutorlib import novedades
+    monkeypatch.setattr(novedades, "bajar_sha", lambda repo, ref, timeout: None)
+
+
 @pytest.fixture
 def ctx(tdir, cfg, fake_anki):
     from tutorlib.anki import Anki

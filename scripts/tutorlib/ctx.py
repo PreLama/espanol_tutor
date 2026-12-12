@@ -38,6 +38,8 @@ class Config:
     ANKI_HOOK_TIMEOUT_S: float
     CONTEXT_MAX: int
     LOG_TAIL: int
+    UPDATE_CHECK_H: int
+    UPDATE_TIMEOUT_S: float
     APERTURA_CANAL: str
     APERTURA_SOURCES: tuple[str, ...]
 

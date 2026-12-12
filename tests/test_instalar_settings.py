@@ -7,8 +7,8 @@ RAIZ = Path(__file__).resolve().parents[1]
 # форма сверена в шаге 1 (CLI 2.1.329, 2026-12-12): plugin list --json - список записей с id, scope, enabled,
 # projectPath (у local), version, installPath; scope бывают user, local, synced (плагины claude.ai - отдельный
 # scope synced, не user). ref - внутри source: marketplace add 'repo#ref' --scope local в 9.3 (e) записал его
-# в extraKnownMarketplaces без autoUpdate; autoUpdate - рядом с source, его дописывает установщик (дизайн 7).
-ESPANOL = {"source": {"source": "github", "repo": "PreLama/espanol_tutor", "ref": "stable"}, "autoUpdate": True}
+# в extraKnownMarketplaces без autoUpdate; autoUpdate - рядом с source, установщик пишет false (дизайн 7).
+ESPANOL = {"source": {"source": "github", "repo": "PreLama/espanol_tutor", "ref": "stable"}, "autoUpdate": False}
 MARCA = "<!-- espanol:begin sha256="
 def p(c, n="settings.local.json"): return c / ".claude" / n
 def leer(c): return json.loads(p(c).read_text())
@@ -41,7 +41,7 @@ def test_reglas_ajenas_y_bak(tmp_path):
     assert s["enabledPlugins"] == {"foo@bar": True, "espanol@espanol": True}           # без --aislar чужие целы
     assert s["extraKnownMarketplaces"]["otro"] == viejo["extraKnownMarketplaces"]["otro"]
     assert s["extraKnownMarketplaces"]["espanol"] == {"source": {"source": "github", "repo": "yo/fork", "ref": "main"},
-                                                      "nota": 1, "autoUpdate": True}
+                                                      "nota": 1, "autoUpdate": False}
     assert s["model"] == "opus" and s["x_desconocido"] == 1 and "syncClaudeAiPlugins" not in s
     assert json.loads(p(tmp_path, "settings.local.json.bak").read_text()) == viejo
 def test_repeticion_sin_cambios(tmp_path):

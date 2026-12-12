@@ -63,6 +63,18 @@ elif a in (["plugin", "marketplace", "update", "espanol"], ["plugin", "update", 
 else:
     sys.exit(2)
 """
+# osascript: ответы окон из FAKE_OSA по очереди через "|"; cancel - «Отменить», без FAKE_OSA - нет графики
+OSA = """
+log("osascript")
+r = os.environ.get("FAKE_OSA", "nogui").split("|")
+nf = {fake!r} + "/osa_n"
+n = int(open(nf).read()) if os.path.exists(nf) else 0
+open(nf, "w").write(str(n + 1))
+x = r[min(n, len(r) - 1)]
+if x in ("cancel", "nogui"):
+    sys.stderr.write("execution error: User canceled. (-128)\\n" if x == "cancel" else "no GUI\\n"); sys.exit(1)
+print(x)
+"""
 UV = """
 log("uv")
 a = sys.argv[1:]
@@ -85,19 +97,20 @@ def entorno(tmp_path):
         d.mkdir()
     log = fake / "calls.jsonl"
     with tarfile.open(fake / "a.tgz", "w:gz") as tar:
-        for d in ("scripts", "templates"):
+        for d in ("scripts", "templates", "NOVEDADES.md"):
             tar.add(RAIZ / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
     kw = dict(log=str(log), fake=str(fake), instalar=str(RAIZ / "instalar.sh"), exe=sys.executable)
     _fake(binp / "curl", CURL, **kw)
     _fake(fake / "claude", CLAUDE, **kw)
     _fake(fake / "uv", UV, **kw)
+    _fake(binp / "osascript", OSA, **kw)
     shutil.copy2(fake / "claude", binp / "claude")
     (binp / "xcode-select").write_text("#!/bin/sh\n[ -z \"$FAKE_SIN_CLT\" ]\n"); (binp / "xcode-select").chmod(0o755)
     env = {"HOME": str(home), "PATH": f"{binp}:/usr/bin:/bin", "CLAUDE_APP": str(tmp_path / "Claude.app"),
            "TMPDIR": str(t), "LANG": "en_US.UTF-8"}
     return env, home / "Alumna", log
 
-FINAL = ["открой Claude → Code → папка Espanol → Доверять → напиши hola", "если ответил обычный Claude, закрой и открой заново", "если пришло сообщение о лимите подписки, подожди несколько часов, сохраненное не пропадет"]
+FINAL = ["открой Claude → Code → папка Alumna → Доверять → напиши hola", "если ответил обычный Claude, закрой и открой заново", "если пришло сообщение о лимите подписки, подожди несколько часов, сохраненное не пропадет"]
 INSTALL, UPDATE = (["plugin", v, "espanol@espanol", "--scope", "local"] for v in ("install", "update"))
 def correr(env, *a, **kw): return subprocess.run(["/bin/bash", str(RAIZ / "instalar.sh"), *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
 def calls(log, cmd): return [(x["argv"], Path(x["cwd"]).resolve()) for x in map(json.loads, log.read_text().splitlines()) if x["cmd"] == cmd]
@@ -107,13 +120,15 @@ def test_instalacion_y_repeticion(entorno):
     env, c, log = entorno; r = correr(env, str(c)); out = r.stdout.splitlines()
     assert r.returncode == 0 and out[0] == "sudo не нужен" and "готово" in out and out[-3:] == FINAL
     assert (["plugin", "marketplace", "add", "PreLama/espanol_tutor#stable", "--scope", "local"], c.resolve()) in calls(log, "claude")
-    assert (INSTALL, c.resolve()) in calls(log, "claude") and leer(c)["extraKnownMarketplaces"]["espanol"]["autoUpdate"] is True
+    assert (INSTALL, c.resolve()) in calls(log, "claude") and leer(c)["extraKnownMarketplaces"]["espanol"]["autoUpdate"] is False
     assert os.listdir(c / ".tutor") == []                                       # шаг 7: данные не создаются
     archivos = [c / ".claude/settings.local.json", c / ".claude/settings.local.json.bak", c / "CLAUDE.md", c / "Обновить репетитора.command"]
     antes = [f.read_bytes() for f in archivos]
     r = correr(env, str(c))
     assert r.returncode == 0 and "готово" in r.stdout.splitlines() and [f.read_bytes() for f in archivos] == antes
     argvs = [a for a, _ in calls(log, "claude")]
+    out = r.stdout.splitlines(); i = out.index("что нового:")                 # запись выпуска в Терминале при обновлении
+    assert out[i - 1] == "5. плагин обновлен" and out[i + 1].startswith("- ") and "что нового:" not in correr(env, str(c)).stdout.split("5. плагин обновлен")[0]
     assert argvs.count(INSTALL) == 1 and UPDATE in argvs and sum("https://astral.sh/uv/install.sh" in a for a, _ in calls(log, "curl")) == 1
 
 def test_falla_paso5_se_detiene(entorno):                                        # 9.3 (g): запасного пути нет
@@ -175,3 +190,24 @@ def test_datos_intactos(entorno):                                               
     env, c, _ = entorno; (c / ".tutor").mkdir(parents=True); (c / ".tutor/state.json").write_text('{"schema_version": "1.0"}')
     assert correr(env, str(c)).returncode == 0 and os.listdir(c / ".tutor") == ["state.json"]
     assert (c / ".tutor/state.json").read_text() == '{"schema_version": "1.0"}'
+
+def test_ventana_elige_carpeta(entorno):                                         # окно macOS вместо вопроса в Терминале
+    env, _, log = entorno; h = Path(env["HOME"]); f = Path(log).parent / "osa_n"
+    def con(*resp):
+        f.unlink(missing_ok=True); return correr(dict(env, FAKE_OSA="|".join(resp)))
+    (h / "Mia").mkdir(); r = con(f"{h}/Mia/")
+    assert r.returncode == 0 and (h / "Mia/.tutor").is_dir() and "открой Claude → Code → папка Mia → Доверять → напиши hola" in r.stdout
+    r = con("cancel"); assert r.returncode == 1 and "не выбрана" in r.stdout.splitlines()[-1]
+    r = con(f"{h}/", "Выбрать другую", f"{h}/Mia/"); assert r.returncode == 0 and "4. папка " + str(h / "Mia") in r.stdout
+    r = con(f"{h}/", "Создать Espanol"); assert r.returncode == 0 and (h / "Espanol/.tutor").is_dir()
+    (h / "Documents/Clases").mkdir(parents=True); (h / "Otra").mkdir()
+    r = con(f"{h}/Documents/Clases/", "Выбрать другую", f"{h}/Otra/"); assert r.returncode == 0 and (h / "Otra/.tutor").is_dir()
+    assert not (h / "Documents/Clases/.tutor").exists()
+    (h / "Libros").mkdir(); (h / "Libros/libro.pdf").write_text("x"); (h / "Libros/.DS_Store").write_text("")
+    r = con(f"{h}/Libros/", "Создать Espanol внутри"); assert r.returncode == 0 and (h / "Libros/Espanol/.tutor").is_dir()
+    (h / "Libros2").mkdir(); (h / "Libros2/libro.pdf").write_text("x")
+    r = con(f"{h}/Libros2/", "Заниматься здесь"); assert r.returncode == 0 and (h / "Libros2/.tutor").is_dir()
+    assert (h / "Libros2/libro.pdf").read_text() == "x"
+    (h / "Vacia").mkdir(); (h / "Vacia/.DS_Store").write_text("")
+    n = len(calls(log, "osascript")); f.unlink(); r = correr(dict(env, FAKE_OSA=f"{h}/Vacia/"))
+    assert r.returncode == 0 and (h / "Vacia/.tutor").is_dir() and len(calls(log, "osascript")) == n + 1   # пустая: без второго окна

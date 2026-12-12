@@ -32,7 +32,7 @@ def merge(s: dict, repo: str, ref: str, plugins: list[dict] | None) -> dict:
     s = copy.deepcopy(s)
     m = _dict(_dict(s, "extraKnownMarketplaces"), "espanol")
     m["source"] = {"source": "github", "repo": repo, "ref": ref}
-    m["autoUpdate"] = True
+    m["autoUpdate"] = False   # обновление только кнопкой, по согласию ученика (дизайн 7)
     en = _dict(s, "enabledPlugins")
     en[PLUGIN_ID] = True
     allow = _dict(s, "permissions").setdefault("allow", [])

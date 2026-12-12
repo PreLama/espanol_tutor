@@ -32,6 +32,8 @@ ANKI_TIMEOUT_S = 3  # 5.6: «2-3 с»
 ANKI_HOOK_TIMEOUT_S = 1  # 5.5: короче 2-3 с
 CONTEXT_MAX = 8300  # 6.1: лимит хука около 10 000, правила выросли после аудита методики
 LOG_TAIL = 20  # 5.5, выбор билдера: строк log.txt в --diag
+UPDATE_CHECK_H = 24  # 7: как часто хук спрашивает GitHub о новой версии, ч
+UPDATE_TIMEOUT_S = 1.5  # 7: ожидание GitHub в хуке, с; вместе с Anki меньше лимита хука 5 с
 APERTURA_CANAL = "contexto"  # 6.2: опыт 9.3 (b) - systemMessage во вкладке Code не виден
 APERTURA_SOURCES = ("startup", "resume")  # 5.5: опыт 9.3 (k) - вчерашний чат открывается с resume
 

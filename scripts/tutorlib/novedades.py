@@ -1,0 +1,114 @@
+"""Обновление по согласию ученика (дизайн 7): хук сообщает о новой версии в stable, ставит ее кнопка.
+
+С GitHub берется только SHA вершины ветки: текст с ветки в контекст модели не попадает, подмененный stable
+не может ничего сказать ученику до нажатия кнопки. «Что нового» после обновления берется из уже
+поставленного плагина.
+"""
+import json
+import re
+import threading
+import urllib.request
+from datetime import timedelta
+
+from tutorlib import dias, store
+
+ARCHIVO = "actualizacion.json"
+HAY = "Вышло обновление репетитора: чтобы поставить, дважды щелкни «Обновить репетитора» в папке Espanol"
+HECHO = "Репетитор обновлен"
+SHA_RE = re.compile(r"[0-9a-f]{40}")
+VER_RE = re.compile(r"[0-9a-f]{12}")   # каталог версии - первые 12 знаков SHA (опыт 9.3)
+NOMBRE_RE = re.compile(r"[\w.-]+/[\w.-]+")
+REF_RE = re.compile(r"[\w./-]+")
+NOTA_MAX = 200
+
+
+def bajar_sha(repo: str, ref: str, timeout: float) -> str | None:
+    """SHA вершины ref; поток с join, потому что timeout urllib не ограничивает DNS (лимит хука 5 с)."""
+    res = []
+
+    def _get():
+        try:
+            req = urllib.request.Request(f"https://api.github.com/repos/{repo}/commits/{ref}",
+                                         headers={"Accept": "application/vnd.github.sha"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                res.append(r.read(100).decode("ascii", "replace").strip())
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_get, daemon=True)
+    t.start()
+    t.join(timeout)
+    return res[0] if res and SHA_RE.fullmatch(res[0]) else None
+
+
+def _version(ctx) -> str | None:
+    parts = ctx.plugin.parts   # как в diag: вне кеша плагинов (dev, --plugin-dir) версии нет
+    cached = any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
+    return ctx.plugin.name if cached and VER_RE.fullmatch(ctx.plugin.name) else None
+
+
+def _fuente(ctx) -> tuple[str, str] | None:
+    try:
+        s = json.loads((ctx.root / ".claude/settings.local.json").read_text(encoding="utf-8"))
+        src = s["extraKnownMarketplaces"]["espanol"]["source"]
+        repo, ref = src["repo"], src.get("ref", "stable")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if isinstance(repo, str) and isinstance(ref, str) and NOMBRE_RE.fullmatch(repo) and REF_RE.fullmatch(ref):
+        return repo, ref
+    return None
+
+
+def nota_local(ctx) -> str | None:
+    """Первая запись NOVEDADES.md поставленной версии одной строкой."""
+    try:
+        t = (ctx.plugin / "NOVEDADES.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    partes = t.split("\n## ")[1:2]
+    if not partes:
+        return None
+    cuerpo = [ln.strip().lstrip("-").strip() for ln in partes[0].splitlines()[1:]]
+    nota = "; ".join(x.rstrip(".") for x in cuerpo if x).replace("«", "").replace("»", "")
+    return nota[:NOTA_MAX] or None
+
+
+def linea(ctx, bajar=None) -> str | None:
+    bajar = bajar or bajar_sha   # по имени в момент вызова: тесты подменяют сеть
+    ver = _version(ctx)
+    if not ver:
+        return None
+    f = ctx.tdir / ARCHIVO
+    try:
+        c = json.loads(f.read_text(encoding="utf-8"))
+        c = c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        c = {}
+    c0 = dict(c)
+    out = None
+    if c.get("visto") not in (None, ver):
+        nota = nota_local(ctx)
+        out = HECHO + (": " + nota if nota else "")
+        c.pop("sha", None)   # SHA прошлой проверки сравнивался со старой версией: проверить заново
+        c.pop("t", None)
+    c["visto"] = ver
+    now = ctx.clock()
+    try:
+        viejo = now - dias.parse_iso(c["t"]) >= timedelta(hours=ctx.cfg.UPDATE_CHECK_H)
+    except (KeyError, TypeError, ValueError):
+        viejo = True
+    fuente = _fuente(ctx)
+    if viejo and fuente:
+        sha = bajar(*fuente, ctx.cfg.UPDATE_TIMEOUT_S)
+        if sha:   # сбой не стирает известный SHA
+            c["sha"] = sha
+        c["t"] = dias.utc_iso(now)   # и сбой в кеше: без сети не ждем каждую сессию
+    sha = c.get("sha")
+    if out is None and isinstance(sha, str) and SHA_RE.fullmatch(sha) and not sha.startswith(ver):
+        out = HAY
+    if c != c0:
+        try:
+            store.write_atomic(f, json.dumps(c, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+    return out

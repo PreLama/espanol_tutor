@@ -51,7 +51,18 @@ def test_dashboard(ctx, cur_sint):
     assert '<span class="k">согласование</span><span class="ru"></span><span class="v">3</span>' in errs
     assert '<span class="k">Слов в словаре</span><span class="ru"></span><span class="v">2</span>' in html
     assert '<span class="k">Новых</span><span class="ru"></span><span class="v">2</span>' in html
-    assert not any(s in html for s in ("://", "<script", "@import", "url(", "style=", "осталось", "просроч"))
+    assert '<label for="tab-palabras">Словарь 2</label>' in html and html.index('id="p-progreso"') < html.index('id="mapa"')
+    pal = html.split('<div id="p-palabras">')[1]
+    assert '<section id="palabras">' in pal and 'id="buscar"' in pal and 'id="nada" hidden' in pal
+    assert pal.index('<span lang="es">el andén</span>') < pal.index('<span lang="es">el billete</span>')
+    d = datos(); d.vocab["palabras"][0]["ejemplos"] = ["Compré el ___ en la estación."]
+    assert 'билет<br><span lang="es">Compré el billete en la estación.</span>' in render.dashboard_html(ctx, d, cur_sint)
+    d.vocab["palabras"] = []
+    vacio = render.dashboard_html(ctx, d, cur_sint)
+    assert "Словарь 0" in vacio and "<script" not in vacio and "Слов пока нет" in vacio
+    # единственный скрипт - постоянный поиск: данные ученика в него не попадают
+    assert re.findall(r"<script>\n(.*?)\n</script>", html, re.S) == [render.BUSCAR] and html.count("<script") == 1
+    assert not any(s in html for s in ("://", "@import", "url(", "style=", "осталось", "просроч"))
     css = html.split("<style>")[1].split("</style>")[0]
     tokens = re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", css)  # токены цвета: только #rrggbb, в темной и светлой схеме
     assert tokens and all(re.fullmatch(r"#[0-9a-f]{6}", v.strip()) for _, v in tokens), tokens

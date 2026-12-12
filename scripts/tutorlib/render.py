@@ -60,7 +60,26 @@ progress::-moz-progress-bar { background: var(--accent); }
 .st-nuevo { background: var(--nuevo); color: var(--mut); }
 .st-visto { background: var(--s2); color: var(--soft); }
 .st-practicando { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
-.st-dominado { background: var(--good); color: var(--on-fill); border-color: var(--good); }"""
+.st-dominado { background: var(--good); color: var(--on-fill); border-color: var(--good); }
+.tab-in { position: absolute; opacity: 0; pointer-events: none; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs label { padding: 8px 12px; cursor: pointer; color: var(--mut); border-bottom: 2px solid var(--s1); }
+#tab-progreso:checked ~ .tabs [for="tab-progreso"], #tab-palabras:checked ~ .tabs [for="tab-palabras"] {
+  color: var(--txt); border-bottom-color: var(--accent); }
+#tab-progreso:focus-visible ~ .tabs [for="tab-progreso"], #tab-palabras:focus-visible ~ .tabs [for="tab-palabras"] {
+  outline: 2px solid var(--accent); outline-offset: -2px; }
+#tab-progreso:checked ~ #p-palabras, #tab-palabras:checked ~ #p-progreso { display: none; }
+.buscar { display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 6px 8px; border-radius: 4px;
+  border: 1px solid var(--line-strong); background: var(--s2); color: var(--txt); font: inherit; }
+.row[hidden], .hint[hidden] { display: none; }"""
+# поиск без учета регистра и ударений; данных ученика в скрипте нет, строки уже экранированы
+BUSCAR = """const norm = (t) => t.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+document.getElementById("buscar").addEventListener("input", (ev) => {
+  const q = norm(ev.target.value.trim());
+  let n = 0;
+  for (const r of document.querySelectorAll("#lista .row")) { r.hidden = !norm(r.textContent).includes(q); n += !r.hidden; }
+  document.getElementById("nada").hidden = n > 0;
+});"""
 
 
 def _nivel(ctx, state, cur) -> str:
@@ -159,7 +178,10 @@ def dashboard_html(ctx, d, cur) -> str:
            f"<h1>{e(p.get('nombre') or 'Прогресс')}</h1>", f'<p class="meta">Обновлено {when}</p>']
     if p.get("objetivos"):
         out.append(f'<p class="meta">Цели: {e(", ".join(OBJ_RU.get(o, o) for o in p["objetivos"]))}</p>')
-    out.append("</header>")
+    out += ["</header>", '<input type="radio" name="tab" id="tab-progreso" class="tab-in" checked>',
+            '<input type="radio" name="tab" id="tab-palabras" class="tab-in">',
+            '<nav class="tabs"><label for="tab-progreso">Прогресс</label>'
+            f'<label for="tab-palabras">Словарь {len(d.vocab["palabras"])}</label></nav>', '<div id="p-progreso">']
 
     # Уровень: доля тем уровня в практике и освоенных, порог перехода (5.3)
     out += ['<section id="nivel"><h2>Уровень</h2>',
@@ -243,8 +265,19 @@ def dashboard_html(ctx, d, cur) -> str:
     else:
         nuevas = sum(1 for w in pal if w.get("fsrs") is None)
         filas += [("Новых", "", nuevas), ("В повторении", "", len(pal) - nuevas)]
-    out += ['<section id="palabras"><h2>Словарь</h2>', *_rows(filas), "</section>",
-            "</main>", "</body>", "</html>"]
+    out += ["</div>", '<div id="p-palabras">', '<section id="palabras"><h2>Словарь</h2>', *_rows(filas)]
+    if pal:
+        lista = []
+        for w in sorted(pal, key=lambda w: textin.dup_key(w["es"])[0]):
+            ej = w.get("ejemplos") or []
+            ej = f'<br><span lang="es">{e(textin.completar(ej[0], w["es"]))}</span>' if ej else ""
+            lista.append((es(w["es"]), e(", ".join(w["ru"])) + ej, ""))
+        out += ['<input type="search" id="buscar" class="buscar" placeholder="Найти слово, перевод или пример"'
+                ' aria-label="Поиск по словарю" autocomplete="off">', '<div id="lista">', *_rows(lista), "</div>",
+                '<p class="hint" id="nada" hidden>Ничего не найдено</p>', f"<script>\n{BUSCAR}\n</script>"]
+    else:
+        out.append('<p class="hint">Слов пока нет: они появятся после уроков или по просьбе «запиши слово».</p>')
+    out += ["</section>", "</div>", "</main>", "</body>", "</html>"]
     return "\n".join(out) + "\n"
 
 

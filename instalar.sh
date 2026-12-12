@@ -75,13 +75,55 @@ fi
 [ -n "$CLAUDE" ] || fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
 echo "3. приложение Claude на месте"
 
-# 4. Папка ученика
-if [ -z "$CARPETA" ]; then
-    printf "Папка ученика (Enter - Espanol): "
+# 4. Папка ученика: окно macOS; без графики - вопрос в Терминале
+sincronizada() {
+    case "$1/" in "$HOME/Library/Mobile Documents/"*|"$HOME/Desktop/"*|"$HOME/Documents/"*) return 0 ;; esac
+    return 1
+}
+# кнопка, которую нажал ученик; окно без кнопки отмены, Esc его не закрывает; сбой окна - пустая строка
+boton() {
+    local m="${1//\"/}"   # кавычка в имени папки сломала бы строку AppleScript
+    osascript -e "button returned of (display dialog \"$m\" buttons {\"$2\", \"$3\"} default button 2 with title \"Репетитор испанского\")" 2>>"$LOG"
+}
+preguntar_carpeta() {
+    printf "Где хранить занятия? Перетащи сюда папку из Finder или напиши ее имя и нажми Enter (просто Enter - папка Espanol в домашней папке): "
     { read -r CARPETA </dev/tty; } 2>/dev/null || CARPETA=""
     echo
     CARPETA="${CARPETA//\\/}"   # путь, перетащенный в Терминал, приходит с \ перед пробелами
     CARPETA="${CARPETA%"${CARPETA##*[![:space:]]}"}"   # и с пробелом в конце
+}
+elegir_carpeta() {
+    local d casa
+    casa="$(cd "$HOME" && pwd -P)"
+    while :; do
+        if ! d="$(osascript -e 'POSIX path of (choose folder with prompt "Выбери папку для занятий испанским или создай новую кнопкой «Новая папка»" default location (path to home folder))' 2>"$T/osa")"; then
+            grep -q -- "-128" "$T/osa" && fallo "4. папка не выбрана, установка остановлена: запусти ее снова и выбери папку"
+            preguntar_carpeta   # окно не открылось: нет графического сеанса
+            return
+        fi
+        d="$(cd "$d" && pwd -P)" || continue
+        if [ "$d" = "$casa" ]; then
+            [ "$(boton "В самой домашней папке заниматься нельзя: репетитор считал бы своими все твои файлы. Создать в ней папку Espanol?" "Выбрать другую" "Создать Espanol")" = "Создать Espanol" ] || continue
+            d="$HOME/Espanol"
+        fi
+        if sincronizada "$d"; then
+            [ "$(boton "Эта папка может синхронизироваться с iCloud: тогда записи репетитора иногда раздваиваются. Надежнее папка прямо в домашней папке." "Выбрать другую" "Все равно здесь")" = "Все равно здесь" ] || continue
+        fi
+        # непустая папка без репетитора: заниматься в ней или в отдельной папке внутри
+        if [ ! -d "$d/.tutor" ] && [ -n "$(ls -A "$d" 2>/dev/null | grep -v -x -e .DS_Store -e .localized)" ]; then
+            case "$(boton "В папке «${d##*/}» уже есть файлы. Репетитор их не тронет и добавит свои рядом. Заниматься в ней или создать внутри отдельную папку Espanol?" "Создать Espanol внутри" "Заниматься здесь")" in
+                "Заниматься здесь") ;;
+                "Создать Espanol внутри") d="$d/Espanol" ;;
+                *) continue ;;
+            esac
+        fi
+        CARPETA="$d"
+        return
+    done
+}
+if [ -z "$CARPETA" ]; then
+    echo "4. выбери в окне папку для занятий: в ней репетитор будет хранить уроки, слова и прогресс"
+    elegir_carpeta
 fi
 CARPETA="${CARPETA:-Espanol}"
 case "$CARPETA" in
@@ -92,12 +134,9 @@ case "$CARPETA" in
 esac
 mkdir -p "$CARPETA" && CARPETA="$(cd "$CARPETA" && pwd)" || fallo "4. не удалось создать папку $CARPETA"
 # .tutor в домашней папке сделал бы папкой ученика весь дом
-[ "$(cd "$CARPETA" && pwd -P)" != "$(cd "$HOME" && pwd -P)" ] || fallo "4. папка ученика не может быть домашней папкой: запусти установку снова и нажми Enter"
+[ "$(cd "$CARPETA" && pwd -P)" != "$(cd "$HOME" && pwd -P)" ] || fallo "4. заниматься прямо в домашней папке нельзя: запусти установку снова и выбери или создай отдельную папку"
 mkdir -p "$CARPETA/.tutor" || fallo "4. не удалось создать папку $CARPETA"
-case "$CARPETA" in
-    "$HOME/Library/Mobile Documents/"*|"$HOME/Desktop/"*|"$HOME/Documents/"*)
-        echo "4. папка в iCloud, на Рабочем столе или в Документах: данные могут раздвоиться, лучше ~/Espanol" ;;
-esac
+sincronizada "$CARPETA" && echo "4. папка в iCloud, на Рабочем столе или в Документах: данные могут раздвоиться, лучше ~/Espanol"
 if git -C "$CARPETA" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     echo "4. папка внутри git-репозитория: данные ученика могут попасть в коммит"
 fi
@@ -110,13 +149,15 @@ if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.j
     "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
         && "$CLAUDE" plugin update espanol@espanol --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
     echo "5. плагин обновлен"
+    # что нового: первая запись NOVEDADES.md выпуска
+    [ -f "$A/NOVEDADES.md" ] && awk '/^## /{n++; if (n == 1) {print "что нового:"; next}} n == 1 && NF' "$A/NOVEDADES.md"
 else
     "$CLAUDE" plugin marketplace add "$REPO#$REF" --scope local >>"$LOG" 2>&1 \
         && "$CLAUDE" plugin install espanol@espanol --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
     echo "5. плагин поставлен"
 fi
 
-# 6. Блок CLAUDE.md и настройки папки (autoUpdate, разрешение, изоляция)
+# 6. Блок CLAUDE.md и настройки папки (autoUpdate выключен, разрешение, изоляция)
 set --
 if [ -n "$AISLAR" ]; then
     if "$CLAUDE" plugin list --json >"$T/p.json" 2>>"$LOG"; then
@@ -149,6 +190,6 @@ case $rc in
 esac
 rm -f "$LOG"
 echo "готово"
-echo "открой Claude → Code → папка Espanol → Доверять → напиши hola"
+echo "открой Claude → Code → папка ${CARPETA##*/} → Доверять → напиши hola"
 echo "если ответил обычный Claude, закрой и открой заново"
 echo "если пришло сообщение о лимите подписки, подожди несколько часов, сохраненное не пропадет"
