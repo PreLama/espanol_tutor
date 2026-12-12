@@ -1129,5 +1129,259 @@
     "requiere": [],
     "suma": "no te preocupes, ánimo, seguro que sale bien, lo siento mucho.",
     "fuente": "Funciones B1-B2 4.24-4.25, 3.20"
+  },
+  {
+    "id": "subjuntivo_imperfecto",
+    "es": "Pretérito imperfecto de subjuntivo",
+    "ru": "Сослагательное наклонение, прошедшее",
+    "alias": [
+      "imperfecto de subjuntivo",
+      "hablara",
+      "tuviera"
+    ],
+    "nivel": "B2",
+    "tipo": "tiempo",
+    "requiere": [
+      "subjuntivo_presente",
+      "condicional",
+      "indefinido_irregular"
+    ],
+    "suma": "Основа ellos в indefinido + -ra/-se: hablara, tuviera; si tuviera tiempo, viajaría.",
+    "fuente": "Gramática B1-B2 9.2.2"
+  },
+  {
+    "id": "subjuntivo_perfecto",
+    "es": "Pretérito perfecto de subjuntivo",
+    "ru": "Сослагательное, прошедшее с haber",
+    "alias": [
+      "haya hecho"
+    ],
+    "nivel": "B2",
+    "tipo": "tiempo",
+    "requiere": [
+      "subjuntivo_presente",
+      "perfecto"
+    ],
+    "suma": "haya + причастие: espero que hayas llegado bien; no creo que lo haya hecho.",
+    "fuente": "Gramática B1-B2 9.2.3"
+  },
+  {
+    "id": "subjuntivo_pluscuamperfecto",
+    "es": "Pretérito pluscuamperfecto de subjuntivo",
+    "ru": "Сослагательное предпрошедшее",
+    "alias": [
+      "hubiera hecho"
+    ],
+    "nivel": "B2",
+    "tipo": "tiempo",
+    "requiere": [
+      "subjuntivo_imperfecto",
+      "pluscuamperfecto"
+    ],
+    "suma": "hubiera + причастие: si lo hubiera sabido...; ojalá hubieras venido.",
+    "fuente": "Gramática B1-B2 9.2.4"
+  },
+  {
+    "id": "futuro_perfecto",
+    "es": "Futuro perfecto",
+    "ru": "Будущее завершенное",
+    "alias": [
+      "habré hecho"
+    ],
+    "nivel": "B2",
+    "tipo": "tiempo",
+    "requiere": [
+      "futuro"
+    ],
+    "suma": "habré + причастие: к какому-то моменту будет сделано; догадка о прошлом: ya habrá llegado.",
+    "fuente": "Gramática B1-B2 9.1.9"
+  },
+  {
+    "id": "condicional_compuesto",
+    "es": "Condicional compuesto",
+    "ru": "Условное прошедшее",
+    "alias": [
+      "habría hecho"
+    ],
+    "nivel": "B2",
+    "tipo": "tiempo",
+    "requiere": [
+      "condicional"
+    ],
+    "suma": "habría + причастие: lo habría hecho, но не pude; упрек и догадка о прошлом.",
+    "fuente": "Gramática B1-B2 9.1.10"
+  },
+  {
+    "id": "condicionales_irreales",
+    "es": "Si + imperfecto de subjuntivo",
+    "ru": "Нереальное условие",
+    "alias": [
+      "si tuviera",
+      "условие нереальное"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_imperfecto",
+      "condicional"
+    ],
+    "suma": "si tuviera dinero, viajaría: маловероятное или невозможное сейчас.",
+    "fuente": "Gramática B1-B2 15.3",
+    "ru_trampas": "русское «если бы» не значит condicional после si: si tuviera, а не *si tendría"
+  },
+  {
+    "id": "condicionales_pasado",
+    "es": "Si + pluscuamperfecto de subjuntivo",
+    "ru": "Нереальное условие в прошлом",
+    "alias": [
+      "si hubiera"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_pluscuamperfecto",
+      "condicional_compuesto"
+    ],
+    "suma": "si lo hubiera sabido, habría venido: о прошлом, которое не случилось.",
+    "fuente": "Gramática B1-B2 15.3"
+  },
+  {
+    "id": "estilo_indirecto_pasado",
+    "es": "Estilo indirecto en pasado",
+    "ru": "Косвенная речь в прошлом",
+    "alias": [
+      "dijo que"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "estilo_indirecto",
+      "subjuntivo_imperfecto"
+    ],
+    "suma": "me dijo que vendría, que lo hiciera: сдвиг времен и просьбы через subjuntivo.",
+    "fuente": "Gramática B1-B2 9.2, 15.3"
+  },
+  {
+    "id": "concesivas_subjuntivo",
+    "es": "Aunque + subjuntivo",
+    "ru": "Aunque с subjuntivo",
+    "alias": [
+      "aunque llueva"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "concesivas_aunque",
+      "subjuntivo_presente"
+    ],
+    "suma": "aunque llueva, saldré: неизвестно или неважно; aunque + indicativo - известный факт.",
+    "fuente": "Gramática B1-B2 15.3"
+  },
+  {
+    "id": "relativas_modo",
+    "es": "Relativas con indicativo o subjuntivo",
+    "ru": "Придаточные с que: indicativo или subjuntivo",
+    "alias": [
+      "busco a alguien que"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "relativos",
+      "subjuntivo_presente"
+    ],
+    "suma": "busco un piso que tiene terraza (знаю какой) и busco un piso que tenga terraza (любой такой).",
+    "fuente": "Gramática B1-B2 10.2, 15.2"
+  },
+  {
+    "id": "probabilidad",
+    "es": "Futuro y condicional de probabilidad",
+    "ru": "Догадки через будущее и условное",
+    "alias": [
+      "probabilidad",
+      "догадка"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "futuro",
+      "condicional"
+    ],
+    "suma": "serán las diez (наверное), serían las once (тогда, наверное): предположение без «наверное».",
+    "fuente": "Gramática B1-B2 9.1.4-9.1.5"
+  },
+  {
+    "id": "lo_adjetivo",
+    "es": "Lo + adjetivo",
+    "ru": "Lo + прилагательное",
+    "alias": [
+      "lo bueno",
+      "lo que"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "lo bueno, lo mejor, lo importante es que: обобщение без существительного.",
+    "fuente": "Gramática B1-B2 2.5-2.6"
+  },
+  {
+    "id": "decepcion",
+    "es": "Expresar decepción",
+    "ru": "Разочарование",
+    "alias": [
+      "decepción",
+      "разочарование"
+    ],
+    "nivel": "B2",
+    "tipo": "funcion",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "qué pena que, esperaba más, me ha decepcionado; в работе и в поездке.",
+    "fuente": "Funciones B1-B2 3.23"
+  },
+  {
+    "id": "rogar_insistir",
+    "es": "Rogar e insistir",
+    "ru": "Умолять и настаивать",
+    "alias": [
+      "rogar",
+      "insistir"
+    ],
+    "nivel": "B2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "te lo ruego, por favor te lo pido; повторить просьбу настойчивее.",
+    "fuente": "Funciones B1-B2 4.5-4.6"
+  },
+  {
+    "id": "organizar_discurso",
+    "es": "Organizar una intervención",
+    "ru": "Строить выступление",
+    "alias": [
+      "digresión",
+      "reunión",
+      "выступление"
+    ],
+    "nivel": "B2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Отступить от темы и вернуться, отклонить вопрос, подвести итог на встрече.",
+    "fuente": "Funciones B1-B2 6.18-6.20, 6.26"
+  },
+  {
+    "id": "reaccionar_noticias",
+    "es": "Reaccionar ante noticias",
+    "ru": "Реагировать на новости",
+    "alias": [
+      "me alegro de que"
+    ],
+    "nivel": "B2",
+    "tipo": "funcion",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "me alegro de que, qué raro que, me extraña que + subjuntivo.",
+    "fuente": "Funciones B1-B2 3.12, 3.27"
   }
 ]

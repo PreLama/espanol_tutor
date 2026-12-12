@@ -89,3 +89,24 @@ def test_ids_de_releases_no_desaparecen(tmp_path):
     (tmp_path / "old.json").write_text(old.stdout, encoding="utf-8")
     # каждый сдвиг stable проходил этот тест (9.4), поэтому вершины stable достаточно
     assert set(curriculum.load(tmp_path / "old.json")) <= set(curriculum.load(PATH))
+RU_TRAMPAS_IND_IMP = ("русский вид глагола времени однозначно не определяет, выбор по маркерам: "
+                      "siempre, mientras (imperfecto); de repente, ayer (indefinido)")
+ANCLAS = dict.fromkeys("presente perfecto indefinido imperfecto pluscuamperfecto "
+                       "futuro condicional imperativo subjuntivo_presente subjuntivo_imperfecto".split(), "tiempo")
+ANCLAS |= dict.fromkeys("presente_irregular indefinido_irregular".split(), "gramatica")
+ANCLAS |= dict.fromkeys("ser_estar por_para perfecto_indefinido indefinido_imperfecto".split(), "contraste")
+
+def test_niveles_y_total():
+    vivos = [t for t in curriculum.load(PATH).values() if not t.deprecated]
+    assert {t.nivel for t in vivos} == set(LEVELS)
+    assert 80 <= len(vivos) <= 120
+
+def test_anclas():
+    cur = curriculum.load(PATH)
+    assert {tid: cur[tid].tipo for tid in ANCLAS} == ANCLAS
+    assert {"subjuntivo_presente", "condicional"} <= set(cur["subjuntivo_imperfecto"].requiere)
+    assert "indefinido" in cur["indefinido_irregular"].requiere
+    assert "presente" in cur["presente_irregular"].requiere
+    assert {"perfecto", "indefinido"} <= set(cur["perfecto_indefinido"].requiere)
+    assert {"indefinido", "imperfecto"} <= set(cur["indefinido_imperfecto"].requiere)
+    assert cur["indefinido_imperfecto"].ru_trampas == RU_TRAMPAS_IND_IMP
