@@ -175,6 +175,9 @@ class FakeAnki:
                     c["mazo"] = p["deck"]
                     self.notas[c["nota"]]["mazo"] = p["deck"]
             return None
+        if a == "updateNoteFields":
+            self.notas[p["note"]["id"]]["fields"].update(p["note"]["fields"])
+            return None
         if a in ("addTags", "removeTags"):
             assert isinstance(p["tags"], str)
             for nid in p["notes"]:

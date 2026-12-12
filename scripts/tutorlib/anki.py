@@ -1,4 +1,5 @@
 """Клиент AnkiConnect (legacy v6) и подготовка колоды (дизайн 5.6)."""
+import hashlib
 import html
 import http.client
 import json
@@ -231,12 +232,20 @@ def _sincronizar(ctx, d) -> int:
     notas = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) or []
     cards = [c for n in notas if n for c in n.get("cards") or []]
     info = {c["cardId"]: c for c in (ctx.anki.call("cardsInfo", t, cards=cards) or []) if c}
-    mover, poner, quitar, lapsos = {}, {}, {}, {}
+    mover, poner, quitar, lapsos, huellas = {}, {}, {}, {}, {}
     for p, n in zip(words, notas):
         if not n:
             continue   # заметку удалили в Anki: это решает repasar
         mis = [info[c] for c in n.get("cards") or [] if c in info]
         lapsos[p["id"]] = max((c.get("lapses") or 0 for c in mis), default=0)
+        # слово изменилось у репетитора (новый перевод, пример) - поля заметки догоняют; правку ученика в Anki
+        # при неизменном слове не трогаем: сравниваем с отпечатком того, что отправили в прошлый раз
+        quiere_c = campos(p)
+        huella = hashlib.sha256(json.dumps(quiere_c, sort_keys=True).encode()).hexdigest()[:16]
+        if p.get("anki_huella") != huella:
+            if any((n.get("fields", {}).get(k) or {}).get("value") != v for k, v in quiere_c.items()):
+                ctx.anki.call("updateNoteFields", t, note={"id": n["noteId"], "fields": quiere_c})
+            huellas[p["id"]] = huella
         destino = lexico.mazo(_mazo(d), p)
         for c in mis:
             # только из своей колоды и ее подколод: колоду, куда ученик сам унес карточку, не трогаем
@@ -259,7 +268,9 @@ def _sincronizar(ctx, d) -> int:
         for p in x.vocab["palabras"]:
             if p["id"] in lapsos:
                 p["anki_lapsos"] = lapsos[p["id"]]
-    if any(p.get("anki_lapsos") != lapsos.get(p["id"], p.get("anki_lapsos")) for p in words):
+            if p["id"] in huellas:
+                p["anki_huella"] = huellas[p["id"]]
+    if huellas or any(p.get("anki_lapsos") != lapsos.get(p["id"], p.get("anki_lapsos")) for p in words):
         store.write_cycle(ctx, mutate)
     return len({c for ids in mover.values() for c in ids})
 

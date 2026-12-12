@@ -270,7 +270,7 @@ def cmd_clase(ctx, args, stdin):
         print("уже записано", file=ctx.out)
         return 0
     nota = ["пример без ___ не сохранен: " + ", ".join(sin_hueco)] if sin_hueco else []
-    print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx)]), file=ctx.out)  # Anki - вне замка
+    print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx, siempre=bool(n["palabras"]))]), file=ctx.out)  # Anki - вне замка; слитое слово догоняет заметку
     return 0
 
 

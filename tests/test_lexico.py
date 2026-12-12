@@ -80,3 +80,17 @@ def test_anki_cerrado_no_rompe_marcar(ctx, fake_anki, run):
     fake_anki.modo = "cerrado"
     code, out = run("vocab", "marcar", "--json", json.dumps([{"id": ids[0], "campo": 4, "tags": ["sustantivo", "nivel_a1"]}]))
     assert code == 0 and "размечено слов: 1" in out and ps(ctx)["el uno"]["campo"] == 4
+
+
+def test_anki_campos_siguen_al_diccionario(ctx, fake_anki, run):
+    sembrar(ctx, [], **A)
+    w = {"es": "la cita", "ru": ["встреча"], "campo": 13, "tags": ["sustantivo", "nivel_a2"]}
+    assert run("clase", "--json", json.dumps({"palabras": [w]}))[0] == 0
+    nid = ps(ctx)["la cita"]["anki_id"]
+    assert fake_anki.notas[nid]["fields"]["ru"] == "встреча" and ps(ctx)["la cita"]["anki_huella"]
+    assert run("clase", "--json", json.dumps({"palabras": [dict(w, ru=["запись"])]}))[0] == 0   # слияние: новый перевод
+    assert fake_anki.notas[nid]["fields"]["ru"] == "встреча, запись"
+    fake_anki.notas[nid]["fields"]["ru"] = "моя правка"                          # ученик поправил карточку в Anki
+    n = len(fake_anki.calls)
+    assert run("anki", "actualizar")[0] == 0
+    assert fake_anki.notas[nid]["fields"]["ru"] == "моя правка" and "updateNoteFields" not in fake_anki.acciones()[n:]
