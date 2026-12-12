@@ -59,7 +59,8 @@ def nivel_info(state, cur, cfg) -> dict:
     checked = sum(1 for tid in ids if state["temas"].get(tid, {}).get("res"))
     pct = None
     if nivel and ids and checked >= cfg.LEVEL_MIN_CHECKED:
-        pct = 100 * sum(_estado(state, tid) in ("practicando", "dominado") for tid in ids) // len(ids)
+        # practicando не снимается после провалов: «освоено» считает только dominado
+        pct = 100 * sum(_estado(state, tid) == "dominado" for tid in ids) // len(ids)
     return {"nivel": nivel, "checked": checked, "pct": pct,
             "sobre_umbral": pct is not None and pct > cfg.LEVEL_UP_PCT and nivel != LEVELS[-1]}
 
@@ -83,10 +84,12 @@ def zona(state, cur, tid, nivel) -> tuple[bool, list[str]]:
     if tid.startswith("p:"):
         return True, []
     faltan = _faltan(state, cur, tid)
-    return LEVELS.index(cur[tid].nivel) <= LEVELS.index(nivel or "A1") and not faltan, faltan
+    # предпосылки держат только еще не начатую тему; начатой они идут подсказкой для мини-объяснения
+    libre = not faltan or _estado(state, tid) != "nuevo"
+    return LEVELS.index(cur[tid].nivel) <= LEVELS.index(nivel or "A1") and libre, faltan
 
 
-def luego_add(state, cur, tid, t) -> None:
+def luego_add(state, tid, t) -> None:
     if not any(x["tema"] == tid for x in state["luego"]):
         state["luego"].append({"tema": tid, "t": t})
 
@@ -152,7 +155,7 @@ def _linea(state, cur, tid, nivel) -> str:
         parts.append("было на уроке")
     ok, faltan = zona(state, cur, tid, nivel)
     if ok:
-        parts.append("в зоне")
+        parts.append("в зоне" + (", нужны " + ", ".join(faltan) if faltan else ""))
     else:
         why = []
         if LEVELS.index(tnivel) > LEVELS.index(nivel or "A1"):
@@ -175,7 +178,10 @@ def cmd_tema_buscar(ctx, args, _stdin):
     canon(state, cur)
     ids = curriculum.buscar(cur, state["personales"], texto, ctx.cfg.SEARCH_LIMIT)
     nivel = state["perfil"].get("nivel")
-    print("\n".join(_linea(state, cur, tid, nivel) for tid in ids) or "совпадений нет", file=ctx.out)
+    lines = [_linea(state, cur, tid, nivel) for tid in ids]
+    if ids and ids[0] in cur:   # объем - только у лучшего совпадения: остальные строки нужны для выбора id
+        lines[0] += f" | объем: {cur[ids[0]].suma}"
+    print("\n".join(lines) or "совпадений нет", file=ctx.out)
     return 0
 
 
@@ -187,7 +193,7 @@ def cmd_luego_add(ctx, args, _stdin):
 
     def mutate(d):
         canon(d.state, cur)
-        luego_add(d.state, cur, tid, utc_iso(ctx.clock()))
+        luego_add(d.state, tid, utc_iso(ctx.clock()))
     _, marks = store.write_cycle(ctx, mutate)
     print("\n".join([f"в «на потом»: {tid}", *marks]), file=ctx.out)
     return 0

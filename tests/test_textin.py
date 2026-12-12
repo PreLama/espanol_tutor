@@ -8,7 +8,7 @@ def test_field_accepts(cfg):
     assert field(nfd("á" * 200), "es", cfg.FIELD_MAX) == "á" * 200  # лимит считается после NFC
     assert field("línea 1\nlínea 2", "resumen_md", cfg.RESUMEN_MAX, multiline=True) == "línea 1\nlínea 2"
 @pytest.mark.parametrize("value, multiline", [
-    ("a\nb", False), ("a\rb", True), ("a\tb", True), ("a\x00b", True), ("\x1b[31mrojo", False),
+    ("a\nb", False), ("a\ud83db", False), ("a\rb", True), ("a\tb", True), ("a\x00b", True), ("\x1b[31mrojo", False),
     ("a b", True), ("a b", True), ("", False), ("   ", False), (5, False), (None, False), (["x"], False), ("x" * 201, False),
 ])
 def test_field_rejects(cfg, value, multiline):
@@ -24,7 +24,7 @@ def test_search_key():
 @pytest.mark.parametrize("es, expected", [
     ("el agua (f.)", ("agua", "el")), ("pensar en", ("pensar en", None)), ("¿Qué tal?", ("qué tal", None)),
     ("El Capital", ("capital", "el")), ("la capital", ("capital", "la")), ("unas gafas", ("gafas", "unas")),
-    ("el mapa (m.)", ("mapa", "el")), ("la", ("la", None)),
+    ("el mapa (m.)", ("mapa", "el")), ("la", ("la", None)), ("el/la estudiante", ("estudiante", None)),
 ])
 def test_dup_key(es, expected):
     assert dup_key(es) == expected

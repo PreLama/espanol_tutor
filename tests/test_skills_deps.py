@@ -3,8 +3,7 @@ from tutorlib import curriculum
 
 def test_estado_da_objetivos(run):
     assert run("perfil", "set", "objetivos=vida,dele", "trabajo=medicina")[0] == 0
-    out = run("estado")[1].lower()
-    assert "dele" in out and "medicina" in out
+    assert {"objetivos: vida, dele", "trabajo: medicina"} <= set(run("estado")[1].splitlines())
 
 
 def test_buscar_da_ru_trampas(run, ctx):

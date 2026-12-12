@@ -1,4 +1,4 @@
-import dataclasses, json, subprocess, sys
+import dataclasses, json, pytest, subprocess, sys
 from pathlib import Path
 import instalar_settings as ins
 from tutorlib import bloque
@@ -63,6 +63,11 @@ def test_json_roto_no_se_toca(tmp_path, capsys):
     assert ins.main([str(tmp_path)]) == 1 and len(capsys.readouterr().out.strip().splitlines()) == 1
     assert p(tmp_path).read_text() == "{roto" and not p(tmp_path, "settings.local.json.bak").exists()
     assert not (tmp_path / "CLAUDE.md").exists()                                  # M6: при отказе папка не меняется
+@pytest.mark.parametrize("nota", ["{bad", "{}", "[]"])
+def test_nota_de_aislamiento_rota_una_linea(tmp_path, capsys, nota):
+    poner(tmp_path, "{}")
+    p(tmp_path, "espanol-aislado.json").write_text(nota)
+    assert ins.main([str(tmp_path)]) == 1 and "espanol-aislado.json поврежден" in capsys.readouterr().out
 def test_claude_md_roto_una_linea(tmp_path, capsys):                             # M6: не traceback
     (tmp_path / "CLAUDE.md").write_bytes("привет".encode("cp1251"))
     assert ins.main([str(tmp_path)]) == 1 and "CLAUDE.md поврежден" in capsys.readouterr().out and not p(tmp_path).exists()

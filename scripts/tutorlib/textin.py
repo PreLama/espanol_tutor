@@ -19,7 +19,7 @@ def field(value: object, name: str, max_len: int, multiline: bool = False) -> st
     if not s:
         raise Invalid(f"{name}: пусто")
     for c in s:
-        if unicodedata.category(c) in ("Cc", "Zl", "Zp") and not (multiline and c == "\n"):
+        if unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") and not (multiline and c == "\n"):
             raise Invalid(f"{name}: недопустимый символ")
     if len(s) > max_len:
         raise Invalid(f"{name}: длиннее {max_len} символов")
@@ -34,6 +34,7 @@ def search_key(s: str) -> str:
 def dup_key(es: str) -> tuple[str, str | None]:
     s = search_key(es)
     s = re.sub(r"\(\s*[mf]\.?(?:\s*/\s*[mf]\.?)?\s*\)", " ", s)
+    s = re.sub(rf"\b(?:{'|'.join(ARTICLES)})\s*/\s*(?:{'|'.join(ARTICLES)})\b", " ", s)   # el/la estudiante
     s = "".join(" " if unicodedata.category(c).startswith("P") else c for c in s)
     words = s.split()
     art = None

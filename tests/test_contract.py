@@ -238,7 +238,7 @@ def test_json_apostrofe(cfg):
 def test_documentos_del_plugin(cfg):
     calls = [c for path, kind in archivos() for c in extract(path.read_text(), kind, str(path.relative_to(REPO)))]
     assert calls, "в документах не найден ни один вызов tutor"
-    cur_real = curriculum.load(REAL) if REAL.exists() else None
+    cur_real = curriculum.load(REAL)
     assert [f"{c.path}:{c.line}: {p}" for c in calls
             for p in check(c, PARSER, cur_real, CUR_MIN, CLASE_FORMA, cfg)] == []
 def test_archivos_del_contrato_existen():

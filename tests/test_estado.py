@@ -44,12 +44,14 @@ trabajo: -
 onboarding: listo
 nivel_texto: в работе: B1
 nivel_subir: no
-temas: nuevo 2, visto 3, practicando 1, dominado 1
+temas: nuevo 2, visto 1, practicando 1, dominado 1, по уровню 2
 tiempos: presente=dominado, indefinido=practicando, subj_imperf=nuevo
 palabras: 0
 repasar: 0
 ultima_clase: indefinido, ser_estar
 errores: ser_estar 2, indefinido 1
+errores_sub: uso 4
+en_practica: -
 antiguas: presente
 inferido_alto: ir_a
 luego_listos: imperativo"""
@@ -59,6 +61,15 @@ def test_plain_format(ctx, monkeypatch):
     monkeypatch.setattr(estado.temas, "nivel_info", lambda state, cur, cfg: info)
     out = estado.plain(ctx, datos()).splitlines()
     assert "nivel_texto: B1, освоено 75%" in out and "nivel_subir: si" in out
+def test_errores_sin_tema_cerrada(ctx):   # dominado с верным последним блоком в слот ошибок не идет, с провалом - остается
+    d = datos()
+    r = lambda x: {"t": "2026-12-10T18:00:00Z", "r": x, "pl": False}
+    d.state["temas"]["ser_estar"] = {"estado": "dominado", "bases": ["clase"], "res": [r("ok")]}
+    d.state["temas"]["articulos"] = {"estado": "practicando", "bases": [], "res": [r("ok"), r("ok")]}
+    out = estado.plain(ctx, d).splitlines()
+    assert "errores: indefinido 1" in out and "en_practica: articulos" in out   # темы последнего урока - в своем слоте
+    d.state["temas"]["ser_estar"]["res"].append(r("fallo"))
+    assert "errores: ser_estar 2, indefinido 1" in estado.plain(ctx, d).splitlines()
 def test_plain_sin_nivel(ctx, monkeypatch):
     for f in ("nivel_info", "luego_listos"):
         monkeypatch.setattr(estado.temas, f, lambda *a, f=f: pytest.fail(f + " без уровня"))

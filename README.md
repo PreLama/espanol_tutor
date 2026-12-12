@@ -42,7 +42,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/st
 
 ### Разработка
 
-- Тесты: `./tests/run.sh tests -q` (только синтетические данные; правила - `AGENTS.md` репозитория).
+- Тесты: `./tests/run.sh -q` (только синтетические данные; правила - `AGENTS.md` репозитория).
 - Dev-папка `~/Espanol-dev` со своим `.tutor/` и плагином из рабочей копии; боевая папка никогда не указывает на рабочую копию:
 
 ```bash
@@ -86,7 +86,7 @@ git switch main && git merge stable
 
 ## Источники
 
-Карта тем (`curriculum/temas.json`) опирается на структуру и уровни «Plan curricular del Instituto Cervantes» (PCIC, Instituto Cervantes): в поле `fuente` каждой темы указаны инвентарь, уровень и номер раздела. Текст PCIC не воспроизводится: названия, описания и группировка тем свои. Проект не связан с Instituto Cervantes и им не одобрен.
+Карта тем (`curriculum/temas.json`) опирается на структуру и уровни «Plan curricular del Instituto Cervantes» (PCIC, Instituto Cervantes): в поле `fuente` каждой темы указаны инвентарь, уровень и номер раздела (у тем чтения - MCER). Текст PCIC не воспроизводится: названия, описания и группировка тем свои. Проект не связан с Instituto Cervantes и им не одобрен.
 
 ## Лицензия
 

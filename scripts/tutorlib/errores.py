@@ -22,8 +22,9 @@ def por_tema(d, desde: date, tz, start_hour: int, cur: dict | None = None) -> di
     return dict(c)
 
 
-def por_subtipo(d) -> dict[str, int]:
-    return dict(Counter(e["sub"] for e in d.errores))
+def por_subtipo(d, desde: date | None = None, tz=None, start_hour: int = 0) -> dict[str, int]:
+    return dict(Counter(e["sub"] for e in d.errores
+                        if desde is None or local_day(parse_iso(e["t"]), tz, start_hour) >= desde))
 
 
 def _check_sub(s: str) -> None:

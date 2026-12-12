@@ -38,11 +38,12 @@ def test_placement_bases(add):
 
 def test_on_clase_zona_luego(cur):
     s = st('A2')
-    temas.luego_add(s, cur, 'subj_presente', D11)
-    temas.luego_add(s, cur, 'subj_presente', D11)
+    temas.luego_add(s, 'subj_presente', D11)
+    temas.luego_add(s, 'subj_presente', D11)
     assert s['luego'] == [{'tema': 'subj_presente', 't': D11}] and 'subj_presente' not in s['temas']
     assert temas.zona(s, cur, 'indefinido', 'A2') == (False, ['presente'])
     assert temas.zona(s, cur, 'indef_imperf', 'B1') == (False, ['indefinido', 'imperfecto'])
+    assert temas.zona(dict(s, temas={'indef_imperf': {'estado': 'visto', 'bases': ['clase'], 'res': []}}), cur, 'indef_imperf', 'B1') == (True, ['indefinido', 'imperfecto'])   # начатую тему предпосылки не держат
     temas.on_clase(s, 'presente')
     assert temas.zona(s, cur, 'indefinido', 'A2') == (True, []) and temas.zona(s, cur, 'subj_presente', 'A2') == (False, [])
     assert temas.luego_listos(s, cur, 'A2') == [] and temas.luego_listos(s, cur, 'B1') == ['subj_presente']
@@ -55,17 +56,22 @@ def test_on_clase_zona_luego(cur):
 def test_nivel_info(cfg, cur):
     c2, s = replace(cfg, LEVEL_MIN_CHECKED=2), st('A2')
     assert temas.nivel_texto(temas.nivel_info(st(), cur, c2)) == 'уровень не задан'
-    s['temas']['indefinido'] = {'estado': 'practicando', 'bases': [], 'res': [dict(OK, r='fallo')]}  # recompute дал бы nuevo
+    s['temas']['indefinido'] = {'estado': 'dominado', 'bases': [], 'res': [dict(OK, r='fallo')]}  # recompute дал бы nuevo
     s['personales']['p:x'] = {'es': 'x', 'ru': None, 'nivel': 'A2', 't': D11}
     s['temas']['p:x'] = {'estado': 'dominado', 'bases': [], 'res': [OK] * 5}   # личная не считается
     i = temas.nivel_info(s, cur, c2)
     assert (i['checked'], i['pct'], temas.nivel_texto(i)) == (1, None, 'в работе: A2')
-    s['temas']['imperfecto'] = {'estado': 'visto', 'bases': ['probado'], 'res': [OK]}
+    s['temas']['imperfecto'] = {'estado': 'practicando', 'bases': ['probado'], 'res': [OK]}   # practicando - не «освоено»
     i = temas.nivel_info(s, cur, c2)        # тем A2 четыре: deprecated pasado_simple не входит
     assert (i['pct'], i['sobre_umbral'], temas.nivel_texto(i)) == (25, False, 'A2, освоено 25%')
     for tid in ('imperfecto', 'por_para'):
         s['temas'][tid] = {'estado': 'dominado', 'bases': [], 'res': [OK]}
     assert temas.nivel_info(s, cur, c2)['sobre_umbral']                      # 75 > 70
+    assert not temas.nivel_info(s, cur, replace(c2, LEVEL_UP_PCT=75))['sobre_umbral']   # граница строгая
+    alto = {k: replace(t, nivel='B2') for k, t in cur.items() if t.nivel == 'A2'}
+    s['perfil']['nivel'] = 'B2'
+    i = temas.nivel_info(s, alto, c2)
+    assert i['pct'] == 75 and not i['sobre_umbral']                           # выше B2 уровня нет
 
 def test_personal_resolve_id_canon(cur):
     s = st()
@@ -89,12 +95,12 @@ def test_tema_buscar_lines(ctx, run):
     store.write_cycle(ctx, seed)
     code, out = run('tema', 'buscar', 'indefinido')
     assert code == 0 and out.splitlines() == [
-        'indefinido | Pretérito indefinido / Прошедшее завершенное | A2 | nuevo | в зоне',
+        'indefinido | Pretérito indefinido / Прошедшее завершенное | A2 | nuevo | в зоне | объем: x',
         'indefinido_irreg | Indefinido: formas irregulares / Неправильные формы indefinido | A2 | nuevo | рано: нужны indefinido',
         'indef_imperf | Indefinido o imperfecto / Indefinido или imperfecto | B1 | nuevo | рано: уровень B1; нужны indefinido, imperfecto'
         ' | ловушка: в русском одно прошедшее время, поэтому выбор между indefinido и imperfecto непривычен']
     assert run('tema', 'buscar', 'presente')[1].splitlines()[0] == (
-        'presente | Presente de indicativo / Настоящее время | A1 | visto (clase) | было на уроке | в зоне')
+        'presente | Presente de indicativo / Настоящее время | A1 | visto (clase) | было на уроке | в зоне | объем: x')
     line = run('tema', 'buscar', 'en', 'el', 'mercado')[1].splitlines()[0]
     assert line.startswith('p:') and line.endswith(' | En el mercado | A1 | nuevo | в зоне')
     code, out = run('tema', 'buscar', 'xyzzy')

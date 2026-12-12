@@ -26,7 +26,6 @@ class FakeAnki:
         self.modelos = {MODEL: list(FIELDS)}
         self.notas: dict[int, dict] = {}
         self.tarjetas: list[dict] = []
-        self.respuestas: dict = {}
         self.errores: dict = {}
         self.calls: list[tuple[dict, float]] = []
         self._next = 1000
@@ -107,8 +106,6 @@ class FakeAnki:
             return {"result": None, "error": "valid api key must be provided"}
         if a in self.errores:
             return {"result": None, "error": self.errores[a]}
-        if a in self.respuestas:
-            return {"result": self.respuestas[a], "error": None}
         try:
             return {"result": self._accion(a, p), "error": None}
         except ValueError as e:
@@ -224,11 +221,9 @@ salir(CODE)
 
 
 def fake_uv(dir: Path, mode: str, *, code: int = 0, miss_code: int = 2, out: str = "", delay: float = 8.0) -> Path:
-    assert mode in ("ok", "cache_miss", "garbage", "slow", "absent", "no_net"), mode
+    assert mode in ("ok", "cache_miss", "garbage", "slow", "no_net"), mode
     dir.mkdir(parents=True, exist_ok=True)
     uv = dir / "uv"
-    if mode == "absent":
-        return uv
     uv.write_text(_FAKE_UV.format(exe=sys.executable, mode=mode, code=code, miss=miss_code, out=out,
                                   delay=delay, log=str(dir / "uv.log")), encoding="utf-8")
     uv.chmod(0o755)

@@ -94,7 +94,10 @@ def main(argv: list[str]) -> int:
         s2 = merge(s, a.repo, a.ref, plugins)
         # что отключила изоляция, помнит файл рядом: запуск без --aislar возвращает ровно это и чужие false не трогает
         nota = path.with_name("espanol-aislado.json")
+        malo = nota
         prev = json.loads(nota.read_text(encoding="utf-8")) if nota.exists() else {"ids": [], "sync": False}
+        if not (isinstance(prev, dict) and isinstance(prev.get("ids"), list) and "sync" in prev):
+            raise ValueError
         if plugins is not None:
             en, en2 = s.get("enabledPlugins", {}), s2["enabledPlugins"]
             prev = {"ids": sorted(set(prev["ids"]) | {k for k, v in en2.items() if v is False and en.get(k) is not False}),

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from tutorlib import curriculum, estado, store, temas
 from fakes import sembrar
 
-RULES = "ПРАВИЛА-ТЕСТ\n" + "п" * 5000          # настоящий rules/tutor.md появится в задаче 20
+RULES = "ПРАВИЛА-ТЕСТ\n" + "п" * 5000          # синтетические правила: тест не зависит от настоящего rules/tutor.md
 REF = datetime(2026, 12, 11, 10, tzinfo=timezone.utc)
 def repaso(dias):  # слово в расписании FSRS со сроком REF + dias
     return fsrs.Card(card_id=1, state=fsrs.State.Review, stability=3.0, difficulty=5.0,

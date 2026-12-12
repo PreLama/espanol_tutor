@@ -102,6 +102,12 @@ def test_m12_par_viejo_el_un_se_puede_quitar(ctx, run):
     assert clase(run, P)[0] == 0 and palabras(ctx) == ["el billete"]
 
 
+def test_par_de_articulos_se_funde(ctx, run):
+    for es in ("el estudiante", "el/la estudiante"):
+        assert clase(run, {"palabras": [{"es": es, "ru": ["студент"]}]})[0] == 0
+    assert len(palabras(ctx)) == 1
+
+
 def test_m1c_borrados_en_serie_no_gastan_la_rotacion(ctx, run):
     assert clase(run, {"palabras": [{"es": f"la cosa{i}", "ru": ["x"]} for i in range(12)]})[0] == 0
     ahora = ctx.clock()

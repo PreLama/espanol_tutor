@@ -86,10 +86,15 @@ def test_linea_y_alternancia(poner_palabras, run, ctx, tdir):
     assert run("vocab", "due")[1].strip() == "сейчас повторять нечего"
     poner_palabras(B)
     assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет")]
-    vencer(ctx, run, [1])
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete")]
+    vencer(ctx, run, [1])                       # fallo направление не меняет
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет")]
     run("vocab", "review", "1", "ok")
-    assert leer(tdir)["palabras"][0]["dir"] == "es_ru"
+    assert leer(tdir)["palabras"][0]["dir"] == "ru_es"
+    for dia in ("12", "14", "16"):              # третий провал подряд - пометка для скилла repasar
+        hora(ctx, f"2026-12-{dia}T10:00:00Z")
+        run("vocab", "review", "1", "fallo")
+    hora(ctx, "2026-12-20T10:00:00Z")
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete") + " | провалов: 3"]
 def test_limite_nuevos(poner_palabras, run):
     poner_palabras(*N(12))
     assert len(due_ids(run)) == 10

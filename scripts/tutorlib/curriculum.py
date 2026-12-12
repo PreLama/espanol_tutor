@@ -69,7 +69,7 @@ def _palabra(w: str, ns: list[str]) -> int | None:
 
 def _score(names, q: str, parcial: bool = False) -> int | None:
     """Меньше - лучше: 0 точное имя, 1 начало имени, 2-4 все слова запроса; parcial - минус длина найденных слов."""
-    best, qs = None, q.split()
+    best, qs = None, list(dict.fromkeys(q.split()))   # повтор слова не удваивает вес
     for name in names:
         n = _fold(name)
         ps = [_palabra(w, n.split()) for w in qs]

@@ -3,7 +3,7 @@ import json
 import subprocess
 from datetime import timedelta
 
-from tutorlib import anki, cli, curriculum, dias, errores, perfil, render, store, temas, vocab  # noqa: F401
+from tutorlib import anki, cli, curriculum, dias, errores, perfil, store, temas, vocab
 from tutorlib.errors import TutorError
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
@@ -18,7 +18,13 @@ def _v(x) -> str:
     return "-" if x in (None, "") else str(x)
 
 
-def _antiguas(ctx, state, today) -> list[str]:
+def _cerrada(state, tid) -> bool:
+    """dominado с верным последним блоком: --error пишется и при ok, такая тема в ошибки не идет."""
+    e = state["temas"].get(tid, {})
+    return e.get("estado") == "dominado" and (e.get("res") or [{}])[-1].get("r") == "ok"
+
+
+def _ultima_actividad(state) -> dict[str, str]:
     last = {}
     for tid, e in state["temas"].items():
         for r in e.get("res", []):
@@ -26,6 +32,11 @@ def _antiguas(ctx, state, today) -> list[str]:
     for c in state["clases"]:
         for tid in c.get("temas", []):
             last[tid] = max(last.get(tid, ""), c["t"])
+    return last
+
+
+def _antiguas(ctx, state, today) -> list[str]:
+    last = _ultima_actividad(state)
     limite = today - timedelta(days=ctx.cfg.OLD_TOPIC_DAYS)
     old = [(t, tid) for tid, t in last.items()
            if t and dias.local_day(dias.parse_iso(t), ctx.tz, ctx.cfg.DAY_START_H) < limite]
@@ -51,8 +62,12 @@ def _base(ctx, d, cur) -> list[tuple[str, str]]:
         rows += [("nivel_texto", temas.nivel_texto(info)), ("nivel_subir", "si" if info["sobre_umbral"] else "no")]
     else:
         rows += [("nivel_texto", temas.nivel_texto({"nivel": None})), ("nivel_subir", "no")]
-    est = list(temas.estados(s, cur).values())
-    rows.append(("temas", ", ".join(f"{x} {est.count(x)}" for x in temas.ESTADOS)))
+    est_d = temas.estados(s, cur)
+    est = list(est_d.values())
+    # visto только по анкете - не «было на уроке»: считается отдельно
+    inf = sum(est_d.get(t) == "visto" and e.get("bases") == ["inferido"] for t, e in s["temas"].items())
+    rows.append(("temas", ", ".join(f"{x} {est.count(x) - (inf if x == 'visto' else 0)}" for x in temas.ESTADOS)
+                 + (f", по уровню {inf}" if inf else "")))
     return rows
 
 
@@ -73,8 +88,17 @@ def plain(ctx, d) -> str:
         rows.append(("repasar", str(min(vocab.count_due(d, ctx), ctx.cfg.OPENING_CAP))))
     ultima = next((c["temas"] for c in reversed(s["clases"]) if c.get("temas")), [])
     rows.append(("ultima_clase", _v(ultima)))
-    pt = errores.por_tema(d, today - timedelta(days=ctx.cfg.ERRORS_DAYS), ctx.tz, ctx.cfg.DAY_START_H, cur)
-    rows.append(("errores", _v([f"{t} {n}" for t, n in sorted(pt.items(), key=lambda x: (-x[1], x[0]))])))
+    desde = today - timedelta(days=ctx.cfg.ERRORS_DAYS)
+    for k, c in (("errores", errores.por_tema(d, desde, ctx.tz, ctx.cfg.DAY_START_H, cur)),
+                 ("errores_sub", errores.por_subtipo(d, desde, ctx.tz, ctx.cfg.DAY_START_H))):   # и ошибки без темы
+        if k == "errores":
+            c = {t: n for t, n in c.items() if not _cerrada(s, t)}
+        rows.append((k, _v([f"{t} {n}" for t, n in sorted(c.items(), key=lambda x: (-x[1], x[0]))])))
+    # начатые темы без слота: без них тема после двух блоков ждала бы OLD_TOPIC_DAYS и не доходила до dominado
+    last = _ultima_actividad(s)
+    pend = sorted((last.get(tid, ""), tid) for tid, e in s["temas"].items() if tid not in ultima
+                  and (est.get(tid) == "practicando" or (est.get(tid) == "visto" and "clase" in e.get("bases", []))))
+    rows.append(("en_practica", _v([tid for _, tid in pend][:5])))
     rows.append(("antiguas", _v(_antiguas(ctx, s, today))))
     rows.append(("inferido_alto", _v(_inferido_alto(s, cur))))
     rows.append(("luego_listos", _v(temas.luego_listos(s, cur, p["nivel"]) if p.get("nivel") else [])))
@@ -134,7 +158,7 @@ def _tema_errores(ctx, d, cur) -> str | None:
 
     by_day = {}
     for e in d.errores:
-        if not e.get("tema") or sobre_nivel(e["tema"]):
+        if not e.get("tema") or sobre_nivel(e["tema"]) or _cerrada(d.state, curriculum.resolve(cur, e["tema"]) or e["tema"]):
             continue
         day = dias.local_day(dias.parse_iso(e["t"]), ctx.tz, ctx.cfg.DAY_START_H)
         if day >= desde:

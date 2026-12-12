@@ -58,7 +58,7 @@
     "nivel": "A1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "yo, tú, él, ella, usted, nosotros, vosotros, ellos, ustedes; tú и usted; обычно местоимение опускается.",
+    "suma": "yo, tú, él, ella, usted, nosotros/as, vosotros/as, ellos/as, ustedes; tú и usted; обычно местоимение опускается.",
     "fuente": "Gramática A1-A2 7.1.1",
     "ru_trampas": "местоимение-подлежащее обычно опускают: hablo español; yo hablo español - только при выделении или противопоставлении"
   },
@@ -319,8 +319,9 @@
     "nivel": "A1",
     "tipo": "funcion",
     "requiere": [],
-    "suma": "Имя, откуда, где живешь, чем занимаешься, телефон и почта.",
-    "fuente": "Funciones A1-A2 1.2-1.3"
+    "suma": "Имя, возраст, откуда, где живешь, чем занимаешься, телефон и почта.",
+    "fuente": "Funciones A1-A2 1.2-1.3",
+    "ru_trampas": "возраст через tener: tengo veinte años (мне двадцать), не soy veinte años"
   },
   {
     "id": "pedir_comprar",
@@ -403,7 +404,9 @@
     ],
     "nivel": "A2",
     "tipo": "tiempo",
-    "requiere": [],
+    "requiere": [
+      "participio"
+    ],
     "suma": "haber + причастие: hoy he comido, esta semana he trabajado; опыт: nunca he estado en Cuba.",
     "fuente": "Gramática A1-A2 9.1.6"
   },
@@ -446,12 +449,13 @@
     "alias": [
       "imperativo afirmativo",
       "приказ",
-      "повелительное"
+      "повелительное",
+      "императив"
     ],
     "nivel": "A2",
     "tipo": "tiempo",
     "requiere": [],
-    "suma": "Утвердительный приказ и просьба для tú, vosotros, usted, ustedes: habla, hablad, hable.",
+    "suma": "Утвердительный приказ и просьба для tú, vosotros, usted, ustedes: habla, hablad, hable; неправильные di, haz, pon, sal.",
     "fuente": "Gramática A1-A2 9.3"
   },
   {
@@ -550,7 +554,8 @@
       "lo la los las",
       "complemento directo",
       "leísmo",
-      "прямое дополнение"
+      "прямое дополнение",
+      "местоимения lo la"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
@@ -770,7 +775,6 @@
       "nunca",
       "nada",
       "nadie",
-      "ninguno",
       "doble negación",
       "отрицание"
     ],
@@ -969,7 +973,8 @@
     "nivel": "B1",
     "tipo": "tiempo",
     "requiere": [
-      "imperfecto"
+      "imperfecto",
+      "perfecto"
     ],
     "suma": "había + причастие: действие раньше другого прошедшего: cuando llegué, ya se había ido.",
     "fuente": "Gramática B1-B2 9.1.8"
@@ -990,7 +995,9 @@
     ],
     "nivel": "B1",
     "tipo": "tiempo",
-    "requiere": [],
+    "requiere": [
+      "presente_irregular"
+    ],
     "suma": "Формы от основы yo с обменом гласных (hable, coma); после желаний, целей, сомнений и cuando о будущем.",
     "fuente": "Gramática B1-B2 9.2.1"
   },
@@ -1360,7 +1367,8 @@
     "nivel": "B2",
     "tipo": "tiempo",
     "requiere": [
-      "futuro"
+      "futuro",
+      "perfecto"
     ],
     "suma": "habré + причастие: к какому-то моменту будет сделано; догадка о прошлом: ya habrá llegado.",
     "fuente": "Gramática B1-B2 9.1.9"
@@ -1375,7 +1383,8 @@
     "nivel": "B2",
     "tipo": "tiempo",
     "requiere": [
-      "condicional"
+      "condicional",
+      "perfecto"
     ],
     "suma": "habría + причастие: lo habría hecho, но не pude; упрек и догадка о прошлом.",
     "fuente": "Gramática B1-B2 9.1.10"
@@ -1551,6 +1560,104 @@
     ],
     "suma": "me alegro de que, qué raro que, me extraña que + subjuntivo.",
     "fuente": "Funciones B1-B2 3.12, 3.27"
+  },
+  {
+    "id": "desde_hace",
+    "es": "Desde, desde hace, desde que",
+    "ru": "Desde и desde hace: с какого момента и как давно",
+    "alias": [
+      "desde hace",
+      "desde que",
+      "с каких пор",
+      "как давно"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "desde + момент: desde ayer, desde tu cumpleaños; desde hace + срок: vivo aquí desde hace dos años; desde que + глагол: desde que te vi.",
+    "fuente": "Gramática A1-A2 15.3.1; Funciones A1-A2 1.3",
+    "ru_trampas": "по-русски «живу здесь два года» - настоящее время, и в испанском тоже: vivo aquí desde hace dos años, не viví"
+  },
+  {
+    "id": "indefinidos",
+    "es": "Algo, alguien, alguno, ninguno",
+    "ru": "Неопределенные местоимения: кто-то, что-то, кто-нибудь",
+    "alias": [
+      "algo alguien",
+      "alguien",
+      "alguno",
+      "ninguno",
+      "неопределенные местоимения",
+      "кто-то что-то"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "negacion"
+    ],
+    "suma": "alguien - человек, algo - вещь: ha venido alguien, ¿tomamos algo?; alguno/ninguno - один из группы: ¿alguno quiere?, no vino ninguno.",
+    "fuente": "Gramática B1-B2 6.1",
+    "ru_trampas": "alguien - человек вообще, alguno - один из уже названных"
+  },
+  {
+    "id": "saber_conocer",
+    "es": "Saber y conocer",
+    "ru": "Saber и conocer: знать",
+    "alias": [
+      "saber conocer",
+      "saber o conocer",
+      "знать"
+    ],
+    "nivel": "A1",
+    "tipo": "contraste",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "saber - факт или умение: sé los números, sé nadar; conocer - человек или место: conozco a Leticia, conozco Bolivia (перед человеком a).",
+    "fuente": "Funciones A1-A2 2.19-2.21",
+    "ru_trampas": "по-русски оба «знать»: sé nadar, no sé la respuesta, но conozco a Sonia, conozco Granada"
+  },
+  {
+    "id": "tiempo_atmosferico",
+    "es": "Hace frío, hace calor",
+    "ru": "Погода: hace frío, hace calor",
+    "alias": [
+      "tiempo atmosférico",
+      "clima",
+      "hace calor",
+      "hace frío",
+      "погода"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "hacer безлично о погоде: hace frío, hace mucho calor, no hace demasiado frío; llueve без подлежащего. Про человека - tengo frío.",
+    "fuente": "Gramática A1-A2 13.3, 6.1",
+    "ru_trampas": "по-русски «холодно» и мне, и на улице; в испанском на улице hace frío, а мне - tengo frío, не estoy frío"
+  },
+  {
+    "id": "cuantificadores",
+    "es": "Poco, bastante, demasiado, todo, otro",
+    "ru": "Количественные слова: мало, достаточно, слишком, все, другой",
+    "alias": [
+      "cuantificadores",
+      "bastante",
+      "demasiado",
+      "todos los días",
+      "мало достаточно слишком"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "muy_mucho"
+    ],
+    "suma": "poco, bastante, demasiado и otro согласуются с существительным: bastantes problemas; todo с артиклем: todos los días, todas las mañanas, todos mis amigos.",
+    "fuente": "Gramática A1-A2 6.1",
+    "ru_trampas": "todos los días - каждый день, артикль обязателен: не todos días"
   },
   {
     "id": "lectura_a1",

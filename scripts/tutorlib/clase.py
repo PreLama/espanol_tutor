@@ -187,7 +187,7 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
         errores.add(d, [(e["sub"], _rid(cur, e["tema"]) if e.get("tema") else None) for e in errs], t, cid)
     luego = [x for x in dict.fromkeys(_rid(cur, x) for x in payload.get("luego", [])) if x not in tids]
     for tid in luego:
-        temas.luego_add(state, cur, tid, t)
+        temas.luego_add(state, tid, t)
     state["clases"].append({"id": cid, "t": t, "temas": tids})
     path = ctx.root / "clases" / f"{day.isoformat()}.md"
     try:
@@ -200,16 +200,14 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
             "nuevas": d.vocab["next_id"] - before, "errores": len(errs), "luego": len(luego)}
 
 
-def block_md(payload: dict, cid: str, t: str, tids=None, state=None) -> str:
+def block_md(payload: dict, cid: str, t: str, tids, state) -> str:
     lines = [f"<!-- clase_id: {cid} -->", f"<!-- t: {t} -->"]
     if payload.get("unidad"):
         lines.append(f"Юнит: {payload['unidad']}")
     if payload.get("resumen_md"):
         lines.append(payload["resumen_md"])
-    if tids is None:
-        tids = [x.get("id") or x["es"] for x in payload.get("temas", [])]
     if tids:
-        pers = (state or {}).get("personales", {})
+        pers = state.get("personales", {})
         lines.append("Темы: " + ", ".join(pers[x]["es"] if x in pers else x for x in tids))
     if payload.get("palabras"):
         lines.append("Слова: " + "; ".join(f"{w['es']} - {', '.join(w['ru'])}" for w in payload["palabras"]))

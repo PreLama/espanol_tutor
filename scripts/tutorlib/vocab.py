@@ -1,4 +1,6 @@
 """Карточки словаря: дубликаты, слияние, удаление (дизайн 5.6)."""
+from collections import Counter
+
 from fsrs import Card, Rating, Scheduler
 
 from tutorlib import anki, cli, dias, store, textin
@@ -132,7 +134,8 @@ def review(d, pid: int, outcome: str, ctx) -> str | None:
             now = max(now, card.last_review)  # часы Mac ушли назад: расписание не откатывается
     card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=now)
     p["fsrs"] = card.to_dict()
-    p["dir"] = "ru_es" if p["dir"] == "es_ru" else "es_ru"
+    if outcome != "fallo":   # после провала то же направление: иначе узнавание маскирует провал в продуктивную сторону
+        p["dir"] = "ru_es" if p["dir"] == "es_ru" else "es_ru"
     rating = RATING[outcome].name.lower()
     d.vocab["repasos"].append({"t": dias.utc_iso(now), "palabra": pid, "r": outcome, "rating": rating})
     return rating
@@ -141,9 +144,13 @@ def review(d, pid: int, outcome: str, ctx) -> str | None:
 def cmd_due(ctx, args, _stdin):
     d = store.load(ctx)
     lines = ["режим anki: этот повтор в Anki не засчитается"] if _anki(d) else []
+    fallos = Counter()   # провалы подряд, до последнего успеха
+    for r in d.vocab["repasos"]:
+        fallos[r["palabra"]] = fallos[r["palabra"]] + 1 if r["r"] == "fallo" else 0
     for c in due(d, ctx):
         lines.append(f"{c['id']} | {'ES→RU' if c['dir'] == 'es_ru' else 'RU→ES'} | {c['pregunta']} | "
-                     f"{c['respuesta']} | {c['ejemplo'] or '-'}")
+                     f"{c['respuesta']} | {c['ejemplo'] or '-'}"
+                     + (f" | провалов: {fallos[c['id']]}" if fallos[c["id"]] >= 3 else ""))
     if not any(" | " in l for l in lines):
         lines.append("сейчас повторять нечего")
     print("\n".join(lines), file=ctx.out)

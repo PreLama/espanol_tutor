@@ -121,7 +121,7 @@ def ensure_ready(ctx, d) -> None:
     name = check_perfil(ctx, d, t)
     if d.state["perfil"].get("anki_perfil") is None:
         store.write_cycle(ctx, lambda x: x.state["perfil"].update(anki_perfil=name))
-    mazo = d.state["perfil"].get("anki_mazo") or "Espanol"
+    mazo = _mazo(d)
     if mazo not in ctx.anki.call("deckNames", t):
         ctx.anki.call("createDeck", t, deck=mazo)
     if MODEL not in ctx.anki.call("modelNames", t):

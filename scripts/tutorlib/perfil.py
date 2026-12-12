@@ -98,7 +98,7 @@ def onboarding(state) -> str:
     p = state["perfil"]
     if p.get("onboarding") == "listo":
         return "listo"
-    filled = any(p.get(k) not in (None, []) for k in (*ANKETA, "trabajo", "genero", "nivel"))
+    filled = any(p.get(k) not in (None, []) for k in (*ANKETA, "trabajo", "nivel"))
     pl = any(r.get("pl") for e in state["temas"].values() for r in e.get("res", []))
     return "parcial" if filled or p.get("trato", "ty") != "ty" or pl else "pendiente"
 

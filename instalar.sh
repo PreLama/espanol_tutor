@@ -81,6 +81,7 @@ if [ -z "$CARPETA" ]; then
     { read -r CARPETA </dev/tty; } 2>/dev/null || CARPETA=""
     echo
     CARPETA="${CARPETA//\\/}"   # путь, перетащенный в Терминал, приходит с \ перед пробелами
+    CARPETA="${CARPETA%"${CARPETA##*[![:space:]]}"}"   # и с пробелом в конце
 fi
 CARPETA="${CARPETA:-Espanol}"
 case "$CARPETA" in
@@ -103,9 +104,8 @@ fi
 echo "4. папка $CARPETA"
 
 # 5. Плагин: только через CLI в local scope; запасного пути нет (9.3 g)
-cd "$CARPETA" || fallo "4. нет доступа к папке $CARPETA"
+cd "$CARPETA" || fallo "5. нет доступа к папке $CARPETA"
 NO_PLUGIN="5. плагин не поставился: проверь интернет и запусти установку снова (подробности: $LOG)"
-[ -n "$CLAUDE" ] || fallo "$NO_PLUGIN"
 if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.json" "$CARPETA"; then
     "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
         && "$CLAUDE" plugin update espanol@espanol --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"

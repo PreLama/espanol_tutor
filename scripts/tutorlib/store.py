@@ -91,8 +91,6 @@ def load(ctx) -> Datos:
         major = int(str(state["schema_version"]).split(".")[0])
     except (ValueError, TypeError, KeyError):
         raise _ilegible("state.json") from None
-    if not isinstance(state, dict):
-        raise _ilegible("state.json")
     if major > int(SCHEMA_VERSION.split(".")[0]):
         raise TutorError(INSTALL, NEWER)
     if not _forma(state, perfil=dict, temas=dict, luego=list, personales=dict, clases=list):

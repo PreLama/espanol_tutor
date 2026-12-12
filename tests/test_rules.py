@@ -19,8 +19,7 @@ def carpeta_grande(ctx, cfg) -> None:   # худший размер папки �
     for i, tid in enumerate(ids):
         d.state["temas"][tid] = {"estado": "practicando", "bases": ["probado"],
                                  "res": [{"t": t0, "r": "ok", "pl": i < 10}] * 5}
-    for k in range(10 - min(10, len(ids))):   # лесенка: 10 результатов, даже если тем в фикстуре меньше
-        d.state["temas"][ids[k % len(ids)]]["res"].append({"t": t0, "r": "fallo", "pl": True})
+    assert len(ids) >= 10   # лесенка: 10 результатов
     for i in range(50):
         pid = f"p:pers{i}"
         d.state["personales"][pid] = {"es": ("x" * cfg.FIELD_MAX)[:-len(str(i))] + str(i), "ru": None,
@@ -43,7 +42,11 @@ ANCLAS = ["4-6 строк", "Задания идут блоком", "кроме 
           "vosotros", "ya / todavía no", "móvil", "в Испании чаще", "laísmo", "RAE 2010",
           "hablo/habló", "hable/hablé", "está/esta", "tú/tu", "sí/si", "él/el", "año/ano", "papá/papa",
           "в стиле экзамена", "siele.org", "при коде 10", "не говори «записано»",
-          "по одному", "по просьбе ученика", "в одинарных кавычках"]
+          "по одному", "по просьбе ученика", "в одинарных кавычках",
+          # решение владельца 2026-12-12: одно слово - перевод, запись в словарь только после «да»
+          "1-3 слова на испанском или одно слово на русском", "просьба о переводе", "подходит как ответ на открытый вопрос",
+          "hola, gracias, vale, sí, no", "просьба к репетитору", "при любом `espanol`",
+          "Записать в словарь?", "запиши все", "Тогда пункт не засчитается", "ошибкой ученика не считай"]
 
 def test_reglas_cubren_5_4():
     md = (REPO / "rules/tutor.md").read_text()
@@ -53,9 +56,10 @@ def test_reglas_dan_subtipos():   # без списка модель приду�
     assert ", ".join(f"`{x}`" for x in SUBTIPOS) in md
 def test_bloque_regla_de_emergencia():
     t = (REPO / "templates/claude_md_block.md").read_text()
-    assert FRASE in t and "кодом 12" in t and "нет правил репетитора" in t and "дословно" in t and "по одному" in t
-    assert sum(l.startswith("- ") for l in t.splitlines()) == 5
-@pytest.mark.parametrize("rel", ["rules/tutor.md", "rules/tutor.json", "templates/claude_md_block.md"])
+    assert FRASE in t and "кодом 12" in t and "нет правил репетитора" in t and "дословно" in t
+    assert not any(l.startswith("- ") for l in t.splitlines())   # правила дает хук: их пересказ в блоке был дублем
+@pytest.mark.parametrize("rel", ["rules/tutor.md", "rules/tutor.json", "templates/claude_md_block.md",
+                                 *(str(p.relative_to(REPO)) for p in sorted(REPO.glob("skills/*/SKILL.md")))])
 def test_tipografia(rel):   # выбор билдера: без буквы е с точками и длинных тире
     assert not set((REPO / rel).read_text()) & {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)}
 def test_contexto_cabe(ctx, cfg):
@@ -64,3 +68,8 @@ def test_contexto_cabe(ctx, cfg):
     out = json.loads(estado.hook(ctx, json.dumps({"hook_event_name": "SessionStart", "source": "startup"})))
     ac = out["hookSpecificOutput"]["additionalContext"]
     assert (REPO / "rules/tutor.md").read_text().rstrip() in ac and len(ac) < cfg.CONTEXT_MAX
+def test_estado_cabe_entero(ctx, cfg):   # правила растут, а сводка состояния не должна резаться
+    ctx = dataclasses.replace(ctx, plugin=REPO)
+    carpeta_grande(ctx, cfg)
+    out = json.loads(estado.hook(ctx, json.dumps({"hook_event_name": "SessionStart", "source": "startup"})))
+    assert estado.compacto(ctx, store.load(ctx)) in out["hookSpecificOutput"]["additionalContext"]

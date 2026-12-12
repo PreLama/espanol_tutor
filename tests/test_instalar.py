@@ -1,4 +1,4 @@
-import json, os, re, shutil, subprocess, sys, tarfile
+import json, os, shutil, subprocess, sys, tarfile
 from pathlib import Path
 
 import pytest
