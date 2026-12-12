@@ -124,9 +124,17 @@ def _palabra(n: int) -> str:
 def _tema_errores(ctx, d, cur) -> str | None:
     """Тема с наибольшим числом ошибок в последний день с ошибками за окно ERRORS_DAYS."""
     desde = dias.today(ctx) - timedelta(days=ctx.cfg.ERRORS_DAYS)
+    nivel = d.state["perfil"].get("nivel")
+    tope = temas.LEVELS.index(nivel) if nivel in temas.LEVELS else len(temas.LEVELS)
+
+    def sobre_nivel(raw):   # ошибки лесенки на темах выше уровня ученику не предлагаются
+        tid = curriculum.resolve(cur, raw) or raw
+        nv = cur[tid].nivel if tid in cur else d.state["personales"].get(tid, {}).get("nivel")
+        return nv in temas.LEVELS and temas.LEVELS.index(nv) > tope
+
     by_day = {}
     for e in d.errores:
-        if not e.get("tema"):
+        if not e.get("tema") or sobre_nivel(e["tema"]):
             continue
         day = dias.local_day(dias.parse_iso(e["t"]), ctx.tz, ctx.cfg.DAY_START_H)
         if day >= desde:

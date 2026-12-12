@@ -55,6 +55,16 @@ def test_apertura_tema_y_problema(ctx, monkeypatch):
     monkeypatch.setattr(estado, "checks", lambda ctx: ["проблема X."])
     # последний день с ошибками - 9 декабря: a и b по одной записи, при равенстве - более поздняя тема b
     assert estado.apertura(ctx, store.load(ctx), None) == f"Можно повторить {b.es} из прошлого раза; проблема X."
+def test_apertura_sin_temas_sobre_nivel(ctx):   # ошибки лесенки выше уровня не идут в строку открытия
+    cur = curriculum.load(ctx.curriculum_path)
+    a2, b1 = cur["indefinido"], cur["subj_presente"]
+    sembrar(ctx, onboarding="listo", nivel="A2")
+    e = lambda t, x: {"t": t, "sub": "uso", "tema": x.id, "clase_id": None}
+    store.write_cycle(ctx, lambda d: d.errores.extend([e("2026-12-08T10:00:00Z", a2), e("2026-12-09T10:00:00Z", b1)]))
+    # 9 декабря только тема B1 - она пропускается, берется последний день с темой по уровню
+    assert estado.apertura(ctx, store.load(ctx), None) == f"Можно повторить {a2.es} из прошлого раза."
+    store.write_cycle(ctx, lambda d: d.errores.__setitem__(slice(None), [e("2026-12-09T10:00:00Z", b1)]))
+    assert estado.apertura(ctx, store.load(ctx), None) is None
 def test_pausa_14_dias(ctx, plug):
     sembrar(ctx, [{"es": f"la cosa{i}", "fsrs": repaso(-14 if i < 40 else 5)} for i in range(45)], onboarding="listo")
     ctx.plugin = plug
