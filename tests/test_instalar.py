@@ -97,7 +97,7 @@ def entorno(tmp_path):
         d.mkdir()
     log = fake / "calls.jsonl"
     with tarfile.open(fake / "a.tgz", "w:gz") as tar:
-        for d in ("scripts", "templates", "NOVEDADES.md"):
+        for d in ("scripts", "templates", "guias", "NOVEDADES.md"):
             tar.add(RAIZ / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
     kw = dict(log=str(log), fake=str(fake), instalar=str(RAIZ / "instalar.sh"), exe=sys.executable)
     _fake(binp / "curl", CURL, **kw)
@@ -122,6 +122,7 @@ def test_instalacion_y_repeticion(entorno):
     assert (["plugin", "marketplace", "add", "PreLama/espanol_tutor#stable", "--scope", "local"], c.resolve()) in calls(log, "claude")
     assert (INSTALL, c.resolve()) in calls(log, "claude") and leer(c)["extraKnownMarketplaces"]["espanol"]["autoUpdate"] is False
     assert os.listdir(c / ".tutor") == []                                       # шаг 7: данные не создаются
+    assert sorted(os.listdir(c / "Памятки")) == ["Anki.html", "Установка и обновление.html", "Что говорить репетитору.html"]
     archivos = [c / ".claude/settings.local.json", c / ".claude/settings.local.json.bak", c / "CLAUDE.md", c / "Обновить репетитора.command"]
     antes = [f.read_bytes() for f in archivos]
     r = correr(env, str(c))

@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 def test_readme():
@@ -9,7 +10,15 @@ def test_readme():
     assert not set(t) & {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)}      # типографика дизайна
 
 
-def test_guia_anki():   # на нее ссылается знакомство: ссылка не должна вести в пустоту
-    t = (Path(__file__).resolve().parents[1] / "guias" / "anki.md").read_text(encoding="utf-8")
-    assert "2055492159" in t and "смени режим словаря на anki" in t and "ankiweb.net" in t
-    assert not set(t) & {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)}
+GUIAS = Path(__file__).resolve().parents[1] / "guias"
+
+
+def test_guias():   # их кладет установщик в «Памятки», на Anki ссылается знакомство
+    t = {p.name: p.read_text(encoding="utf-8") for p in GUIAS.glob("*.html")}
+    assert sorted(t) == ["anki.html", "frases.html", "instalar.html"]
+    assert "2055492159" in t["anki.html"] and "смени режим словаря на anki" in t["anki.html"]
+    assert 'raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"</pre>' in t["instalar.html"]
+    estilo = {re.search(r"<style>.*?</style>", x, re.S).group() for x in t.values()}
+    assert len(estilo) == 1                                                     # один вид у всех памяток
+    for x in t.values():
+        assert not set(x) & {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)} and "http://" not in x and "<link" not in x

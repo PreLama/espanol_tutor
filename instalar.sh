@@ -177,6 +177,11 @@ rm -f "$B"   # новый файл: без карантина и чужих ат
 sed -e "s#__REPO__#$REPO#g" -e "s#__REF__#$REF#g" -e "s#__AISLAR__#${AISLAR:+--aislar}#g" \
     "$A/templates/actualizar.command" >"$B" && chmod +x "$B" || fallo "8. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
 echo "8. кнопка «Обновить репетитора» в папке"
+M="$CARPETA/Памятки"
+mkdir -p "$M" && cp "$A/guias/instalar.html" "$M/Установка и обновление.html" \
+    && cp "$A/guias/frases.html" "$M/Что говорить репетитору.html" && cp "$A/guias/anki.html" "$M/Anki.html" \
+    || fallo "8. памятки не записались: проверь, что папка $CARPETA доступна для записи"
+echo "8. памятки в папке Памятки"
 
 # 9. Итог
 NO_VISTO="9. не смог проверить установку: покажи это тому, кто ставил репетитора (подробности: $LOG)"
