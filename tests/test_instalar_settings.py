@@ -1,0 +1,88 @@
+import dataclasses, json, subprocess, sys
+from pathlib import Path
+import instalar_settings as ins
+from tutorlib import bloque
+
+RAIZ = Path(__file__).resolve().parents[1]
+# форма сверена в шаге 1 (CLI 2.1.329, 2026-12-12): plugin list --json - список записей с id, scope, enabled,
+# projectPath (у local), version, installPath; scope бывают user, local, synced (плагины claude.ai - отдельный
+# scope synced, не user). ref - внутри source: marketplace add 'repo#ref' --scope local в 9.3 (e) записал его
+# в extraKnownMarketplaces без autoUpdate; autoUpdate - рядом с source, его дописывает установщик (дизайн 7).
+ESPANOL = {"source": {"source": "github", "repo": "PreLama/espanol_tutor", "ref": "stable"}, "autoUpdate": True}
+MARCA = "<!-- espanol:begin sha256="
+def p(c, n="settings.local.json"): return c / ".claude" / n
+def leer(c): return json.loads(p(c).read_text())
+def poner(c, texto): p(c).parent.mkdir(parents=True, exist_ok=True); p(c).write_text(texto)
+def fila(i, scope, **kw): return {"id": i, "scope": scope, "enabled": True, "version": "1", "installPath": "/p", **kw}
+LISTA = [fila("espanol@espanol", "user"), fila("superpowers@claude-plugins-official", "user"),
+         fila("fmt@team", "project", projectPath="/otro"), fila("notas@synced", "synced"),
+         fila("mio@skills-dir", "user"), fila("guard@corp", "managed"), fila("prueba@inline", "session")]
+def aislar(c, lista):
+    f = c / "l.json"; f.write_text(json.dumps(lista)); return ins.main(["--aislar", str(f), str(c)])
+
+def test_sin_archivo_y_vacio(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"; a.mkdir(); b.mkdir(); poner(b, "")
+    assert ins.main([str(a)]) == 0 and ins.main([str(b)]) == 0
+    for c in (a, b):
+        s = leer(c)
+        assert s["extraKnownMarketplaces"] == {"espanol": ESPANOL} and s["enabledPlugins"] == {"espanol@espanol": True}
+        assert s["permissions"] == {"allow": ["Bash(tutor *)"]} and "acceptEdits" not in p(c).read_text()
+        assert MARCA in (c / "CLAUDE.md").read_text()
+    assert not p(a, "settings.local.json.bak").exists() and p(b, "settings.local.json.bak").read_text() == ""
+def test_reglas_ajenas_y_bak(tmp_path):
+    viejo = {"permissions": {"allow": ["Bash(git status)"], "deny": ["Bash(rm *)"]}, "enabledPlugins": {"foo@bar": True},
+             "extraKnownMarketplaces": {"otro": {"source": {"source": "github", "repo": "a/b"}},
+                                        "espanol": {"source": {"source": "github", "repo": "x/y"}, "nota": 1}},
+             "model": "opus", "x_desconocido": 1}
+    poner(tmp_path, json.dumps(viejo))
+    assert ins.main(["--repo", "yo/fork", "--ref", "main", str(tmp_path)]) == 0
+    s = leer(tmp_path)
+    assert s["permissions"] == {"allow": ["Bash(git status)", "Bash(tutor *)"], "deny": ["Bash(rm *)"]}
+    assert s["enabledPlugins"] == {"foo@bar": True, "espanol@espanol": True}           # без --aislar чужие целы
+    assert s["extraKnownMarketplaces"]["otro"] == viejo["extraKnownMarketplaces"]["otro"]
+    assert s["extraKnownMarketplaces"]["espanol"] == {"source": {"source": "github", "repo": "yo/fork", "ref": "main"},
+                                                      "nota": 1, "autoUpdate": True}
+    assert s["model"] == "opus" and s["x_desconocido"] == 1 and "syncClaudeAiPlugins" not in s
+    assert json.loads(p(tmp_path, "settings.local.json.bak").read_text()) == viejo
+def test_repeticion_sin_cambios(tmp_path):
+    (tmp_path / "CLAUDE.md").write_text("Mis notas\n")
+    ins.main([str(tmp_path)])
+    estado = lambda: [(f.read_bytes(), f.stat().st_mtime_ns) for f in (p(tmp_path), tmp_path / "CLAUDE.md")]
+    antes = estado()
+    assert ins.main([str(tmp_path)]) == 0 and estado() == antes
+    t = (tmp_path / "CLAUDE.md").read_text()
+    assert "Mis notas\n" in t and t.count(MARCA) == 1 and t.count("<!-- espanol:end -->") == 1
+    assert not p(tmp_path, "settings.local.json.bak").exists()
+def test_formato_ajeno_sin_bak(tmp_path):                                        # равенство словарей, не текстов
+    poner(tmp_path, json.dumps({"extraKnownMarketplaces": {"espanol": ESPANOL}, "enabledPlugins": {"espanol@espanol": True},
+                                "permissions": {"allow": ["Bash(tutor *)"]}}))
+    antes = p(tmp_path).read_bytes()
+    assert ins.main([str(tmp_path)]) == 0 and p(tmp_path).read_bytes() == antes and not p(tmp_path, "settings.local.json.bak").exists()
+def test_json_roto_no_se_toca(tmp_path, capsys):
+    poner(tmp_path, "{roto")
+    assert ins.main([str(tmp_path)]) == 1 and len(capsys.readouterr().out.strip().splitlines()) == 1
+    assert p(tmp_path).read_text() == "{roto" and not p(tmp_path, "settings.local.json.bak").exists()
+    assert MARCA in (tmp_path / "CLAUDE.md").read_text()                          # блок пишется всегда
+def test_aislar(tmp_path):
+    assert aislar(tmp_path, LISTA) == 0
+    s = leer(tmp_path)
+    assert s["enabledPlugins"] == {"espanol@espanol": True, "superpowers@claude-plugins-official": False,
+                                   "fmt@team": False, "notas@synced": False, "mio@skills-dir": False}
+    assert s["syncClaudeAiPlugins"] is False
+    aislar(tmp_path, LISTA + [fila("nuevo@x", "user")])                         # повтор дописывает новые
+    assert leer(tmp_path)["enabledPlugins"]["nuevo@x"] is False
+def test_comprobar(tmp_path):
+    f = tmp_path / "l.json"
+    f.write_text(json.dumps(LISTA + [fila("espanol@espanol", "local", projectPath=f"{tmp_path}/x/..")]))
+    assert ins.main(["--comprobar", str(f), str(tmp_path)]) == 0
+    f.write_text(json.dumps(LISTA))                                               # espanol только со scope user
+    assert ins.main(["--comprobar", str(f), str(tmp_path)]) == 1
+    assert [x.name for x in tmp_path.iterdir()] == ["l.json"]
+def test_bloque_igual_que_tutor(tmp_path, ctx):
+    a, b = tmp_path / "a", tmp_path / "b"; a.mkdir(); b.mkdir()
+    ins.main([str(a)])
+    bloque.ensure_for(dataclasses.replace(ctx, root=b, plugin=RAIZ))
+    assert (a / "CLAUDE.md").read_bytes() == (b / "CLAUDE.md").read_bytes()
+def test_solo_biblioteca_estandar(tmp_path):                                     # -S: без site-packages, fsrs не найти
+    r = subprocess.run([sys.executable, "-S", str(RAIZ / "scripts/instalar_settings.py"), str(tmp_path)])
+    assert r.returncode == 0 and leer(tmp_path)["enabledPlugins"] == {"espanol@espanol": True}
