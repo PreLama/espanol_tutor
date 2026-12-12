@@ -29,8 +29,8 @@ ANKI_TIMEOUT_S = 3  # 5.6: «2-3 с»
 ANKI_HOOK_TIMEOUT_S = 1  # 5.5: короче 2-3 с
 CONTEXT_MAX = 8000  # 6.1
 LOG_TAIL = 20  # 5.5, выбор билдера: строк log.txt в --diag
-APERTURA_CANAL = "ambos"  # 6.2: ambos, system или contexto, меняется по итогам 9.3
-APERTURA_SOURCES = ("startup",)  # 5.5: добавить "resume", если так покажет 9.3
+APERTURA_CANAL = "contexto"  # 6.2: опыт 9.3 (b) - systemMessage во вкладке Code не виден
+APERTURA_SOURCES = ("startup", "resume")  # 5.5: опыт 9.3 (k) - вчерашний чат открывается с resume
 
 
 def config():

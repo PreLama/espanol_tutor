@@ -17,7 +17,7 @@ CONSTANTS = {
     "ROLLBACK_LAST": 3, "ROLLBACK_FAIL": 2, "LEVEL_MIN_CHECKED": 10, "LEVEL_UP_PCT": 70,
     "ERRORS_DAYS": 14, "OLD_TOPIC_DAYS": 21, "NEW_PER_DAY": 10, "SESSION_MAX": 15,
     "OPENING_CAP": 10, "ANKI_TIMEOUT_S": 3, "ANKI_HOOK_TIMEOUT_S": 1, "CONTEXT_MAX": 8000,
-    "LOG_TAIL": 20, "APERTURA_CANAL": "ambos", "APERTURA_SOURCES": ("startup",),
+    "LOG_TAIL": 20, "APERTURA_CANAL": "contexto", "APERTURA_SOURCES": ("startup", "resume"),
 }
 HEADER = '# /// script\n# requires-python = "==3.12.*"\n# dependencies = ["fsrs==6.3.4"]\n# ///\n'
 def test_header_and_constants(cfg):
