@@ -1,12 +1,17 @@
 """Подделки для тестов: AnkiConnect без сети и посев данных ученика."""
 import fcntl
+import json
 import os
 import re
+import shutil
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from tutorlib import store
 from tutorlib.anki import FIELDS, MODEL, AnkiError
+
+REPO = Path(__file__).resolve().parents[1]
 
 PROHIBIDAS = ("sync", "updateModelTemplates", "updateModelStyling")
 
@@ -179,3 +184,79 @@ def sembrar(ctx, palabras=(), **perfil) -> list[int]:
             ids.append(pid)
         return ids
     return store.write_cycle(ctx, mutate)[0]
+
+
+# --- поддельный uv и помощники shell-тестов (задача 18) ---
+
+_FAKE_UV = """#!{exe}
+import json, os, signal, sys, time
+MODE, CODE, MISS, OUT, DELAY = {mode!r}, {code!r}, {miss!r}, {out!r}, {delay!r}
+argv = sys.argv[1:]
+def log(stdin):
+    with open({log!r}, "a", encoding="utf-8") as f:
+        f.write(json.dumps({{"argv": argv, "http_timeout": os.environ.get("UV_HTTP_TIMEOUT"), "stdin": stdin}}) + "\\n")
+def salir(c):
+    sys.stdout.flush()
+    if c > 128:
+        try:
+            signal.signal(c - 128, signal.SIG_DFL)
+        except (OSError, ValueError):   # SIGKILL и SIGSTOP обработчик не меняют
+            pass
+        os.kill(os.getpid(), c - 128)
+    sys.exit(c)
+if MODE == "no_net" or (MODE == "cache_miss" and "--offline" in argv):
+    log(None)
+    sys.stderr.write("error: Failed to fetch: fsrs==6.3.4 (offline)\\n")
+    salir(MISS)
+if MODE == "garbage":
+    log(sys.stdin.read())
+    sys.stdout.write("garbage {{not json")
+    salir(0)
+if MODE == "slow":
+    log(None)
+    time.sleep(DELAY)
+    sys.stdin.read()
+else:
+    log(sys.stdin.read())
+sys.stdout.write(OUT)
+salir(CODE)
+"""
+
+
+def fake_uv(dir: Path, mode: str, *, code: int = 0, miss_code: int = 2, out: str = "", delay: float = 8.0) -> Path:
+    assert mode in ("ok", "cache_miss", "garbage", "slow", "absent", "no_net"), mode
+    dir.mkdir(parents=True, exist_ok=True)
+    uv = dir / "uv"
+    if mode == "absent":
+        return uv
+    uv.write_text(_FAKE_UV.format(exe=sys.executable, mode=mode, code=code, miss=miss_code, out=out,
+                                  delay=delay, log=str(dir / "uv.log")), encoding="utf-8")
+    uv.chmod(0o755)
+    return uv
+
+
+def uv_calls(dir: Path) -> list[dict]:
+    log = dir / "uv.log"
+    if not log.exists():
+        return []
+    return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x]
+
+
+def copy_plugin(tmp: Path) -> tuple[Path, Path]:
+    root, brew = tmp / "Plugin Root", tmp / "brew"
+    root.mkdir(parents=True)
+    for d in ("bin", "hooks", "rules"):
+        if (REPO / d).is_dir():
+            shutil.copytree(REPO / d, root / d)
+    t = root / "bin/tutor"
+    if t.exists():
+        txt = t.read_text(encoding="utf-8")
+        assert txt.count("/opt/homebrew/bin/uv") == 1
+        t.write_text(txt.replace("/opt/homebrew/bin/uv", str(brew / "uv")), encoding="utf-8")
+    return root, brew
+
+
+def shell_env(tmp: Path, *path_dirs: Path) -> dict[str, str]:
+    home = tmp / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    return {"HOME": str(home), "PATH": ":".join([*map(str, path_dirs), "/usr/bin", "/bin"]), "LANG": "en_US.UTF-8"}
