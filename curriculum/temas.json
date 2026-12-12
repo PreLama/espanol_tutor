@@ -1551,5 +1551,61 @@
     ],
     "suma": "me alegro de que, qué raro que, me extraña que + subjuntivo.",
     "fuente": "Funciones B1-B2 3.12, 3.27"
+  },
+  {
+    "id": "lectura_a1",
+    "es": "Comprensión de lectura A1",
+    "ru": "Чтение и понимание текста A1",
+    "alias": [
+      "lectura A1",
+      "чтение A1"
+    ],
+    "nivel": "A1",
+    "tipo": "lectura",
+    "requiere": [],
+    "suma": "Короткие простые тексты: объявления, записки, открытки; найти имя, время, место.",
+    "fuente": "MCER 4.4.2.2, comprensión de lectura A1"
+  },
+  {
+    "id": "lectura_a2",
+    "es": "Comprensión de lectura A2",
+    "ru": "Чтение и понимание текста A2",
+    "alias": [
+      "lectura A2",
+      "чтение A2"
+    ],
+    "nivel": "A2",
+    "tipo": "lectura",
+    "requiere": [],
+    "suma": "Короткие бытовые тексты: письма, объявления, меню, расписания; найти нужное и понять главное.",
+    "fuente": "MCER 4.4.2.2, comprensión de lectura A2"
+  },
+  {
+    "id": "lectura_b1",
+    "es": "Comprensión de lectura B1",
+    "ru": "Чтение и понимание текста B1",
+    "alias": [
+      "lectura B1",
+      "чтение B1"
+    ],
+    "nivel": "B1",
+    "tipo": "lectura",
+    "requiere": [],
+    "suma": "Тексты на знакомые темы: статьи, письма, рассказы; главная мысль, детали, мнение автора.",
+    "fuente": "MCER 4.4.2.2, comprensión de lectura B1"
+  },
+  {
+    "id": "lectura_b2",
+    "es": "Comprensión de lectura B2",
+    "ru": "Чтение и понимание текста B2",
+    "alias": [
+      "lectura B2",
+      "чтение B2"
+    ],
+    "nivel": "B2",
+    "tipo": "lectura",
+    "requiere": [],
+    "suma": "Длинные статьи и рассказы, в том числе на абстрактные темы; позиция автора, аргументы, подтекст.",
+    "fuente": "MCER 4.4.2.2, comprensión de lectura B2"
   }
 ]

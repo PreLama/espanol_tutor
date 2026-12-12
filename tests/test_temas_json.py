@@ -7,7 +7,7 @@ from tutorlib.temas import LEVELS
 
 ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / "curriculum" / "temas.json"
-TIPOS = {"tiempo", "gramatica", "contraste", "funcion"}
+TIPOS = {"tiempo", "gramatica", "contraste", "funcion", "lectura"}
 ID_RE = re.compile(r"[a-z][a-z0-9_]*")
 
 def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
@@ -110,6 +110,11 @@ def test_anclas():
     assert {"perfecto", "indefinido"} <= set(cur["perfecto_indefinido"].requiere)
     assert {"indefinido", "imperfecto"} <= set(cur["indefinido_imperfecto"].requiere)
     assert cur["indefinido_imperfecto"].ru_trampas == RU_TRAMPAS_IND_IMP
+
+def test_lectura_por_nivel():   # решение владельца 2026-12-12: понимание текста идет в прогресс, тема на уровень
+    cur = curriculum.load(PATH)
+    assert {lv: cur[f"lectura_{lv.lower()}"].tipo for lv in LEVELS} == dict.fromkeys(LEVELS, "lectura")
+    assert [cur[f"lectura_{lv.lower()}"].nivel for lv in LEVELS] == list(LEVELS)
 
 def test_requiere_no_sube_de_nivel():                                            # M19
     cur = curriculum.load(PATH)

@@ -46,7 +46,7 @@ tutor clase --json '{"palabras": [{"es": "el andén", "ru": ["перрон"], "e
 
 Урок записан. В indefinido у ir и ser одинаковые формы: fui, fuiste, fue...
 Смысл понятен из контекста: «Fui a Madrid» - ездила, «Fue difícil» - было.
-Дать короткое задание?
+Дать упражнения по теме?
 
 Фото конспекта:
 
