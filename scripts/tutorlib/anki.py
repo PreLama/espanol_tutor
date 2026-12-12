@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-from tutorlib import cli, store
+from tutorlib import cli, store, textin
 from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 URL = "http://127.0.0.1:8765/"
@@ -134,7 +134,7 @@ def ensure_ready(ctx, d) -> None:
 def campos(p: dict) -> dict[str, str]:
     e = html.escape
     return {"es": e(p["es"]), "ru": e(", ".join(p["ru"])),
-            "ejemplo": e(p["ejemplos"][0]) if p.get("ejemplos") else "", "fuente": e(p.get("fuente") or "")}
+            "ejemplo": e(textin.completar(p["ejemplos"][0], p["es"])) if p.get("ejemplos") else "", "fuente": e(p.get("fuente") or "")}
 
 
 def termino(campo: str, valor: str) -> str:

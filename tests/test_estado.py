@@ -48,7 +48,7 @@ temas: nuevo 2, visto 1, practicando 1, dominado 1, по уровню 2
 tiempos: presente=dominado, indefinido=practicando, subj_imperf=nuevo
 palabras: 0
 repasar: 0
-ultima_clase: indefinido, ser_estar
+ultima_clase: indefinido=practicando, ser_estar=visto
 errores: ser_estar 2, indefinido 1
 errores_sub: uso 4
 en_practica: -
@@ -57,10 +57,10 @@ inferido_alto: ir_a
 luego_listos: imperativo"""
 def test_plain_format(ctx, monkeypatch):
     assert estado.plain(ctx, datos()) == ESPERADO
-    info = {"nivel": "B1", "checked": 12, "pct": 75, "sobre_umbral": True}
+    info = {"nivel": "B1", "checked": 12, "pct": 75, "dom": 15, "total": 20, "sobre_umbral": True}
     monkeypatch.setattr(estado.temas, "nivel_info", lambda state, cur, cfg: info)
     out = estado.plain(ctx, datos()).splitlines()
-    assert "nivel_texto: B1, освоено 75%" in out and "nivel_subir: si" in out
+    assert "nivel_texto: B1: уверенно 15 из 20 тем" in out and "nivel_subir: si" in out
 def test_errores_sin_tema_cerrada(ctx):   # dominado с верным последним блоком в слот ошибок не идет, с провалом - остается
     d = datos()
     r = lambda x: {"t": "2026-12-10T18:00:00Z", "r": x, "pl": False}

@@ -87,7 +87,7 @@ def plain(ctx, d) -> str:
     else:
         rows.append(("repasar", str(min(vocab.count_due(d, ctx), ctx.cfg.OPENING_CAP))))
     ultima = next((c["temas"] for c in reversed(s["clases"]) if c.get("temas")), [])
-    rows.append(("ultima_clase", _v(ultima)))
+    rows.append(("ultima_clase", _v([f"{t}={est.get(t, 'nuevo')}" for t in ultima])))
     desde = today - timedelta(days=ctx.cfg.ERRORS_DAYS)
     for k, c in (("errores", errores.por_tema(d, desde, ctx.tz, ctx.cfg.DAY_START_H, cur)),
                  ("errores_sub", errores.por_subtipo(d, desde, ctx.tz, ctx.cfg.DAY_START_H))):   # и ошибки без темы
@@ -97,7 +97,7 @@ def plain(ctx, d) -> str:
     # начатые темы без слота: без них тема после двух блоков ждала бы OLD_TOPIC_DAYS и не доходила до dominado
     last = _ultima_actividad(s)
     pend = sorted((last.get(tid, ""), tid) for tid, e in s["temas"].items() if tid not in ultima
-                  and (est.get(tid) == "practicando" or (est.get(tid) == "visto" and "clase" in e.get("bases", []))))
+                  and (est.get(tid) == "practicando" or (est.get(tid) == "visto" and ("clase" in e.get("bases", []) or temas.practicada(e)))))
     rows.append(("en_practica", _v([tid for _, tid in pend][:5])))
     rows.append(("antiguas", _v(_antiguas(ctx, s, today))))
     rows.append(("inferido_alto", _v(_inferido_alto(s, cur))))
@@ -207,7 +207,7 @@ def apertura(ctx, d, anki_n, problema: str | None = None) -> str | None:
 def compacto(ctx, d) -> str:
     cur = curriculum.load(ctx.curriculum_path)
     s = d.state
-    out = ["Состояние ученика:", *(f"{k}: {v}" for k, v in _base(ctx, d, cur))]
+    out = ["Состояние ученика:", *(f"{k}: {v}" for k, v in _base(ctx, d, cur) if v != "-")]
     n = len(d.vocab["palabras"])
     out.append(f"Слова: {n}" + (", расписание ведет Anki" if s["perfil"].get("vocab_modo") == "anki" else ""))
     ob = perfil.onboarding(s)

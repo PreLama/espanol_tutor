@@ -24,6 +24,7 @@ class Config:
     DOMINADO_LAST: int
     DOMINADO_OK: int
     DOMINADO_DAYS: int
+    DOMINADO_GAP_H: int
     ROLLBACK_LAST: int
     ROLLBACK_FAIL: int
     LEVEL_MIN_CHECKED: int

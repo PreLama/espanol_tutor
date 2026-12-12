@@ -1,5 +1,5 @@
 """Статусы тем, уровень, зона, «на потом», личные темы (дизайн 5.3)."""
-from datetime import tzinfo
+from datetime import timedelta, tzinfo
 
 from tutorlib import cli, curriculum, store, textin
 from tutorlib.dias import local_day, parse_iso, utc_iso
@@ -17,18 +17,24 @@ def _estado(state: dict, tid: str) -> str:
     return state["temas"].get(tid, {}).get("estado", "nuevo")
 
 
+def practicada(e: dict) -> bool:   # был блок практики, не лесенка
+    return any(not x.get("pl") for x in e.get("res", []))
+
+
 def recompute(e: dict, cfg, tz: tzinfo) -> str:
     res = e["res"]
     bad = lambda xs: sum(x["r"] != "ok" for x in xs)
     if e.get("estado") == "dominado":
         return "practicando" if bad(res[-cfg.ROLLBACK_LAST:]) >= cfg.ROLLBACK_FAIL else "dominado"
     oks = [x for x in res[-cfg.DOMINADO_LAST:] if x["r"] == "ok"]
-    if len(oks) >= cfg.DOMINADO_OK and len(
-            {local_day(parse_iso(x["t"]), tz, cfg.DAY_START_H) for x in oks}) >= cfg.DOMINADO_DAYS:
+    ts = sorted(parse_iso(x["t"]) for x in oks)
+    # два блока вокруг границы дня - не два дня: между первым и последним ok нужен разрыв
+    if len(oks) >= cfg.DOMINADO_OK and len({local_day(t, tz, cfg.DAY_START_H) for t in ts}) >= cfg.DOMINADO_DAYS \
+            and ts[-1] - ts[0] >= timedelta(hours=cfg.DOMINADO_GAP_H):
         return "dominado"
     if len(res) >= cfg.PRACTICANDO_MIN and any(x["r"] == "ok" for x in res):
         return "practicando"
-    return "visto" if e["bases"] else "nuevo"
+    return "visto" if e["bases"] or practicada(e) else "nuevo"
 
 
 def add_result(state, tid, r: str, t: str, placement: bool, cfg, tz: tzinfo) -> str:
@@ -58,17 +64,19 @@ def nivel_info(state, cur, cfg) -> dict:
     ids = [t.id for t in cur.values() if t.nivel == nivel and not t.deprecated]
     checked = sum(1 for tid in ids if state["temas"].get(tid, {}).get("res"))
     pct = None
+    # practicando не снимается после провалов: «уверенно» считает только dominado
+    dom = sum(_estado(state, tid) == "dominado" for tid in ids)
     if nivel and ids and checked >= cfg.LEVEL_MIN_CHECKED:
-        # practicando не снимается после провалов: «освоено» считает только dominado
-        pct = 100 * sum(_estado(state, tid) == "dominado" for tid in ids) // len(ids)
-    return {"nivel": nivel, "checked": checked, "pct": pct,
+        pct = 100 * dom // len(ids)
+    return {"nivel": nivel, "checked": checked, "pct": pct, "dom": dom, "total": len(ids),
             "sobre_umbral": pct is not None and pct > cfg.LEVEL_UP_PCT and nivel != LEVELS[-1]}
 
 
 def nivel_texto(info) -> str:
     if not info["nivel"]:
         return "уровень не задан"
-    return f"в работе: {info['nivel']}" if info["pct"] is None else f"{info['nivel']}, освоено {info['pct']}%"
+    # счет вместо процента: по 17-37 темам процент выглядел бы точнее, чем он есть (аудит методики, placement-4)
+    return f"в работе: {info['nivel']}" if info["pct"] is None else f"{info['nivel']}: уверенно {info['dom']} из {info['total']} тем"
 
 
 def _faltan(state, cur, tid) -> list[str]:

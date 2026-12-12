@@ -1,2 +1,3 @@
-{"name": "espanol", "author": {"name": "Pretty Lama"},
-  "license": "MIT", "description": "Репетитор испанского: темы, упражнения и словарь с повторением"}
+{"name": "espanol", "author": {"name": "Pretty Lama"}, "license": "MIT",
+  "homepage": "https://github.com/PreLama/espanol_tutor", "repository": "https://github.com/PreLama/espanol_tutor",
+  "description": "Репетитор испанского: темы, упражнения и словарь с повторением"}

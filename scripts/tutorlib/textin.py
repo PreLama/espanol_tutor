@@ -45,6 +45,15 @@ def dup_key(es: str) -> tuple[str, str | None]:
     return " ".join(words), art
 
 
+def completar(ejemplo: str, es: str) -> str:
+    """Пример целиком: ___ заменяется словом (аудит методики, vocab-2)."""
+    w = re.sub(r"\s*\([^)]*\)", "", es).split()
+    if len(w) > 1 and w[0].casefold() in ARTICLES:   # артикль уже стоит в примере: Compré el ___
+        return ejemplo.replace("___", " ".join(w[1:]))
+    # без артикля это часто глагол: в примере могла быть личная форма, поэтому словарная форма в скобках
+    return ejemplo.replace("___", f"[{' '.join(w)}]")
+
+
 def slug(es: str) -> str:
     s = unicodedata.normalize("NFKD", search_key(es))
     s = "".join(c for c in s if unicodedata.category(c) != "Mn")

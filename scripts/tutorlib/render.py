@@ -152,6 +152,7 @@ def dashboard_html(ctx, d, cur) -> str:
     when = ctx.clock().astimezone(ctx.tz).strftime("%d.%m.%Y %H:%M")
     nombre = lambda tid: cur[tid].es if tid in cur else s["personales"][tid]["es"]
     ru = lambda tid: cur[tid].ru if tid in cur else (s["personales"][tid].get("ru") or "")
+    es = lambda x: f'<span lang="es">{e(x)}</span>'   # WCAG 3.1.2: экранный диктор читает имена тем по-испански
     out = [f"<!-- {WARNING} -->", "<!DOCTYPE html>", '<html lang="ru">', "<head>", '<meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width, initial-scale=1">',
            "<title>Прогресс</title>", f"<style>\n{CSS}\n</style>", "</head>", "<body>", "<main>", "<header>",
@@ -169,9 +170,18 @@ def dashboard_html(ctx, d, cur) -> str:
             out.append(f'<p class="hint">Процент появится, когда будет проверено {cfg.LEVEL_MIN_CHECKED} тем уровня,'
                        f' сейчас проверено {info["checked"]}.</p>')
         else:
+            umbral = next(k for k in range(info["total"] + 1) if 100 * k // info["total"] > cfg.LEVEL_UP_PCT)
             out += [f'<div class="bar"><progress max="100" value="{info["pct"]}">{info["pct"]}%</progress></div>',
-                    *_rows([("Освоено", "", f'{info["pct"]}%'),
-                            ("Порог перехода", "", f"{cfg.LEVEL_UP_PCT}%")])]
+                    *_rows([("Уверенно", "", f'{info["dom"]} из {info["total"]} тем'),
+                            ("Порог перехода", "", f"около {umbral} из {info['total']}, ориентир")])]
+            grupos = {"грамматика и времена": ("tiempo", "gramatica", "contraste"), "функции": ("funcion",),
+                      "чтение": ("lectura",)}
+            filas = []
+            for nombre_g, tipos in grupos.items():
+                ids = [t.id for t in cur.values() if t.nivel == info["nivel"] and t.tipo in tipos and not t.deprecated]
+                if ids:
+                    filas.append((nombre_g.capitalize(), "", f'уверенно {sum(est[t] == "dominado" for t in ids)} из {len(ids)}'))
+            out += _rows(filas)
             if info["sobre_umbral"]:
                 sig = temas.LEVELS[temas.LEVELS.index(info["nivel"]) + 1]
                 out.append(f'<p class="hint">Можно переходить на {sig}: скажи об этом в чате.</p>')
@@ -185,8 +195,8 @@ def dashboard_html(ctx, d, cur) -> str:
         if tid and tid not in listos and temas.zona(s, cur, tid, p.get("nivel"))[0]:
             listos.append(tid)
     out.append('<section id="ahora"><h2>Сейчас</h2>')
-    out += _rows([(e(nombre(t)), e(ru(t)), _chip("practicando")) for t in practica])
-    out += _rows([(e(nombre(t)), e(ru(t)), '<span class="chip">можно начать</span>') for t in listos])
+    out += _rows([(es(nombre(t)), e(ru(t)), _chip("practicando")) for t in practica])
+    out += _rows([(es(nombre(t)), e(ru(t)), '<span class="chip">можно начать</span>') for t in listos])
     if not practica and not listos:
         out.append('<p class="hint">Тем в практике пока нет.</p>')
     out.append("</section>")
@@ -209,11 +219,11 @@ def dashboard_html(ctx, d, cur) -> str:
         resumen = ", ".join(f"{ESTADO_RU[k]} {cnt[k]}" for k in reversed(temas.ESTADOS) if cnt[k])
         abierto = " open" if lv == (p.get("nivel") or "A1") else ""
         out += [f"<details{abierto}><summary>{lv}<span class=\"n\">{resumen}</span></summary>",
-                *_rows([(e(n_), e(ru(tid)), _chip(est[tid])) for tid, n_ in rows]), "</details>"]
+                *_rows([(es(n_), e(ru(tid)), _chip(est[tid])) for tid, n_ in rows]), "</details>"]
     out.append("</section>")
 
     out += ['<section id="tiempos"><h2>Времена</h2>', '<ul class="chips">',
-            *(f'<li class="chip st-{est[tid]}">{e(n_)}</li>' for tid, n_ in _tiempos(cur)), "</ul>", "</section>"]
+            *(f'<li class="chip st-{est[tid]}" lang="es">{e(n_)}</li>' for tid, n_ in _tiempos(cur)), "</ul>", "</section>"]
 
     # Ошибки за ERRORS_DAYS дней: подтипы и темы, где их больше всего
     recientes = [x for x in d.errores if _desde(ctx, x["t"], n)]
@@ -223,7 +233,7 @@ def dashboard_html(ctx, d, cur) -> str:
     out.append(f'<section id="errores"><h2>Частые ошибки за {n} дней</h2>')
     out += _rows([(e(SUB_RU.get(sub, sub)), "", k) for sub, k in subs]) or ['<p class="hint">пока пусто</p>']
     if top:
-        out += ["<h2>Темы, где их больше</h2>", *_rows([(e(nombre(t)), e(ru(t)), k) for t, k in top])]
+        out += ["<h2>Темы, где их больше</h2>", *_rows([(es(nombre(t)), e(ru(t)), k) for t, k in top])]
     out.append("</section>")
 
     pal = d.vocab["palabras"]

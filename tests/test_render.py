@@ -41,10 +41,10 @@ def test_dashboard(ctx, cur_sint):
     assert "Обновлено 11.12.2026 11:00" in html  # 10:00Z в Europe/Madrid
     assert "в работе: A2" in html and "уровень по грамматике, не готовность к экзамену" in html
     mapa = html.split('<section id="mapa">')[1].split("</section>")[0]
-    assert '<span class="k">presente</span>' in mapa and '<span class="chip st-dominado">освоено</span>' in mapa
+    assert '<span class="k"><span lang="es">presente</span></span>' in mapa and '<span class="chip st-dominado">освоено</span>' in mapa
     assert '<span class="chip st-nuevo">еще не было</span>' in mapa and "<details open><summary>A2" in mapa
     tiempos = html.split('<section id="tiempos">')[1].split("</section>")[0]
-    assert '<li class="chip st-practicando">indefinido</li>' in tiempos and "ser_estar" not in tiempos
+    assert '<li class="chip st-practicando" lang="es">indefinido</li>' in tiempos and "ser_estar" not in tiempos
     ahora = html.split('<section id="ahora">')[1].split("</section>")[0]
     assert "indefinido" in ahora and "subj_imperf" not in ahora  # B2 вне зоны ученика A2
     errs = html.split('<section id="errores">')[1].split("</section>")[0]
@@ -98,6 +98,7 @@ def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     object.__setattr__(ctx, "cfg", monkey)
     html = render.dashboard_html(ctx, d, cur_sint)
     assert '<progress max="100" value="100">' in html and "Можно переходить на A2" in html
+    assert "3 из 3 тем" in html and "около 3 из 3, ориентир" in html and "Грамматика и времена" in html   # счет, не процент
 def test_user_text_escaped(ctx, cur_sint):
     d = datos()
     d.state["perfil"]["nombre"] = EVIL

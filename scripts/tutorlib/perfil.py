@@ -64,7 +64,7 @@ def apply_inferido(state, cur, nivel) -> None:
                 e["estado"], e["bases"] = "visto", ["inferido"]
         elif e is not None and "inferido" in e["bases"]:
             e["bases"] = [b for b in e["bases"] if b != "inferido"]
-            if not e["bases"] and e["estado"] == "visto":
+            if not e["bases"] and e["estado"] == "visto" and not temas.practicada(e):
                 e["estado"] = "nuevo"
 
 

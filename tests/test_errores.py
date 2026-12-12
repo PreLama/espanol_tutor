@@ -9,7 +9,7 @@ def test_resultado_error_extra_one_lock(ctx, run, monkeypatch):
     calls, real = [], store.write_cycle
     monkeypatch.setattr(store, 'write_cycle', lambda *a, **k: calls.append(1) or real(*a, **k))
     code, out = run('resultado', 'indefinido', 'fallo', '--error', 'forma', 'uso', '--extra', 'ortografia')
-    assert (code, out.strip(), len(calls)) == (0, 'записано: indefinido fallo, статус nuevo, ошибок 3', 1)
+    assert (code, out.strip(), len(calls)) == (0, 'записано: indefinido fallo, статус visto, ошибок 3', 1)
     assert S(ctx)['temas']['indefinido']['res'] == [{'t': T, 'r': 'fallo', 'pl': False}]
     assert store.load(ctx).errores == [{'t': T, 'sub': s, 'tema': tm, 'clase_id': None} for s, tm in
                                        (('forma', 'indefinido'), ('uso', 'indefinido'), ('ortografia', None))]
@@ -34,7 +34,7 @@ def test_placement_no_se_sin_subtipo(ctx, run):   # «не знаю» в лес�
 
 def test_resultado_old_id_and_personal(ctx, run):
     pid = store.write_cycle(ctx, lambda d: temas.ensure_personal(d.state, 'En el mercado', None, 'A1', T))[0]
-    assert run('resultado', 'pasado_simple', 'ok')[1].strip() == 'записано: indefinido ok, статус nuevo'
+    assert run('resultado', 'pasado_simple', 'ok')[1].strip() == 'записано: indefinido ok, статус visto'
     assert run('resultado', pid, 'ok')[0] == 0
     code, out = run('resultado', pid, 'ok', '--placement')
     assert code == 10 and 'лесенк' in out and len(S(ctx)['temas'][pid]['res']) == 1

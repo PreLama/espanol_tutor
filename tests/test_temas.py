@@ -18,12 +18,15 @@ def add(ctx):
 
 def test_practicando_and_pista(add):
     s = st()
-    assert [add(s, 'presente', r) for r in ('pista', 'pista', 'ok')] == ['nuevo', 'nuevo', 'practicando']
+    assert [add(s, 'presente', r) for r in ('pista', 'pista', 'ok')] == ['visto', 'visto', 'practicando']   # блок практики - уже не nuevo
 
 def test_dominado_two_days_and_rollback(add):
     s = st()
     assert [add(s, 'presente', 'ok', t) for t in (D10, D10, D10, NIGHT)][-1] == 'practicando'
-    assert add(s, 'presente', 'ok', D11) == 'dominado'
+    assert add(s, 'presente', 'ok', D11) == 'practicando'   # соседние дни: забывание не проверено
+    assert add(s, 'presente', 'ok', '2026-12-17T10:00:00Z') == 'dominado'   # через неделю
+    s2 = st()   # 03:50 и 04:10 - разные дни ученика, но не разрыв
+    assert [add(s2, 'presente', 'ok', t) for t in ('2026-12-10T02:50:00Z', '2026-12-10T02:51:00Z', '2026-12-10T02:52:00Z', '2026-12-10T03:10:00Z')][-1] == 'practicando'
     assert add(s, 'presente', 'fallo') == 'dominado'        # 1 неверный из последних 3
     assert add(s, 'presente', 'pista') == 'practicando'     # 2 из 3: откат
     assert add(s, 'presente', 'ok') == 'practicando'        # 3 верных из последних 5
@@ -35,6 +38,7 @@ def test_placement_bases(add):
     assert add(s, 'ser_estar', 'ok', pl=True) == 'visto' and s['temas']['ser_estar']['bases'] == ['probado']
     assert add(s, 'presente', 'fallo', pl=True) == 'visto' and s['temas']['presente']['bases'] == ['clase']
     assert add(s, 'saludar', 'pista', pl=True) == 'nuevo' and s['temas']['saludar']['bases'] == []
+    assert add(s, 'saludar', 'fallo') == 'visto' and temas.practicada(s['temas']['saludar'])   # блок практики, не лесенка
 
 def test_on_clase_zona_luego(cur):
     s = st('A2')
@@ -63,7 +67,7 @@ def test_nivel_info(cfg, cur):
     assert (i['checked'], i['pct'], temas.nivel_texto(i)) == (1, None, 'в работе: A2')
     s['temas']['imperfecto'] = {'estado': 'practicando', 'bases': ['probado'], 'res': [OK]}   # practicando - не «освоено»
     i = temas.nivel_info(s, cur, c2)        # тем A2 четыре: deprecated pasado_simple не входит
-    assert (i['pct'], i['sobre_umbral'], temas.nivel_texto(i)) == (25, False, 'A2, освоено 25%')
+    assert (i['pct'], i['sobre_umbral'], temas.nivel_texto(i)) == (25, False, 'A2: уверенно 1 из 4 тем')
     for tid in ('imperfecto', 'por_para'):
         s['temas'][tid] = {'estado': 'dominado', 'bases': [], 'res': [OK]}
     assert temas.nivel_info(s, cur, c2)['sobre_umbral']                      # 75 > 70

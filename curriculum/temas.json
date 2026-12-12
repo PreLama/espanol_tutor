@@ -25,9 +25,9 @@
     "nivel": "A1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "el, la, los, las и un, una, unos, unas; слияния al и del; новое вводится с un, уже известное - с el.",
+    "suma": "el, la, los, las и un, una, unos, unas; al и del; новое - un, известное - el; обобщение - el: me gusta el café; без артикля: soy médico, hay agua, tengo amigos.",
     "fuente": "Gramática A1-A2 3.1-3.2",
-    "ru_trampas": "в русском артиклей нет: артикль пропускают или ставят наугад; новое - un, известное или единственное - el"
+    "ru_trampas": "в русском артиклей нет: артикль пропускают или ставят наугад; новое - un, известное или единственное - el; профессия после ser без артикля: soy profesor, не *soy un profesor (но es un profesor excelente)"
   },
   {
     "id": "genero_numero",
@@ -59,8 +59,8 @@
     "tipo": "gramatica",
     "requiere": [],
     "suma": "yo, tú, él, ella, usted, nosotros/as, vosotros/as, ellos/as, ustedes; tú и usted; обычно местоимение опускается.",
-    "fuente": "Gramática A1-A2 7.1.1",
-    "ru_trampas": "местоимение-подлежащее обычно опускают: hablo español; yo hablo español - только при выделении или противопоставлении"
+    "fuente": "Gramática A1-A2 7.1.1; Tácticas A1-A2 3.1.1",
+    "ru_trampas": "местоимение-подлежащее обычно опускают: hablo español; yo hablo español - только при выделении или противопоставлении; usted - знак уважения к незнакомому взрослому, в учреждении, а не только грамматика"
   },
   {
     "id": "demostrativos",
@@ -117,7 +117,7 @@
     "nivel": "A1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "muy перед прилагательным и наречием; mucho с существительным (согласуется) и после глагола.",
+    "suma": "muy перед прилагательным и наречием; mucho, poco, bastante - с существительным (согласуются) и после глагола: trabajo mucho, leo poco.",
     "fuente": "Gramática A1-A2 6.1, 11.2",
     "ru_trampas": "оба переводятся «очень/много»: muy bien, но trabajo mucho и mucha gente"
   },
@@ -153,7 +153,7 @@
     "requiere": [],
     "suma": "me, te, le, nos, os, les + gusta/gustan; глагол согласуется с тем, что нравится.",
     "fuente": "Gramática A1-A2 12.1, 7.1.3",
-    "ru_trampas": "подлежащее - то, что нравится: me gustan los libros; с существительным нужен артикль: me gusta el café"
+    "ru_trampas": "строится как русское «мне нравятся книги»: глагол согласуется с тем, что нравится - me gustan los libros; ловушка - артикль: me gusta el café, не *me gusta café"
   },
   {
     "id": "interrogativos",
@@ -320,7 +320,7 @@
     "tipo": "funcion",
     "requiere": [],
     "suma": "Имя, возраст, откуда, где живешь, чем занимаешься, телефон и почта.",
-    "fuente": "Funciones A1-A2 1.2-1.3",
+    "fuente": "Funciones A1-A2 1.1-1.3; Nociones específicas A1-A2 3.1",
     "ru_trampas": "возраст через tener: tengo veinte años (мне двадцать), не soy veinte años"
   },
   {
@@ -335,7 +335,7 @@
     "nivel": "A1",
     "tipo": "funcion",
     "requiere": [],
-    "suma": "Попросить что-то в кафе и магазине, спросить цену, поблагодарить.",
+    "suma": "Попросить что-то в кафе и магазине, спросить цену, поблагодарить; вежливо: por favor, ¿tiene...?, gracias.",
     "fuente": "Funciones A1-A2 4.3, 5.12"
   },
   {
@@ -472,7 +472,7 @@
     "requiere": [
       "presente"
     ],
-    "suma": "Чередования e-ie, o-ue, e-i, тип -zco и неправильные tener, hacer, ir, saber, dar.",
+    "suma": "Чередования e-ie, o-ue, e-i, тип -zco и неправильные tener, hacer, saber, dar (ser, estar, haber, ir - уже A1).",
     "fuente": "Gramática A1-A2 9.1.1"
   },
   {
@@ -527,7 +527,7 @@
       "indefinido",
       "imperfecto"
     ],
-    "suma": "indefinido двигает рассказ (событие), imperfecto описывает фон и привычку.",
+    "suma": "indefinido двигает рассказ (событие), imperfecto описывает фон и привычку. Маркер сам не решает: siempre vivió allí hasta 2010 - законченный отрезок.",
     "fuente": "Gramática A1-A2 9.1.2-9.1.3",
     "ru_trampas": "русский вид глагола времени однозначно не определяет, выбор по маркерам: siempre, mientras (imperfecto); de repente, ayer (indefinido)"
   },
@@ -578,6 +578,25 @@
     "requiere": [],
     "suma": "me, te, le, nos, os, les: кому; часто с удвоением: le doy el libro a Ana.",
     "fuente": "Gramática A1-A2 7.1.3"
+  },
+  {
+    "id": "pronombres_clitico",
+    "es": "Pronombre con imperativo, infinitivo y gerundio",
+    "ru": "Одно местоимение после приказа и инфинитива",
+    "alias": [
+      "cómpralo",
+      "voy a escribirle",
+      "escúchala"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "pronombres_od",
+      "imperativo"
+    ],
+    "suma": "После утвердительного приказа, инфинитива и герундия местоимение пишется слитно: cómpralo, dale el libro; voy a escribirle или le voy a escribir; está escuchándola.",
+    "fuente": "Gramática A1-A2 9.3, 7.1.2-7.1.3, 9.4.2",
+    "ru_trampas": "по-русски местоимение стоит отдельно и до глагола: «купи его» - cómpralo одним словом, не *lo compra"
   },
   {
     "id": "pronombres_dos",
@@ -666,7 +685,7 @@
   },
   {
     "id": "obligacion",
-    "es": "Tener que, hay que, deber",
+    "es": "Tener que, hay que",
     "ru": "Долженствование",
     "alias": [
       "tener que",
@@ -676,7 +695,7 @@
     "nivel": "A2",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "tener que - личная обязанность, hay que - общее правило, deber - долг и совет.",
+    "suma": "tener que - личная обязанность: tengo que estudiar; hay que - общее правило: hay que pagar antes. Deber - тема deber (B1).",
     "fuente": "Gramática A1-A2 12.1"
   },
   {
@@ -723,7 +742,7 @@
     ],
     "suma": "me duele la cabeza, me duelen los pies: строится как gustar, части тела с артиклем.",
     "fuente": "Gramática A1-A2 12.1, 3.1",
-    "ru_trampas": "при частях тела артикль, а не притяжательное: me duele la cabeza, не mi cabeza"
+    "ru_trampas": "в русском артикля нет, поэтому легко сказать *me duele cabeza; часть тела при doler - с артиклем: me duele la cabeza"
   },
   {
     "id": "condicionales_reales",
@@ -855,6 +874,23 @@
     "requiere": [],
     "suma": "Ударение на предпоследнем слоге при гласной, n, s на конце, иначе на последнем; исключения пишутся с tilde: café, árbol, médico.",
     "fuente": "Ortografía A1-A2 2.1"
+  },
+  {
+    "id": "tilde_diacritica",
+    "es": "Tilde diacrítica",
+    "ru": "Знак, который различает слова: tú и tu",
+    "alias": [
+      "tilde diacrítica",
+      "tú tu",
+      "él el",
+      "sí si"
+    ],
+    "nivel": "A1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Знак различает слова: tú eres - tu casa, él come - el pan, sé - se, té - te; на A2 mí - mi, sí - si; в вопросе qué, cómo, dónde, cuándo.",
+    "fuente": "Ortografía A1-A2 2.1-2.2",
+    "ru_trampas": "в русском знака ударения на письме нет, и его пропускают; здесь пропуск меняет слово: tu casa - «твой дом», tú - «ты»"
   },
   {
     "id": "pedir_permiso_favor",
@@ -998,7 +1034,7 @@
     "requiere": [
       "presente_irregular"
     ],
-    "suma": "Формы от основы yo с обменом гласных (hable, coma); после желаний, целей, сомнений и cuando о будущем.",
+    "suma": "Формы от основы yo с обменом гласных (hable, coma); без нее: sea, esté, vaya, haya, sepa, dé. После желаний, целей, сомнений и cuando о будущем.",
     "fuente": "Gramática B1-B2 9.2.1"
   },
   {
@@ -1034,7 +1070,8 @@
       "subjuntivo_presente"
     ],
     "suma": "para + инфинитив при одном подлежащем, para que + subjuntivo при разных.",
-    "fuente": "Gramática B1-B2 15.3"
+    "fuente": "Gramática B1-B2 15.3",
+    "ru_trampas": "«чтобы» с формой прошедшего (чтобы ты понял) - это para que + presente de subjuntivo: te lo explico para que entiendas"
   },
   {
     "id": "opinion_subjuntivo",
@@ -1059,7 +1096,9 @@
     "ru": "Cuando о будущем",
     "alias": [
       "cuando llegues",
-      "hasta que"
+      "hasta que",
+      "antes de que",
+      "después de que"
     ],
     "nivel": "B1",
     "tipo": "gramatica",
@@ -1067,9 +1106,9 @@
       "subjuntivo_presente",
       "temporales"
     ],
-    "suma": "О будущем после cuando, hasta que, en cuanto - subjuntivo: cuando llegues, llámame.",
-    "fuente": "Gramática B1-B2 15.3",
-    "ru_trampas": "по-русски «когда приедешь» - будущее, а в испанском cuando llegues, не *cuando llegarás"
+    "suma": "О будущем после cuando, hasta que, en cuanto - subjuntivo: cuando llegues, llámame; antes de que и después de que - тоже subjuntivo: me voy antes de que llueva.",
+    "fuente": "Gramática B1-B2 15.3.1",
+    "ru_trampas": "по-русски «когда приедешь» - будущее, а в испанском cuando llegues, не *cuando llegarás; «до того как пойдет дождь» - antes de que llueva"
   },
   {
     "id": "concesivas_aunque",
@@ -1094,14 +1133,14 @@
       "sino que",
       "но а"
     ],
-    "nivel": "B1",
+    "nivel": "B2",
     "tipo": "contraste",
     "requiere": [
       "coordinacion"
     ],
     "suma": "pero добавляет возражение, sino заменяет отрицаемое: no es caro, sino barato; с глаголом - sino que.",
     "fuente": "Gramática B1-B2 14.3",
-    "ru_trampas": "русское «а» после отрицания - sino, не pero: «не дорогой, а дешевый» - no es caro, sino barato"
+    "ru_trampas": "русское «а» после отрицания - sino, если второе заменяет первое: «не дорогой, а дешевый» - no es caro, sino barato; если только добавляет возражение - pero: no lo compro, pero me gusta; no solo..., sino también"
   },
   {
     "id": "conectores",
@@ -1115,8 +1154,24 @@
     "nivel": "B1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "además, sin embargo, por eso, así que, en cambio: связать мысли в рассказе и письме.",
-    "fuente": "Gramática B1-B2 14.3, 15.3"
+    "suma": "además, sin embargo, por eso, así que, en cambio, como в начале (причина), es decir; por un lado... por otro, en conclusión: связать мысли в рассказе и письме.",
+    "fuente": "Gramática B1-B2 14.3, 15.3; Tácticas B1-B2 1.2.1-1.2.3"
+  },
+  {
+    "id": "registro",
+    "es": "Registro formal e informal",
+    "ru": "Официальный и разговорный тон",
+    "alias": [
+      "formal informal",
+      "cortesía"
+    ],
+    "nivel": "B1",
+    "tipo": "funcion",
+    "requiere": [
+      "condicional"
+    ],
+    "suma": "tú или usted по собеседнику и ситуации; смягчить просьбу: ¿Podría...?, ¿Podrías...?, ¿Te importaría...?, quería + инфинитив.",
+    "fuente": "Tácticas A1-A2 3.1.1; Tácticas B1-B2 3.1.2; Gramática B1-B2 9.1.2, 9.1.5"
   },
   {
     "id": "estilo_indirecto",
@@ -1130,23 +1185,24 @@
     "nivel": "B1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "dice que..., me ha dicho que...: передать чужие слова в настоящем и недавнем прошлом.",
-    "fuente": "Gramática B1-B2 9.1"
+    "suma": "dice que + индикатив о фактах, просьба - subjuntivo: dice que me espere; в прошлом imperfecto: dijo que estaba en casa. Dijo que vendría - B2.",
+    "fuente": "Gramática B1-B2 9.1.2, 9.2.1",
+    "ru_trampas": "по-русски время после «сказал» не меняется (сказал, что он дома), по-испански обычно сдвигается: dijo que estaba en casa; если сказанное еще верно, время можно сохранить"
   },
   {
     "id": "pasiva",
-    "es": "Pasiva con ser y con se",
-    "ru": "Пассив",
+    "es": "Pasiva refleja con se",
+    "ru": "Пассив с se",
     "alias": [
-      "voz pasiva",
       "pasiva refleja",
-      "пассив"
+      "пассив",
+      "se venden"
     ],
     "nivel": "B1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "fue construido por, но чаще se + глагол: se venden pisos, se construyó en 1900.",
-    "fuente": "Gramática B1-B2 13.3, 7.1"
+    "suma": "se + глагол, согласуется с предметом: se habla español, se hablan varios idiomas, se alquilan pisos. Пассив с ser - тема pasiva_ser (B2).",
+    "fuente": "Gramática B1-B2 7.1.4, 13.3"
   },
   {
     "id": "se_impersonal",
@@ -1160,41 +1216,44 @@
     "nivel": "B1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "se dice, se vive bien aquí, se habla español: действие без названного деятеля.",
+    "suma": "se dice, se vive bien aquí, se cena tarde: действие без названного деятеля, глагол всегда в единственном числе.",
     "fuente": "Gramática B1-B2 7.1"
   },
   {
     "id": "relativos",
-    "es": "Relativos: el que, lo que, donde",
-    "ru": "Относительные слова",
+    "es": "Relativos: quien, donde",
+    "ru": "Относительные слова: quien, donde",
     "alias": [
-      "lo que",
-      "el que",
-      "relativas"
+      "relativas",
+      "quien",
+      "donde relativo"
     ],
     "nivel": "B1",
     "tipo": "gramatica",
     "requiere": [
       "relativo_que"
     ],
-    "suma": "el que, la que, lo que, donde, con предлогом: la casa en la que vivo.",
-    "fuente": "Gramática B1-B2 7.2, 15.2"
+    "suma": "quien для человека: la amiga con quien vivo; donde для места: el barrio donde trabajo. El que, la que, lo que с предлогом - тема relativos_el_que (B2).",
+    "fuente": "Gramática B1-B2 7.2, 8.8"
   },
   {
     "id": "perifrasis_b1",
-    "es": "Dejar de, seguir + gerundio",
-    "ru": "Связки: перестать, продолжать",
+    "es": "Dejar de, seguir, ponerse a, soler",
+    "ru": "Связки: перестать, продолжать, начать, обычно",
     "alias": [
       "perífrasis de gerundio",
       "dejar de",
-      "seguir"
+      "seguir",
+      "ponerse a",
+      "estar a punto de",
+      "soler"
     ],
     "nivel": "B1",
     "tipo": "gramatica",
     "requiere": [
       "estar_gerundio"
     ],
-    "suma": "dejar de fumar, seguir trabajando, volver a intentarlo.",
+    "suma": "dejar de + инфинитив - перестать; seguir + герундий - продолжать; ponerse a - начать; estar a punto de - вот-вот; soler - обычно. Volver a - уже A2.",
     "fuente": "Gramática B1-B2 12.1"
   },
   {
@@ -1217,7 +1276,7 @@
   {
     "id": "pronombres_posicion",
     "es": "Posición de los pronombres",
-    "ru": "Где стоят местоимения",
+    "ru": "Где стоят два местоимения",
     "alias": [
       "enclíticos",
       "dímelo"
@@ -1228,7 +1287,7 @@
       "pronombres_dos",
       "imperativo"
     ],
-    "suma": "После инфинитива, герундия и утвердительного приказа - слитно: dímelo, voy a decírtelo.",
+    "suma": "Два местоимения после инфинитива, герундия и утвердительного приказа - слитно: dímelo, voy a decírtelo. Одно местоимение - тема pronombres_clitico (A2).",
     "fuente": "Gramática B1-B2 9.3, 9.4.2, 7.1"
   },
   {
@@ -1242,8 +1301,10 @@
     ],
     "nivel": "B1",
     "tipo": "funcion",
-    "requiere": [],
-    "suma": "a lo mejor, quizá, tal vez, puede que; спросить мнение о вероятном.",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "a lo mejor + indicativo (a lo mejor viene), puede que + subjuntivo (puede que venga), quizá и tal vez - с обоими, subjuntivo сомнительнее; спросить мнение о вероятном.",
     "fuente": "Funciones B1-B2 2.15-2.16"
   },
   {
@@ -1323,7 +1384,8 @@
       "indefinido_irregular"
     ],
     "suma": "Основа ellos в indefinido + -ra/-se: hablara, tuviera; si tuviera tiempo, viajaría.",
-    "fuente": "Gramática B1-B2 9.2.2"
+    "fuente": "Gramática B1-B2 9.2.2",
+    "ru_trampas": "после прошедшего в главной части - imperfecto de subjuntivo: quería que vinieras, не *quería que vengas"
   },
   {
     "id": "subjuntivo_perfecto",
@@ -1420,8 +1482,27 @@
       "subjuntivo_pluscuamperfecto",
       "condicional_compuesto"
     ],
-    "suma": "si lo hubiera sabido, habría venido: о прошлом, которое не случилось.",
-    "fuente": "Gramática B1-B2 15.3"
+    "suma": "si lo hubiera sabido, habría venido: о прошлом, которое не случилось; смешанное: si hubiera estudiado, ahora tendría trabajo.",
+    "fuente": "Gramática B1-B2 15.3",
+    "ru_trampas": "«если бы я вчера знал» - si lo hubiera sabido, не *si lo supiera ayer: о прошлом нужен pluscuamperfecto de subjuntivo"
+  },
+  {
+    "id": "condiciones_conectores",
+    "es": "Siempre que, a no ser que, por si",
+    "ru": "Условия: при условии, если только не, на случай",
+    "alias": [
+      "siempre que",
+      "a no ser que",
+      "con tal de que",
+      "por si"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "siempre que и con tal de que + subjuntivo - при условии; a no ser que + subjuntivo - если только не; por si + indicativo - на случай: llévate el paraguas por si llueve.",
+    "fuente": "Gramática B1-B2 15.3.6"
   },
   {
     "id": "estilo_indirecto_pasado",
@@ -1436,8 +1517,9 @@
       "estilo_indirecto",
       "subjuntivo_imperfecto"
     ],
-    "suma": "me dijo que vendría, que lo hiciera: сдвиг времен и просьбы через subjuntivo.",
-    "fuente": "Gramática B1-B2 9.2, 15.3"
+    "suma": "me dijo que vendría, que lo hiciera: сдвиг времен и просьбы через subjuntivo; me preguntó si venía; ayer - el día anterior, mañana - al día siguiente.",
+    "fuente": "Gramática B1-B2 9.1.5, 9.1.10, 9.2.2",
+    "ru_trampas": "по-русски «сказал, что придет», по-испански dijo que vendría; dijo que vendrá - только если обещанное еще впереди"
   },
   {
     "id": "concesivas_subjuntivo",
@@ -1547,13 +1629,30 @@
     "fuente": "Funciones B1-B2 6.18-6.20, 6.26"
   },
   {
+    "id": "conectores_b2",
+    "es": "Causa y consecuencia en el discurso",
+    "ru": "Связки причины и следствия",
+    "alias": [
+      "puesto que",
+      "por consiguiente",
+      "de modo que"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "conectores"
+    ],
+    "suma": "Причина: ya que, puesto que, debido a que; следствие: por consiguiente, de modo que, de manera que; переформулировать: en otras palabras.",
+    "fuente": "Gramática B1-B2 15.3.4, 15.3.7; Tácticas B1-B2 1.2.1, 1.2.3"
+  },
+  {
     "id": "reaccionar_noticias",
     "es": "Reaccionar ante noticias",
     "ru": "Реагировать на новости",
     "alias": [
       "me alegro de que"
     ],
-    "nivel": "B2",
+    "nivel": "B1",
     "tipo": "funcion",
     "requiere": [
       "subjuntivo_presente"
@@ -1569,16 +1668,18 @@
       "desde hace",
       "desde que",
       "с каких пор",
-      "как давно"
+      "как давно",
+      "hace cinco minutos",
+      "назад"
     ],
     "nivel": "A2",
     "tipo": "gramatica",
     "requiere": [
       "presente"
     ],
-    "suma": "desde + момент: desde ayer, desde tu cumpleaños; desde hace + срок: vivo aquí desde hace dos años; desde que + глагол: desde que te vi.",
-    "fuente": "Gramática A1-A2 15.3.1; Funciones A1-A2 1.3",
-    "ru_trampas": "по-русски «живу здесь два года» - настоящее время, и в испанском тоже: vivo aquí desde hace dos años, не viví"
+    "suma": "desde + момент: desde el lunes, desde 2020; desde hace + срок: estudio español desde hace un año; desde que + глагол: desde que vivo en Madrid.",
+    "fuente": "Gramática A1-A2 15.3.1; Funciones A1-A2 1.3; Nociones generales A1-A2 4.2.1-4.2.2",
+    "ru_trampas": "по-русски «учу испанский год» - настоящее время, и в испанском тоже: estudio español desde hace un año, не estudié; «пять минут назад» - hace + срок: ha llegado hace cinco minutos"
   },
   {
     "id": "indefinidos",
@@ -1597,7 +1698,7 @@
     "requiere": [
       "negacion"
     ],
-    "suma": "alguien - человек, algo - вещь: ha venido alguien, ¿tomamos algo?; alguno/ninguno - один из группы: ¿alguno quiere?, no vino ninguno.",
+    "suma": "alguien - человек, algo - вещь: ¿ha llamado alguien?, ¿quieres algo?; alguno/ninguno - один из группы: ¿alguno de vosotros lo sabe?, no ha venido ninguno.",
     "fuente": "Gramática B1-B2 6.1",
     "ru_trampas": "alguien - человек вообще, alguno - один из уже названных"
   },
@@ -1615,9 +1716,9 @@
     "requiere": [
       "presente"
     ],
-    "suma": "saber - факт или умение: sé los números, sé nadar; conocer - человек или место: conozco a Leticia, conozco Bolivia (перед человеком a).",
+    "suma": "saber - факт или умение: sé tu dirección, sé cocinar; conocer - человек или место: conozco a tu hermana, conozco Sevilla (перед человеком a).",
     "fuente": "Funciones A1-A2 2.19-2.21",
-    "ru_trampas": "по-русски оба «знать»: sé nadar, no sé la respuesta, но conozco a Sonia, conozco Granada"
+    "ru_trampas": "по-русски оба «знать»: sé conducir, no sé la respuesta, но conozco a Marta, conozco Toledo"
   },
   {
     "id": "tiempo_atmosferico",
@@ -1635,8 +1736,8 @@
     "requiere": [
       "presente"
     ],
-    "suma": "hacer безлично о погоде: hace frío, hace mucho calor, no hace demasiado frío; llueve без подлежащего. Про человека - tengo frío.",
-    "fuente": "Gramática A1-A2 13.3, 6.1",
+    "suma": "hacer безлично о погоде: hace frío, hace mucho sol, hoy no hace tanto calor; llueve, nieva - без подлежащего. Про человека - tengo frío.",
+    "fuente": "Gramática A1-A2 13.3, 6.1; Funciones A1-A2 3.30",
     "ru_trampas": "по-русски «холодно» и мне, и на улице; в испанском на улице hace frío, а мне - tengo frío, не estoy frío"
   },
   {
@@ -1655,9 +1756,81 @@
     "requiere": [
       "muy_mucho"
     ],
-    "suma": "poco, bastante, demasiado и otro согласуются с существительным: bastantes problemas; todo с артиклем: todos los días, todas las mañanas, todos mis amigos.",
+    "suma": "poco, bastante, demasiado и otro согласуются с существительным: bastantes libros, demasiada gente; todo с артиклем: todos los lunes, toda la semana, todos mis vecinos.",
     "fuente": "Gramática A1-A2 6.1",
-    "ru_trampas": "todos los días - каждый день, артикль обязателен: не todos días"
+    "ru_trampas": "todos los lunes - каждый понедельник, артикль обязателен: не todos lunes"
+  },
+  {
+    "id": "relativos_el_que",
+    "es": "Relativos con preposición: el que, la que, lo que",
+    "ru": "Относительные el que, la que, lo que с предлогом",
+    "alias": [
+      "el que",
+      "lo que",
+      "la que",
+      "los que",
+      "relativas con preposición"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "relativos"
+    ],
+    "suma": "предлог + el que, la que, los que, las que: la empresa para la que trabajo, el tema del que hablamos; lo que - о ситуации в целом: no entiendo lo que dices.",
+    "fuente": "Gramática B1-B2 7.2"
+  },
+  {
+    "id": "pasiva_ser",
+    "es": "Pasiva con ser",
+    "ru": "Пассив с ser",
+    "alias": [
+      "voz pasiva",
+      "ser + participio"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "pasiva",
+      "participio"
+    ],
+    "suma": "ser + причастие, согласуется с подлежащим: el puente fue construido en 1900, las entradas serán vendidas mañana; в речи чаще se.",
+    "fuente": "Gramática B1-B2 12.1, 13.3"
+  },
+  {
+    "id": "deber",
+    "es": "Deber + infinitivo",
+    "ru": "Deber: должен, нельзя",
+    "alias": [
+      "debes",
+      "no debes"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "obligacion"
+    ],
+    "suma": "debes + инфинитив - обязанность или совет: debes descansar más; no debes conducir tan rápido - так нельзя.",
+    "fuente": "Funciones B1-B2 2.17"
+  },
+  {
+    "id": "verbos_cambio",
+    "es": "Ponerse, quedarse, hacerse, volverse",
+    "ru": "Глаголы перемены: стать, сделаться",
+    "alias": [
+      "verbos de cambio",
+      "ponerse",
+      "quedarse",
+      "hacerse",
+      "volverse"
+    ],
+    "nivel": "B2",
+    "tipo": "gramatica",
+    "requiere": [
+      "ser_estar"
+    ],
+    "suma": "ponerse - временная перемена: se puso rojo; quedarse - результат: se quedó sordo; hacerse - по воле: se hizo médico; volverse - резкая: se volvió loco.",
+    "fuente": "Gramática B1-B2 12.1",
+    "ru_trampas": "по-русски везде «стать»; в испанском глагол зависит от характера перемены"
   },
   {
     "id": "lectura_a1",

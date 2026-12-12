@@ -58,7 +58,7 @@ def test_quitar_rechazo(poner_palabras, run, tdir, es, linea):
     code, out = run("vocab", "quitar", es)
     assert (code, out.strip(), arbol_datos(tdir)) == (11, linea, antes)
 
-LINEA = "1 | {} | {} | {} | Compré el ___ en la estación."
+LINEA = "1 | {} | {} | {} | Compré el {} en la estación."   # при ES→RU слово уже в вопросе - пример целиком
 def N(n): return [{"es": f"palabra{i}", "ru": [f"слово{i}"]} for i in range(n)]
 def hora(ctx, iso): ctx.clock = lambda: dias.parse_iso(iso)
 def vencer(ctx, run, ids):  # «fallo» 08.12 - срок 09.12: к 11.12 слова со сроком, primer_repaso не сегодня
@@ -85,16 +85,23 @@ def test_intervalo_en_dias(poner_palabras, run, tdir, res, rating, dias_):
 def test_linea_y_alternancia(poner_palabras, run, ctx, tdir):
     assert run("vocab", "due")[1].strip() == "сейчас повторять нечего"
     poner_palabras(B)
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет")]
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete")]
     vencer(ctx, run, [1])                       # fallo направление не меняет
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет")]
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete")]
     run("vocab", "review", "1", "ok")
     assert leer(tdir)["palabras"][0]["dir"] == "ru_es"
     for dia in ("12", "14", "16"):              # третий провал подряд - пометка для скилла repasar
         hora(ctx, f"2026-12-{dia}T10:00:00Z")
         run("vocab", "review", "1", "fallo")
     hora(ctx, "2026-12-20T10:00:00Z")
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete") + " | провалов: 3"]
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete", "___") + " | провалов: 3"]
+def test_completar():
+    assert textin.completar("Compré el ___ en la estación.", "el billete") == "Compré el billete en la estación."
+    assert textin.completar("Bebo ___ fría.", "el agua (f.)") == "Bebo agua fría."
+    assert textin.completar("¿Vas a ___ el tren?", "coger") == "¿Vas a [coger] el tren?"
+def test_ejemplos_por_turno():
+    p = {"id": 1, "dir": "ru_es", "es": "el billete", "ru": ["билет"], "ejemplos": ["A ___.", "B ___."]}
+    assert [vocab._tarjeta(p, n)["ejemplo"] for n in range(3)] == ["A ___.", "B ___.", "A ___."]
 def test_limite_nuevos(poner_palabras, run):
     poner_palabras(*N(12))
     assert len(due_ids(run)) == 10

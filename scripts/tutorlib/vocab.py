@@ -89,11 +89,13 @@ def _split(d, ctx):
     return [x[2] for x in sorted(con_plazo, key=lambda x: x[:2])], nuevas, max(0, ctx.cfg.NEW_PER_DAY - hoy)
 
 
-def _tarjeta(p) -> dict:
+def _tarjeta(p, n: int = 0) -> dict:
     es, ru = p["es"], ", ".join(p["ru"])
     pregunta, respuesta = (es, ru) if p["dir"] == "es_ru" else (ru, es)
+    # примеры по очереди, чтобы слово не запоминалось одной фразой; при es_ru слово уже в вопросе - пример целиком
+    ej = p["ejemplos"][n % len(p["ejemplos"])] if p["ejemplos"] else ""
     return {"id": p["id"], "dir": p["dir"], "pregunta": pregunta, "respuesta": respuesta,
-            "ejemplo": p["ejemplos"][0] if p["ejemplos"] else ""}
+            "ejemplo": textin.completar(ej, es) if ej and p["dir"] == "es_ru" else ej}
 
 
 def due(d, ctx) -> list[dict]:
@@ -102,7 +104,8 @@ def due(d, ctx) -> list[dict]:
     else:
         con_plazo, nuevas, resto = _split(d, ctx)
         cards = con_plazo + nuevas[:resto]
-    return [_tarjeta(p) for p in cards[:ctx.cfg.SESSION_MAX]]
+    vistos = Counter(r["palabra"] for r in d.vocab["repasos"])
+    return [_tarjeta(p, vistos[p["id"]]) for p in cards[:ctx.cfg.SESSION_MAX]]
 
 
 def count_due(d, ctx) -> int:
