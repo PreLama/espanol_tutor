@@ -17,10 +17,14 @@ def test_resultado_error_extra_one_lock(ctx, run, monkeypatch):
 def test_resultado_bad_calls(run, tdir):
     for args, hint in ((['nope', 'ok'], 'tema buscar'),
                        (['presente', 'fallo', '--error', 'mal'], 'concordancia'),
-                       (['presente', 'ok', '--error', 'forma'], '--extra')):
+                       ):
         code, out = run('resultado', *args)
         assert code == 10 and hint in out, args
     assert not (tdir / '.tutor' / 'state.json').exists()
+
+def test_bloque_ok_con_errores_de_tema(ctx, run):   # блок сдан на 80%, ошибки темы пишутся с темой
+    assert run('resultado', 'imperfecto', 'ok', '--error', 'eleccion_tiempo')[0] == 0
+    assert E(ctx) == [('eleccion_tiempo', 'imperfecto')]
 
 def test_placement_no_se_sin_subtipo(ctx, run):   # «не знаю» в лесенке: fallo без ошибки в журнале
     assert run('resultado', 'presente', 'fallo', '--placement')[0] == 0

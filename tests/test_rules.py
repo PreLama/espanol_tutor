@@ -39,7 +39,7 @@ def carpeta_grande(ctx, cfg) -> None:   # худший размер папки �
 FRASE = ("Репетитор еще загружается: закрой окно и открой Claude заново через пару минут. "
          "Если не помогло, запусти «Обновить репетитора» в папке Espanol.")
 ANCLAS = ["4-6 строк", "Задания идут блоком", "кроме лесенки", "8-10 пунктов", "80%", "только ошибки",
-          "перепишет в тетрадь", "живым сюжетом", "lectura_a2", "не знаю, расскажи или пришли фото", "tutor estado --diag",
+          "перепишет в тетрадь", "tutor error forma@indefinido_irregular", "живым сюжетом", "lectura_a2", "не знаю, расскажи или пришли фото", "tutor estado --diag",
           "vosotros", "ya / todavía no", "móvil", "в Испании чаще", "laísmo", "RAE 2010",
           "hablo/habló", "hable/hablé", "está/esta", "tú/tu", "sí/si", "él/el", "año/ano", "papá/papa",
           "в стиле экзамена", "siele.org", "при коде 10", "не говори «записано»",
@@ -53,7 +53,7 @@ def test_reglas_dan_subtipos():   # без списка модель приду�
     assert ", ".join(f"`{x}`" for x in SUBTIPOS) in md
 def test_bloque_regla_de_emergencia():
     t = (REPO / "templates/claude_md_block.md").read_text()
-    assert FRASE in t and "кодом 12" in t and "дословно" in t and "по одному" in t
+    assert FRASE in t and "кодом 12" in t and "нет правил репетитора" in t and "дословно" in t and "по одному" in t
     assert sum(l.startswith("- ") for l in t.splitlines()) == 5
 @pytest.mark.parametrize("rel", ["rules/tutor.md", "rules/tutor.json", "templates/claude_md_block.md"])
 def test_tipografia(rel):   # выбор билдера: без буквы е с точками и длинных тире

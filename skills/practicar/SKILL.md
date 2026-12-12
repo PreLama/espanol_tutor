@@ -48,7 +48,7 @@ tutor resultado perfecto ok
 tutor resultado perfecto_indefinido fallo --error eleccion_tiempo forma --extra concordancia
 ```
 
-   `ok` - верно не меньше 80% пунктов этой темы (8 из 10, 12 из 15, 16 из 20), иначе `fallo`. Подсказка и «не знаю» - неверный пункт. `--error` - разные подтипы ошибок целевой конструкции без повторов, `--extra` - побочные. Выбор между двумя формами - тема-контраст (`perfecto_indefinido`, `indefinido_imperfecto`, `ser_estar`, `por_para`). Вопросы к тексту - тема чтения с уровнем текста, языковые ошибки в ответах - в `--extra`:
+   `ok` - верно не меньше 80% пунктов этой темы (8 из 10, 12 из 15, 16 из 20), иначе `fallo`. Подсказка и «не знаю» - неверный пункт. `--error` - разные подтипы ошибок целевой конструкции без повторов, и при `ok` тоже; `--extra` - побочные. Выбор между двумя формами - тема-контраст (`perfecto_indefinido`, `indefinido_imperfecto`, `ser_estar`, `por_para`). Вопросы к тексту - тема чтения с уровнем текста, языковые ошибки в ответах - в `--extra`:
 
 ```bash
 tutor resultado lectura_a2 ok --extra concordancia

@@ -45,8 +45,6 @@ def cmd_resultado(ctx, args, _stdin):
         tid = _tema(d.state, cur, args.tema)
         for s in args.error + args.extra:
             _check_sub(s)
-        if args.r == "ok" and args.error:
-            raise TutorError(BAD_CALL, "при ok ошибок целевой конструкции нет, побочные - через --extra")
         if args.placement and tid.startswith("p:"):
             raise TutorError(BAD_CALL, "в лесенке - только темы справочника")
         temas.canon(d.state, cur)
