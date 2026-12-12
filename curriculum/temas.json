@@ -350,5 +350,438 @@
     "requiere": [],
     "suma": "perdón, lo siento, gracias и ответы на них в быту и на работе.",
     "fuente": "Funciones A1-A2 5.10, 5.12"
+  },
+  {
+    "id": "perfecto",
+    "es": "Pretérito perfecto",
+    "ru": "Прошедшее, связанное с настоящим (perfecto)",
+    "alias": [
+      "pretérito perfecto compuesto",
+      "he hablado",
+      "перфект"
+    ],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "haber + причастие: hoy he comido, esta semana he trabajado; опыт: nunca he estado en Cuba.",
+    "fuente": "Gramática A1-A2 9.1.6"
+  },
+  {
+    "id": "indefinido",
+    "es": "Pretérito indefinido",
+    "ru": "Прошедшее завершенное (indefinido)",
+    "alias": [
+      "pretérito perfecto simple",
+      "pasado simple",
+      "простое прошедшее"
+    ],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "Законченное действие в законченном периоде: ayer comí, el año pasado viajé.",
+    "fuente": "Gramática A1-A2 9.1.3"
+  },
+  {
+    "id": "imperfecto",
+    "es": "Pretérito imperfecto",
+    "ru": "Прошедшее незавершенное (imperfecto)",
+    "alias": [
+      "pretérito imperfecto",
+      "imperfecto de indicativo",
+      "прошедшее несовершенное"
+    ],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "Описание и привычки в прошлом: de niño jugaba, hacía sol; неправильные ser, ir, ver.",
+    "fuente": "Gramática A1-A2 9.1.2"
+  },
+  {
+    "id": "imperativo",
+    "es": "Imperativo",
+    "ru": "Повелительное наклонение",
+    "alias": [
+      "imperativo afirmativo",
+      "приказ",
+      "повелительное"
+    ],
+    "nivel": "A2",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "Утвердительный приказ и просьба для tú, vosotros, usted, ustedes: habla, hablad, hable.",
+    "fuente": "Gramática A1-A2 9.3"
+  },
+  {
+    "id": "presente_irregular",
+    "es": "Presente: verbos irregulares",
+    "ru": "Настоящее: неправильные глаголы",
+    "alias": [
+      "irregulares del presente",
+      "неправильные глаголы",
+      "e>ie o>ue"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "Чередования e-ie, o-ue, e-i, тип -zco и неправильные tener, hacer, ir, saber, dar.",
+    "fuente": "Gramática A1-A2 9.1.1"
+  },
+  {
+    "id": "indefinido_irregular",
+    "es": "Indefinido: verbos irregulares",
+    "ru": "Indefinido: неправильные формы",
+    "alias": [
+      "irregulares del indefinido",
+      "неправильный indefinido"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "indefinido"
+    ],
+    "suma": "Корни tuv-, hic-, estuv-, pud-, quis-; ser и ir совпадают; окончания без ударения.",
+    "fuente": "Gramática A1-A2 9.1.3"
+  },
+  {
+    "id": "perfecto_indefinido",
+    "es": "Perfecto e indefinido",
+    "ru": "Perfecto или indefinido",
+    "alias": [
+      "he comido o comí",
+      "perfecto vs indefinido"
+    ],
+    "nivel": "A2",
+    "tipo": "contraste",
+    "requiere": [
+      "perfecto",
+      "indefinido"
+    ],
+    "suma": "В норме Испании perfecto - для незакончившегося периода (hoy, esta semana), indefinido - для законченного (ayer).",
+    "fuente": "Gramática A1-A2 9.1.3, 9.1.6",
+    "ru_trampas": "в русском одно прошедшее; выбор по периоду: hoy he comido, ayer comí"
+  },
+  {
+    "id": "indefinido_imperfecto",
+    "es": "Indefinido e imperfecto",
+    "ru": "Indefinido или imperfecto",
+    "alias": [
+      "indefinido vs imperfecto",
+      "comí o comía"
+    ],
+    "nivel": "A2",
+    "tipo": "contraste",
+    "requiere": [
+      "indefinido",
+      "imperfecto"
+    ],
+    "suma": "indefinido двигает рассказ (событие), imperfecto описывает фон и привычку.",
+    "fuente": "Gramática A1-A2 9.1.2-9.1.3",
+    "ru_trampas": "русский вид глагола времени однозначно не определяет, выбор по маркерам: siempre, mientras (imperfecto); de repente, ayer (indefinido)"
+  },
+  {
+    "id": "por_para",
+    "es": "Por y para",
+    "ru": "Por и para",
+    "alias": [
+      "por o para",
+      "por vs para"
+    ],
+    "nivel": "A2",
+    "tipo": "contraste",
+    "requiere": [],
+    "suma": "para - цель, адресат, срок; por - причина, путь через что-то, обмен и средство.",
+    "fuente": "Gramática A1-A2 15.3",
+    "ru_trampas": "оба часто переводятся «для/за/из-за»: gracias por, para ti, estudio para aprender"
+  },
+  {
+    "id": "pronombres_od",
+    "es": "Pronombres de objeto directo",
+    "ru": "Местоимения прямого дополнения",
+    "alias": [
+      "lo la los las",
+      "complemento directo",
+      "leísmo"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "lo, la, los, las вместо предмета или человека: ¿el libro? lo tengo; le для мужчины допустим.",
+    "fuente": "Gramática A1-A2 7.1.2",
+    "ru_trampas": "lo/la выбирают по роду испанского слова: la manzana - la como"
+  },
+  {
+    "id": "pronombres_oi",
+    "es": "Pronombres de objeto indirecto",
+    "ru": "Местоимения косвенного дополнения",
+    "alias": [
+      "le les",
+      "complemento indirecto"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "me, te, le, nos, os, les: кому; часто с удвоением: le doy el libro a Ana.",
+    "fuente": "Gramática A1-A2 7.1.3"
+  },
+  {
+    "id": "pronombres_dos",
+    "es": "Dos pronombres juntos",
+    "ru": "Два местоимения подряд",
+    "alias": [
+      "se lo",
+      "me lo",
+      "doble pronombre"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "pronombres_od",
+      "pronombres_oi"
+    ],
+    "suma": "Сначала кому, потом что: me lo das; le и les перед lo превращаются в se: se lo doy.",
+    "fuente": "Gramática A1-A2 7.1"
+  },
+  {
+    "id": "comparativos",
+    "es": "Comparativos",
+    "ru": "Сравнение",
+    "alias": [
+      "comparación",
+      "más que",
+      "сравнительная степень"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "más... que, menos... que, tan... como, tanto como; mejor, peor, mayor, menor.",
+    "fuente": "Gramática A1-A2 2.5"
+  },
+  {
+    "id": "posesivos_tonicos",
+    "es": "Posesivos tónicos",
+    "ru": "Притяжательные после существительного",
+    "alias": [
+      "mío tuyo",
+      "el mío"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "posesivos"
+    ],
+    "suma": "mío, tuyo, suyo, nuestro, vuestro: un amigo mío, es mío, el mío.",
+    "fuente": "Gramática A1-A2 5"
+  },
+  {
+    "id": "estar_gerundio",
+    "es": "Estar + gerundio",
+    "ru": "Estar + герундий",
+    "alias": [
+      "gerundio",
+      "presente continuo",
+      "сейчас делаю"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente"
+    ],
+    "suma": "Действие в процессе: estoy leyendo; образование герундия на -ando, -iendo.",
+    "fuente": "Gramática A1-A2 9.4.2, 12.1"
+  },
+  {
+    "id": "ir_a_infinitivo",
+    "es": "Ir a + infinitivo",
+    "ru": "Ir a + инфинитив",
+    "alias": [
+      "futuro próximo",
+      "voy a",
+      "планы"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "presente_irregular"
+    ],
+    "suma": "Планы и ближайшее будущее: voy a viajar, vamos a comer.",
+    "fuente": "Gramática A1-A2 12.1"
+  },
+  {
+    "id": "obligacion",
+    "es": "Tener que, hay que, deber",
+    "ru": "Долженствование",
+    "alias": [
+      "tener que",
+      "hay que",
+      "надо нужно"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "tener que - личная обязанность, hay que - общее правило; poder + инфинитив.",
+    "fuente": "Gramática A1-A2 12.1"
+  },
+  {
+    "id": "perifrasis_a2",
+    "es": "Acabar de, volver a, empezar a",
+    "ru": "Глагольные связки с инфинитивом",
+    "alias": [
+      "perífrasis",
+      "acabar de",
+      "volver a"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "acabar de - только что, volver a - снова, empezar a - начать.",
+    "fuente": "Gramática A1-A2 12.1"
+  },
+  {
+    "id": "exclamativas",
+    "es": "Exclamativas con qué",
+    "ru": "Восклицания с qué",
+    "alias": [
+      "qué + adjetivo",
+      "восклицания"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "¡Qué bonito!, ¡qué bien!, ¡qué frío hace!",
+    "fuente": "Gramática A1-A2 7.4, 13.3"
+  },
+  {
+    "id": "doler",
+    "es": "Doler y el cuerpo",
+    "ru": "Doler: «у меня болит»",
+    "alias": [
+      "me duele",
+      "болит"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [
+      "gustar"
+    ],
+    "suma": "me duele la cabeza, me duelen los pies: строится как gustar, части тела с артиклем.",
+    "fuente": "Gramática A1-A2 12.1, 3.1",
+    "ru_trampas": "при частях тела артикль, а не притяжательное: me duele la cabeza, не mi cabeza"
+  },
+  {
+    "id": "condicionales_reales",
+    "es": "Si + presente",
+    "ru": "Реальное условие: si + presente",
+    "alias": [
+      "si condicional",
+      "условие"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "si llueve, no salgo; si tienes tiempo, llámame: после si настоящее, не будущее.",
+    "fuente": "Gramática A1-A2 15.3"
+  },
+  {
+    "id": "temporales",
+    "es": "Antes de, después de, cuando",
+    "ru": "Когда, до, после",
+    "alias": [
+      "oraciones temporales",
+      "cuando"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "antes de y después de + инфинитив; cuando + indicativo о привычном и прошлом.",
+    "fuente": "Gramática A1-A2 15.3.1"
+  },
+  {
+    "id": "adverbios_mente",
+    "es": "Adverbios en -mente",
+    "ru": "Наречия на -mente",
+    "alias": [
+      "-mente",
+      "наречия образа действия"
+    ],
+    "nivel": "A2",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "Женский род прилагательного + -mente: rápidamente, fácilmente.",
+    "fuente": "Gramática A1-A2 8.1"
+  },
+  {
+    "id": "pedir_permiso_favor",
+    "es": "Pedir permiso y favores",
+    "ru": "Попросить разрешения и об услуге",
+    "alias": [
+      "permiso",
+      "favor",
+      "просьба"
+    ],
+    "nivel": "A2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "¿Puedo...?, ¿me dejas...?, ¿te importa...?; разрешить и отказать.",
+    "fuente": "Funciones A1-A2 4.2, 4.8-4.10"
+  },
+  {
+    "id": "quedar_planes",
+    "es": "Proponer y quedar",
+    "ru": "Договориться о встрече",
+    "alias": [
+      "quedar",
+      "invitar",
+      "планы"
+    ],
+    "nivel": "A2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Предложить план, принять или отказаться с объяснением, назначить время и место.",
+    "fuente": "Funciones A1-A2 4.13-4.17"
+  },
+  {
+    "id": "aconsejar",
+    "es": "Aconsejar",
+    "ru": "Дать совет",
+    "alias": [
+      "consejos",
+      "совет"
+    ],
+    "nivel": "A2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "tienes que, puedes, ¿por qué no...?; предупредить об опасности.",
+    "fuente": "Funciones A1-A2 4.18-4.19"
+  },
+  {
+    "id": "estados_animo",
+    "es": "Expresar estados de ánimo",
+    "ru": "Говорить о настроении",
+    "alias": [
+      "emociones",
+      "чувства"
+    ],
+    "nivel": "A2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Радость, скука, усталость, тревога, удивление: estoy contento, qué rollo, qué miedo.",
+    "fuente": "Funciones A1-A2 3.11-3.19, 3.27"
+  },
+  {
+    "id": "hablar_telefono",
+    "es": "Hablar por teléfono",
+    "ru": "Разговор по телефону",
+    "alias": [
+      "teléfono",
+      "llamar",
+      "звонок"
+    ],
+    "nivel": "A2",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Позвать человека, попросить соединить, оставить сообщение.",
+    "fuente": "Funciones A1-A2 6.3-6.5"
   }
 ]
