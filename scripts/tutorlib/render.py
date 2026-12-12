@@ -1,24 +1,66 @@
 """Файлы прогресса для ученика и панель (дизайн 5.7, 6.1)."""
 import html
 import subprocess
+from collections import Counter
+from datetime import timedelta
 from pathlib import Path
 
-from tutorlib import bloque, cli, curriculum, errores, store, temas, textin
+from tutorlib import bloque, cli, curriculum, dias, errores, store, temas, textin
 
 WARNING = "Файл создается автоматически. Правки - через чат, ручные правки будут перезаписаны"
 ESTADO_RU = {"nuevo": "еще не было", "visto": "было", "practicando": "в практике", "dominado": "освоено"}
 SUB_RU = {"forma": "форма слова", "uso": "употребление", "eleccion_tiempo": "выбор времени",
           "concordancia": "согласование", "regimen": "управление", "lexico": "лексика", "calco": "калька",
           "ortografia": "орфография"}
+OBJ_RU = {"vida": "быт", "dele": "DELE/SIELE", "trabajo": "работа", "viajes": "путешествия"}
 NOTA_NIVEL = "уровень по грамматике, не готовность к экзамену"
-CSS = """body { font-family: system-ui, sans-serif; color: #1f2933; background: #ffffff; margin: 2em; }
-ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4em; }
-li { padding: 0.4em 0.7em; border-radius: 6px; border: 1px solid #d0d5dc; }
-small { display: block; font-size: 0.8em; }
-.st-nuevo { background: #e7e5e4 }
-.st-visto { background: #d6e6f5 }
-.st-practicando { background: #f5e6b8 }
-.st-dominado { background: #cde8d2 }"""
+CSS = """:root { color-scheme: dark;
+  --s0: #0c0c0f; --s1: #15151a; --s2: #1c1c22; --group: #101014; --line: #26262c; --line-strong: #3b3b43;
+  --txt: #e8e8ea; --soft: #c9c9cb; --mut: #9a9aa2; --faint: #6b6b74; --seg: #3b3b47;
+  --accent: #6b8afd; --good: #4ade80; --on-fill: #0c0c0f; --nuevo: #17171a; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light;
+  --s0: #d4d4d6; --s1: #ececee; --s2: #e2e2e5; --group: #e2e2e5; --line: #c8c8cd; --line-strong: #a3a3ab;
+  --txt: #18181b; --soft: #3a3a40; --mut: #5b5b63; --faint: #797984; --seg: #babac2;
+  --accent: #274fdd; --good: #286a3f; --on-fill: #ffffff; --nuevo: #ececec; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--s0); color: var(--txt);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 880px; margin: 0 auto; background: var(--s1); border: 1px solid var(--line); border-radius: 8px;
+  overflow: hidden; }
+header { padding: 12px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; line-height: 1.2; }
+.meta { margin: 0; color: var(--mut); font-size: 11px; }
+h2, summary { margin: 0; padding: 0 12px; min-height: 30px; display: flex; align-items: center; gap: 12px;
+  background: var(--group); border-bottom: 1px solid var(--line); color: var(--mut);
+  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .4px; text-transform: uppercase; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "+"; width: 8px; }
+details[open] > summary::before { content: "-"; }
+summary .n { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.row { display: grid; grid-template-columns: minmax(140px, 32%) 1fr auto; gap: 0 12px; align-items: center;
+  min-height: 24px; padding: 3px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.row .k { color: var(--soft); }
+.row .ru { color: var(--mut); }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr auto; } .row .ru { grid-row: 2; grid-column: 1; } }
+.row .v { white-space: nowrap; font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: right; }
+.hint { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--mut); font-size: 12px; }
+.bar { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+progress { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 4px; border: none;
+  border-radius: 2px; background: var(--seg); }
+progress::-webkit-progress-bar { background: var(--seg); border-radius: 2px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 2px; }
+progress::-moz-progress-bar { background: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line);
+  margin: 0; list-style: none; }
+.chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 2px; white-space: nowrap;
+  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .4px; text-transform: uppercase;
+  border: 1px solid var(--line-strong); }
+.chips .chip { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.st-nuevo { background: var(--nuevo); color: var(--mut); }
+.st-visto { background: var(--s2); color: var(--soft); }
+.st-practicando { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
+.st-dominado { background: var(--good); color: var(--on-fill); border-color: var(--good); }"""
 
 
 def _nivel(ctx, state, cur) -> str:
@@ -88,28 +130,111 @@ def vocabulario_md(d) -> str:
     return "\n".join(out) + "\n"
 
 
+def _rows(items) -> list[str]:
+    """Строки ключ-значение; ключ и значение уже экранированы."""
+    return [f'<div class="row"><span class="k">{k}</span><span class="ru">{ru}</span><span class="v">{v}</span></div>'
+            for k, ru, v in items]
+
+
+def _chip(estado) -> str:
+    return f'<span class="chip st-{estado}">{ESTADO_RU[estado]}</span>'
+
+
+def _desde(ctx, t, dias_atras) -> bool:
+    hoy = dias.today(ctx)
+    return dias.local_day(dias.parse_iso(t), ctx.tz, ctx.cfg.DAY_START_H) > hoy - timedelta(days=dias_atras)
+
+
 def dashboard_html(ctx, d, cur) -> str:
     e = html.escape
-    s, est = d.state, temas.estados(d.state, cur)
-    li = lambda tid, n: f'<li class="st-{est[tid]}">{e(n)}<small>{ESTADO_RU[est[tid]]}</small></li>'
+    s, est, cfg = d.state, temas.estados(d.state, cur), ctx.cfg
+    p = s["perfil"]
     when = ctx.clock().astimezone(ctx.tz).strftime("%d.%m.%Y %H:%M")
+    nombre = lambda tid: cur[tid].es if tid in cur else s["personales"][tid]["es"]
+    ru = lambda tid: cur[tid].ru if tid in cur else (s["personales"][tid].get("ru") or "")
     out = [f"<!-- {WARNING} -->", "<!DOCTYPE html>", '<html lang="ru">', "<head>", '<meta charset="utf-8">',
-           "<title>Прогресс</title>", f"<style>\n{CSS}\n</style>", "</head>", "<body>",
-           f"<p>Обновлено {when}</p>"]
-    if s["perfil"].get("nombre"):
-        out.append(f"<h1>{e(s['perfil']['nombre'])}</h1>")
-    out.append(f"<p>{e(_nivel(ctx, s, cur))} ({NOTA_NIVEL})</p>")
+           '<meta name="viewport" content="width=device-width, initial-scale=1">',
+           "<title>Прогресс</title>", f"<style>\n{CSS}\n</style>", "</head>", "<body>", "<main>", "<header>",
+           f"<h1>{e(p.get('nombre') or 'Прогресс')}</h1>", f'<p class="meta">Обновлено {when}</p>']
+    if p.get("objetivos"):
+        out.append(f'<p class="meta">Цели: {e(", ".join(OBJ_RU.get(o, o) for o in p["objetivos"]))}</p>')
+    out.append("</header>")
+
+    # Уровень: доля тем уровня в практике и освоенных, порог перехода (5.3)
+    out += ['<section id="nivel"><h2>Уровень</h2>',
+            *_rows([(e(_nivel(ctx, s, cur)), NOTA_NIVEL, "")])]
+    if p.get("nivel"):
+        info = temas.nivel_info(s, cur, cfg)
+        if info["pct"] is None:
+            out.append(f'<p class="hint">Процент появится, когда будет проверено {cfg.LEVEL_MIN_CHECKED} тем уровня,'
+                       f' сейчас проверено {info["checked"]}.</p>')
+        else:
+            out += [f'<div class="bar"><progress max="100" value="{info["pct"]}">{info["pct"]}%</progress></div>',
+                    *_rows([("Освоено", "", f'{info["pct"]}%'),
+                            ("Порог перехода", "", f"{cfg.LEVEL_UP_PCT}%")])]
+            if info["sobre_umbral"]:
+                sig = temas.LEVELS[temas.LEVELS.index(info["nivel"]) + 1]
+                out.append(f'<p class="hint">Можно переходить на {sig}: скажи об этом в чате.</p>')
+    out.append("</section>")
+
+    # Сейчас: темы в практике и отложенные темы, которые уже доступны
+    practica = [tid for tid, x in est.items() if x == "practicando" and (tid in cur or tid in s["personales"])]
+    listos = []
+    for x in s["luego"]:
+        tid = curriculum.resolve(cur, x["tema"])
+        if tid and tid not in listos and temas.zona(s, cur, tid, p.get("nivel"))[0]:
+            listos.append(tid)
+    out.append('<section id="ahora"><h2>Сейчас</h2>')
+    out += _rows([(e(nombre(t)), e(ru(t)), _chip("practicando")) for t in practica])
+    out += _rows([(e(nombre(t)), e(ru(t)), '<span class="chip">можно начать</span>') for t in listos])
+    if not practica and not listos:
+        out.append('<p class="hint">Тем в практике пока нет.</p>')
+    out.append("</section>")
+
+    # Занятия за ERRORS_DAYS дней: только числа, без серий и пропусков (5.7)
+    n = cfg.ERRORS_DAYS
+    clases = s["clases"]
+    ult = (dias.local_day(dias.parse_iso(clases[-1]["t"]), ctx.tz, cfg.DAY_START_H).strftime("%d.%m.%Y")
+           if clases else "-")
+    out += ['<section id="clases"><h2>Занятия</h2>', *_rows([
+        (f"Уроков за {n} дней", "", sum(_desde(ctx, c["t"], n) for c in clases)),
+        ("Всего уроков", "", len(clases)), ("Последний урок", "", ult),
+        (f"Повторений слов за {n} дней", "", sum(_desde(ctx, r["t"], n) for r in d.vocab["repasos"]))]),
+        "</section>"]
+
+    # Карта тем: уровень ученика раскрыт, остальные свернуты
     out.append('<section id="mapa"><h2>Карта тем</h2>')
     for lv, rows in _mapa(s, cur):
-        out += [f"<h3>{lv}</h3>", "<ul>", *(li(tid, n) for tid, n in rows), "</ul>"]
+        cnt = Counter(est[tid] for tid, _ in rows)
+        resumen = ", ".join(f"{ESTADO_RU[k]} {cnt[k]}" for k in reversed(temas.ESTADOS) if cnt[k])
+        abierto = " open" if lv == (p.get("nivel") or "A1") else ""
+        out += [f"<details{abierto}><summary>{lv}<span class=\"n\">{resumen}</span></summary>",
+                *_rows([(e(n_), e(ru(tid)), _chip(est[tid])) for tid, n_ in rows]), "</details>"]
     out.append("</section>")
-    out += ['<section id="tiempos"><h2>Времена</h2>', "<ul>", *(li(tid, n) for tid, n in _tiempos(cur)),
-            "</ul>", "</section>"]
-    errs = _errores(d)
-    out += ['<section id="errores"><h2>Частые ошибки</h2>',
-            *([f"<p>{e(sub)}: {n}</p>" for sub, n in errs] or ["<p>пока пусто</p>"]), "</section>"]
-    out += [f'<section id="palabras"><h2>Словарь</h2><p>Слов в словаре: {len(d.vocab["palabras"])}</p></section>',
-            "</body>", "</html>"]
+
+    out += ['<section id="tiempos"><h2>Времена</h2>', '<ul class="chips">',
+            *(f'<li class="chip st-{est[tid]}">{e(n_)}</li>' for tid, n_ in _tiempos(cur)), "</ul>", "</section>"]
+
+    # Ошибки за ERRORS_DAYS дней: подтипы и темы, где их больше всего
+    recientes = [x for x in d.errores if _desde(ctx, x["t"], n)]
+    subs = Counter(x["sub"] for x in recientes).most_common()
+    por_tema = Counter(curriculum.resolve(cur, x["tema"]) or x["tema"] for x in recientes if x.get("tema"))
+    top = [(t, k) for t, k in por_tema.most_common() if t in cur or t in s["personales"]][:3]
+    out.append(f'<section id="errores"><h2>Частые ошибки за {n} дней</h2>')
+    out += _rows([(e(SUB_RU.get(sub, sub)), "", k) for sub, k in subs]) or ['<p class="hint">пока пусто</p>']
+    if top:
+        out += ["<h2>Темы, где их больше</h2>", *_rows([(e(nombre(t)), e(ru(t)), k) for t, k in top])]
+    out.append("</section>")
+
+    pal = d.vocab["palabras"]
+    filas = [("Слов в словаре", "", len(pal))]
+    if p.get("vocab_modo") == "anki":
+        filas.append(("Повторение", "", "в Anki"))
+    else:
+        nuevas = sum(1 for w in pal if w.get("fsrs") is None)
+        filas += [("Новых", "", nuevas), ("В повторении", "", len(pal) - nuevas)]
+    out += ['<section id="palabras"><h2>Словарь</h2>', *_rows(filas), "</section>",
+            "</main>", "</body>", "</html>"]
     return "\n".join(out) + "\n"
 
 

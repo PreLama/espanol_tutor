@@ -40,22 +40,64 @@ def test_dashboard(ctx, cur_sint):
     html = render.dashboard_html(ctx, datos(), cur_sint)
     assert "Обновлено 11.12.2026 11:00" in html  # 10:00Z в Europe/Madrid
     assert "в работе: A2" in html and "уровень по грамматике, не готовность к экзамену" in html
-    assert '<li class="st-dominado">presente<small>освоено</small></li>' in html
-    assert '<li class="st-nuevo">subj_imperf<small>еще не было</small></li>' in html
+    mapa = html.split('<section id="mapa">')[1].split("</section>")[0]
+    assert '<span class="k">presente</span>' in mapa and '<span class="chip st-dominado">освоено</span>' in mapa
+    assert '<span class="chip st-nuevo">еще не было</span>' in mapa and "<details open><summary>A2" in mapa
     tiempos = html.split('<section id="tiempos">')[1].split("</section>")[0]
-    assert "indefinido" in tiempos and "ser_estar" not in tiempos
-    assert "согласование: 3" in html and "Слов в словаре: 2" in html
+    assert '<li class="chip st-practicando">indefinido</li>' in tiempos and "ser_estar" not in tiempos
+    ahora = html.split('<section id="ahora">')[1].split("</section>")[0]
+    assert "indefinido" in ahora and "subj_imperf" not in ahora  # B2 вне зоны ученика A2
+    errs = html.split('<section id="errores">')[1].split("</section>")[0]
+    assert '<span class="k">согласование</span><span class="ru"></span><span class="v">3</span>' in errs
+    assert '<span class="k">Слов в словаре</span><span class="ru"></span><span class="v">2</span>' in html
+    assert '<span class="k">Новых</span><span class="ru"></span><span class="v">2</span>' in html
     assert not any(s in html for s in ("://", "<script", "@import", "url(", "style=", "осталось", "просроч"))
-    css = html.split("<style>")[1].split("</style>")[0]  # нет красного: в цветовых свойствах только #rrggbb
+    css = html.split("<style>")[1].split("</style>")[0]
+    tokens = re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", css)  # токены цвета: только #rrggbb, в темной и светлой схеме
+    assert tokens and all(re.fullmatch(r"#[0-9a-f]{6}", v.strip()) for _, v in tokens), tokens
+    vals = {}
+    for k, v in tokens:
+        vals.setdefault(k, []).append(v.strip())
+    assert all(len(v) == 2 for v in vals.values()), vals
     decl = r"(?<![\w-])((?:background|border(?:-(?:top|right|bottom|left))?|outline)(?:-color)?|color|fill|stroke|box-shadow)\s*:\s*([^;}]+)"
-    for prop, val in re.findall(decl, css):
-        rest = re.sub(r"#[0-9a-f]{6}\b", "", val.lower())
+    for prop, val in re.findall(decl, css):  # нет красного: в цветовых свойствах только #rrggbb или токен
+        used = re.findall(r"var\((--[\w-]+)\)", val)
+        assert all(u in vals for u in used), (prop, val)
+        rest = re.sub(r"#[0-9a-f]{6}\b|var\(--[\w-]+\)", "", val.lower())
         assert "#" not in rest and set(re.findall(r"[a-z]+", rest)) <= {"px", "em", "solid", "none"}, (prop, val)
     hls = lambda c: colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
     assert (colors := re.findall(r"#([0-9a-fA-F]{6})\b", html))
     assert all(hls(c)[2] < 0.25 or 0.08 < hls(c)[0] < 0.92 for c in colors), colors  # оттенок вне 330-30 градусов или почти серый
-    nuevo = re.search(r"\.st-nuevo\s*\{[^}]*background(?:-color)?\s*:\s*#([0-9a-fA-F]{6})", css).group(1)
-    assert hls(nuevo)[2] < 0.1  # nuevo нейтральный: у #e7e5e4 насыщенность 0.059
+    nuevo = re.search(r"\.st-nuevo\s*\{[^}]*background(?:-color)?\s*:\s*var\((--[\w-]+)\)", css).group(1)
+    assert all(hls(c[1:])[2] < 0.1 for c in vals[nuevo])  # nuevo нейтральный в обеих схемах
+def test_dashboard_nivel_luego_errores(ctx, cur_sint):
+    d = datos()
+    s = d.state
+    s["perfil"]["nivel"] = "A1"
+    ok = {"estado": "dominado", "bases": ["clase"], "res": [{"t": "2026-12-11T10:00:00Z", "r": "ok", "pl": False}]}
+    for tid in ("presente", "articulos", "ser_estar"):
+        s["temas"][tid] = dict(ok)
+    s["luego"] = [{"tema": "borrado", "t": "2026-12-01T10:00:00Z"}, {"tema": "ser_estar", "t": "2026-12-01T10:00:00Z"}]
+    d.errores = [{"t": "2026-11-01T10:00:00Z", "sub": "lexico", "tema": None, "clase_id": None},
+                 {"t": "2026-12-10T10:00:00Z", "sub": "forma", "tema": "articulos", "clase_id": None},
+                 {"t": "2026-12-10T10:00:00Z", "sub": "forma", "tema": "borrado", "clase_id": None}]
+    s["clases"] = [{"id": 1, "t": "2026-11-01T10:00:00Z", "temas": []}, {"id": 2, "t": "2026-12-10T10:00:00Z", "temas": []}]
+    d.vocab["palabras"][0]["fsrs"] = {"due": "2026-12-12T10:00:00Z"}
+    s["perfil"]["vocab_modo"] = "anki"
+    html = render.dashboard_html(ctx, d, cur_sint)
+    assert "проверено 3" in html and "<progress" not in html  # меньше LEVEL_MIN_CHECKED: без полосы
+    assert html.count("можно начать") == 1  # устаревший id в luego пропущен, без KeyError
+    errs = html.split('<section id="errores">')[1].split("</section>")[0]
+    assert "лексика" not in errs and '<span class="v">2</span>' in errs  # окно 14 дней
+    assert "Темы, где их больше" in errs and "articulos" in errs and "borrado" not in errs
+    assert '<span class="k">Уроков за 14 дней</span><span class="ru"></span><span class="v">1</span>' in html
+    assert "10.12.2026" in html and "в Anki" in html and "Новых" not in html
+    for tid in ("presente", "articulos", "ser_estar"):
+        s["temas"][tid]["res"] = [ok["res"][0]] * 10
+    monkey = type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3})
+    object.__setattr__(ctx, "cfg", monkey)
+    html = render.dashboard_html(ctx, d, cur_sint)
+    assert '<progress max="100" value="100">' in html and "Можно переходить на A2" in html
 def test_user_text_escaped(ctx, cur_sint):
     d = datos()
     d.state["perfil"]["nombre"] = EVIL
