@@ -13,7 +13,7 @@ description: «На уроке было...», фото домашки или к�
 Реплика: «сегодня было indefinido, ir и ser одинаковые, еще expresiones con echar и слово billete; я написала «yo fue» вместо «yo fui». а что такое subjuntivo imperfecto? просто интересно». Запись:
 
 ```bash
-tutor clase --json '{"resumen_md": "indefinido: неправильные глаголы, у ir и ser общие формы", "temas": ["indefinido_irregular", {"es": "expresiones con echar", "nivel": "A2"}], "palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}], "errores": [{"sub": "forma", "tema": "indefinido_irregular"}], "luego": ["subjuntivo_imperfecto"]}'
+tutor clase --json '{"resumen_md": "indefinido: неправильные глаголы, у ir и ser общие формы", "temas": ["indefinido_irregular", {"es": "expresiones con echar", "nivel": "A2"}], "palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación.", "campo": 14, "tags": ["sustantivo", "nivel_a1"]}], "errores": [{"sub": "forma", "tema": "indefinido_irregular"}], "luego": ["subjuntivo_imperfecto"]}'
 ```
 
 ## Фото
@@ -25,11 +25,11 @@ tutor clase --json '{"resumen_md": "indefinido: неправильные гла�
 ## Юнит и слово
 
 - «Мы на юните 5»: `tutor clase --json '{"unidad": "5"}'`, ответ «Юнит 5 записан.» Что в юните, ты не знаешь.
-- «Запиши слово»: `clase` с одним элементом `palabras[]`. Слово не испанское - не записывай: словарь только испанский. `es` с артиклем, род у слов-исключений (`el agua (f.)`), управление глагола (`pensar en`), `ru` списком, пример с `___`. Слово уже в словаре - не ошибка, оно сольется.
+- «Запиши слово»: `clase` с одним элементом `palabras[]`. Слово не испанское - не записывай: словарь только испанский. `es` с артиклем, род у слов-исключений (`el agua (f.)`), управление глагола (`pensar en`), `ru` списком, пример с `___`. Слово уже в словаре - не ошибка, оно сольется. Тема и теги - по правилу «Разметка слов»: `campo` - раздел, к которому слово ближе всего по смыслу, вне тем - 21; трудности - `irregular` (неправильный глагол), `reflexivo`, `genero_excepcion` (el agua, la mano), `falso_amigo`, `regimen` (pensar en).
 - «Да» на «Записать в словарь?» после перевода - то же, что «запиши слово»: в `es` словарная форма (у формы глагола - инфинитив того значения, к которому был пример), пример из ответа с `___` вместо слова; ответ «Записано в словарь.» вместо «Урок записан.». «Запиши все» - один `clase` со всеми спрошенными в чате словами в `palabras[]`.
 
 ```bash
-tutor clase --json '{"palabras": [{"es": "el andén", "ru": ["перрон"], "ejemplo": "Te espero en el ___."}]}'
+tutor clase --json '{"palabras": [{"es": "el andén", "ru": ["перрон"], "ejemplo": "Te espero en el ___.", "campo": 14, "tags": ["sustantivo", "nivel_a2"]}]}'
 ```
 
 ## Формат ответа

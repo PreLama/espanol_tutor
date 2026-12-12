@@ -43,7 +43,7 @@ class FakeAnki:
         full = {f: "" for f in FIELDS} | dict(fields)
         self.notas[nid] = {"modelo": MODEL, "mazo": mazo, "fields": full, "tags": []}
         self.tarjetas.append({"id": nid * 10, "nota": nid, "mazo": mazo, "due": False,
-                              "suspended": False, "buried": False})
+                              "suspended": False, "buried": False, "lapses": 0})
         return nid
 
     # поиск
@@ -65,7 +65,7 @@ class FakeAnki:
         terms = list(self._terms(query))
         out = []
         for c in self.tarjetas:
-            if any(t.startswith("deck:") and c["mazo"] != t[5:] for t in terms):
+            if any(t.startswith("deck:") and not self.en_mazo(c["mazo"], t[5:]) for t in terms):
                 continue
             if ("is:due" in terms and not c["due"]) or ("-is:suspended" in terms and c["suspended"]) \
                     or ("-is:buried" in terms and c["buried"]):
@@ -78,7 +78,11 @@ class FakeAnki:
     def _find_notes(self, query):
         terms = list(self._terms(query))
         return sorted(nid for nid, n in self.notas.items() if self._match_note(nid, terms)
-                      and not any(t.startswith("deck:") and n["mazo"] != t[5:] for t in terms))
+                      and not any(t.startswith("deck:") and not self.en_mazo(n["mazo"], t[5:]) for t in terms))
+
+    @staticmethod
+    def en_mazo(mazo, q) -> bool:   # deck:X в Anki находит и подколоды X::...
+        return mazo == q or mazo.startswith(q + "::")
 
     def __call__(self, payload: dict, timeout: float) -> dict:
         self.calls.append((payload, timeout))
@@ -150,6 +154,7 @@ class FakeAnki:
                 n = self.notas.get(nid)
                 out.append({} if n is None else {
                     "noteId": nid, "modelName": n["modelo"], "tags": n["tags"],
+                    "cards": [c["id"] for c in self.tarjetas if c.get("nota") == nid],
                     "fields": {k: {"value": v, "order": i} for i, (k, v) in enumerate(n["fields"].items())}})
             return out
         if a == "deleteNotes":
@@ -159,6 +164,27 @@ class FakeAnki:
             return None
         if a == "guiDeckReview":
             return True
+        if a == "cardsInfo":
+            por_id = {c["id"]: c for c in self.tarjetas}
+            return [{} if i not in por_id else {"cardId": i, "note": por_id[i]["nota"], "deckName": por_id[i]["mazo"],
+                                                 "lapses": por_id[i]["lapses"]} for i in p["cards"]]
+        if a == "changeDeck":
+            self.mazos.add(p["deck"])
+            for c in self.tarjetas:
+                if c["id"] in p["cards"]:
+                    c["mazo"] = p["deck"]
+                    self.notas[c["nota"]]["mazo"] = p["deck"]
+            return None
+        if a in ("addTags", "removeTags"):
+            assert isinstance(p["tags"], str)
+            for nid in p["notes"]:
+                t = self.notas[nid]["tags"]
+                for x in p["tags"].split():
+                    if a == "addTags" and x not in t:
+                        t.append(x)
+                    elif a == "removeTags" and x in t:
+                        t.remove(x)
+            return None
         raise ValueError(f"unsupported action {a}")
 
 

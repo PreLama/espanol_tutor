@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 
-from tutorlib import bloque, cli, curriculum, dias, errores, store, temas, textin
+from tutorlib import bloque, cli, curriculum, dias, errores, lexico, store, temas, textin
 
 WARNING = "Файл создается автоматически. Правки - через чат, ручные правки будут перезаписаны"
 ESTADO_RU = {"nuevo": "еще не было", "visto": "было", "practicando": "в практике", "dominado": "освоено"}
@@ -71,15 +71,29 @@ progress::-moz-progress-bar { background: var(--accent); }
 #tab-progreso:checked ~ #p-palabras, #tab-palabras:checked ~ #p-progreso { display: none; }
 .buscar { display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 6px 8px; border-radius: 4px;
   border: 1px solid var(--line-strong); background: var(--s2); color: var(--txt); font: inherit; }
-.row[hidden], .hint[hidden] { display: none; }"""
+.row[hidden], .hint[hidden] { display: none; }
+.filtros { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 8px; border-bottom: 1px solid var(--line);
+  color: var(--mut); font-size: 12px; align-items: center; }
+.filtros select { padding: 4px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--s2);
+  color: var(--txt); font: inherit; max-width: 100%; }
+.row .v .tags { color: var(--faint); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: normal; }"""
 # поиск без учета регистра и ударений; данных ученика в скрипте нет, строки уже экранированы
 BUSCAR = """const norm = (t) => t.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
-document.getElementById("buscar").addEventListener("input", (ev) => {
-  const q = norm(ev.target.value.trim());
+const val = (id) => { const x = document.getElementById(id); return x ? (x.type === "checkbox" ? x.checked : x.value) : ""; };
+function aplicar() {
+  const q = norm(val("buscar").trim()), campo = val("f-campo"), tag = val("f-tag"), dificil = val("f-dificil");
   let n = 0;
-  for (const r of document.querySelectorAll("#lista .row")) { r.hidden = !norm(r.textContent).includes(q); n += !r.hidden; }
+  for (const r of document.querySelectorAll("#lista .row")) {
+    r.hidden = !(norm(r.textContent).includes(q) && (!campo || r.dataset.campo === campo)
+      && (!tag || r.dataset.tags.split(" ").includes(tag)) && (!dificil || r.dataset.dificil === "1"));
+    n += !r.hidden;
+  }
   document.getElementById("nada").hidden = n > 0;
-});"""
+}
+for (const id of ["buscar", "f-campo", "f-tag", "f-dificil"]) {
+  const x = document.getElementById(id);
+  if (x) x.addEventListener(x.tagName === "INPUT" && x.type === "search" ? "input" : "change", aplicar);
+}"""
 
 
 def _nivel(ctx, state, cur) -> str:
@@ -259,21 +273,43 @@ def dashboard_html(ctx, d, cur) -> str:
     out.append("</section>")
 
     pal = d.vocab["palabras"]
+    dif = {w["id"] for w in lexico.dificiles(d)}
     filas = [("Слов в словаре", "", len(pal))]
     if p.get("vocab_modo") == "anki":
         filas.append(("Повторение", "", "в Anki"))
     else:
         nuevas = sum(1 for w in pal if w.get("fsrs") is None)
         filas += [("Новых", "", nuevas), ("В повторении", "", len(pal) - nuevas)]
+    if dif:
+        filas.append(("Трудных", "забывались 3 раза и больше", len(dif)))
     out += ["</div>", '<div id="p-palabras">', '<section id="palabras"><h2>Словарь</h2>', *_rows(filas)]
     if pal:
         lista = []
         for w in sorted(pal, key=lambda w: textin.dup_key(w["es"])[0]):
             ej = w.get("ejemplos") or []
             ej = f'<br><span lang="es">{e(textin.completar(ej[0], w["es"]))}</span>' if ej else ""
-            lista.append((es(w["es"]), e(", ".join(w["ru"])) + ej, ""))
+            tags = [t for t in w.get("tags") or [] if t in lexico.CERRADAS]
+            v = ('<span class="chip">трудное</span> ' if w["id"] in dif else "") + \
+                (f'<span class="tags">{e(" ".join(tags))}</span>' if tags else "")
+            lista.append(f'<div class="row" data-campo="{w.get("campo") or ""}" data-tags="{e(" ".join(tags))}"'
+                         f' data-dificil="{int(w["id"] in dif)}"><span class="k">{es(w["es"])}</span>'
+                         f'<span class="ru">{e(", ".join(w["ru"]))}{ej}</span><span class="v">{v}</span></div>')
+        campos = sorted({w["campo"] for w in pal if w.get("campo") in lexico.CAMPOS})
+        tags = [t for t in lexico.CERRADAS if any(t in (w.get("tags") or []) for w in pal)]
+        filtros = []
+        if campos:
+            filtros.append('<select id="f-campo" aria-label="Тема"><option value="">Все темы</option>'
+                           + "".join(f'<option value="{c}" lang="es">{e(lexico.nombre(c))}</option>' for c in campos)
+                           + "</select>")
+        if tags:
+            filtros.append('<select id="f-tag" aria-label="Тег"><option value="">Все теги</option>'
+                           + "".join(f'<option value="{t}">{t}</option>' for t in tags) + "</select>")
+        if dif:
+            filtros.append('<label><input type="checkbox" id="f-dificil"> только трудные</label>')
         out += ['<input type="search" id="buscar" class="buscar" placeholder="Найти слово, перевод или пример"'
-                ' aria-label="Поиск по словарю" autocomplete="off">', '<div id="lista">', *_rows(lista), "</div>",
+                ' aria-label="Поиск по словарю" autocomplete="off">',
+                *([f'<div class="filtros">{"".join(filtros)}</div>'] if filtros else []),
+                '<div id="lista">', *lista, "</div>",
                 '<p class="hint" id="nada" hidden>Ничего не найдено</p>', f"<script>\n{BUSCAR}\n</script>"]
     else:
         out.append('<p class="hint">Слов пока нет: они появятся после уроков или по просьбе «запиши слово».</p>')

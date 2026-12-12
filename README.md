@@ -89,7 +89,7 @@ git switch main && git merge stable
 
 ## Источники
 
-Карта тем (`curriculum/temas.json`) опирается на структуру и уровни «Plan curricular del Instituto Cervantes» (PCIC, Instituto Cervantes): в поле `fuente` каждой темы указаны инвентарь, уровень и номер раздела (у тем чтения - MCER). Текст PCIC не воспроизводится: названия, описания и группировка тем свои. Проект не связан с Instituto Cervantes и им не одобрен.
+Карта тем (`curriculum/temas.json`) опирается на структуру и уровни «Plan curricular del Instituto Cervantes» (PCIC, Instituto Cervantes): в поле `fuente` каждой темы указаны инвентарь, уровень и номер раздела (у тем чтения - MCER). Текст PCIC не воспроизводится: названия, описания и группировка тем свои. Темы словаря и подколоды Anki (`scripts/tutorlib/lexico.py`) повторяют названия 20 разделов инвентаря «Nociones específicas» PCIC; 21-й раздел, «Nociones generales», - для слов вне тем. Проект не связан с Instituto Cervantes и им не одобрен.
 
 ## Лицензия
 

@@ -48,6 +48,8 @@ temas: nuevo 2, visto 1, practicando 1, dominado 1, по уровню 2
 tiempos: presente=dominado, indefinido=practicando, subj_imperf=nuevo
 palabras: 0
 repasar: 0
+dificiles: -
+sin_marcar: 0
 ultima_clase: indefinido=practicando, ser_estar=visto
 errores: ser_estar 2, indefinido 1
 errores_sub: uso 4
@@ -88,7 +90,7 @@ def test_plain_onboarding(ctx):  # d = store.blank(); perfil nivel_curso и nive
     assert any(l.startswith("anketa_faltan: ") and "nombre" in l for l in out)
 def test_plain_repasar(ctx, monkeypatch):
     d = datos()
-    d.vocab["palabras"] = [{"es": "el billete", "ru": ["ПЕРЕВОД"], "ejemplos": ["EJEMPLO ___"]}]
+    d.vocab["palabras"] = [{"id": 1, "es": "el billete", "ru": ["ПЕРЕВОД"], "ejemplos": ["EJEMPLO ___"]}]
     monkeypatch.setattr(estado.vocab, "count_due", lambda d, ctx: 37)
     out = estado.plain(ctx, d)
     assert "palabras: 1\nrepasar: 10\n" in out and "ПЕРЕВОД" not in out and "EJEMPLO" not in out

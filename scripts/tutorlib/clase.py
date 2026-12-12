@@ -4,7 +4,7 @@ import hashlib
 import json
 from datetime import date, timedelta
 
-from tutorlib import anki, cli, curriculum, dias, errores, store, temas, textin, vocab
+from tutorlib import anki, cli, curriculum, dias, errores, lexico, store, temas, textin, vocab
 from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 EJEMPLO = ('{"unidad": "5", "palabras": [{"es": "el billete", "ru": ["билет"], '
@@ -116,7 +116,7 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
         for k in ("ejemplo", "tags"):
             if w.get(k, 0) in (None, ""):
                 del w[k]
-        pr.keys(w, ("es", "ru", "ejemplo", "tags"), p)
+        pr.keys(w, ("es", "ru", "ejemplo", "tags", "campo"), p)
         if "es" not in w:
             pr.append(f"- {p}.es: нужно слово")
         elif pr.field(w, "es", f"{p}.es", cfg):
@@ -139,6 +139,7 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
             else:
                 for j in range(len(w["tags"])):
                     pr.field(w["tags"], j, f"{p}.tags", cfg)
+        pr.extend(lexico.problemas(w, p))
         if len(pr) == n:
             try:
                 vocab.add_or_merge(prueba, w, "", "", None)

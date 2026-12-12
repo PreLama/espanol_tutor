@@ -1,9 +1,10 @@
 """Карточки словаря: дубликаты, слияние, удаление (дизайн 5.6)."""
+import json
 from collections import Counter
 
 from fsrs import Card, Rating, Scheduler
 
-from tutorlib import anki, cli, dias, store, textin
+from tutorlib import anki, cli, dias, lexico, store, textin
 from tutorlib.errors import BAD_CALL, REFUSED, TutorError
 
 SCHEDULER = Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
@@ -51,10 +52,19 @@ def add_or_merge(vocab, item, t, fuente, clase_id) -> dict:
             p["ru"].append(r)
     if item.get("ejemplo") and item["ejemplo"] not in p["ejemplos"]:
         p["ejemplos"].append(item["ejemplo"])
-    p["tags"] = list(dict.fromkeys(p["tags"] + list(item.get("tags") or [])))
+    marcar(p, item.get("campo"), item.get("tags") or [])
     if p["fsrs"] is None:
         p["clase_id"] = clase_id
     return p
+
+
+def marcar(p: dict, campo, tags) -> None:
+    """Новая часть речи или уровень заменяет старые, трудности копятся."""
+    if campo is not None:
+        p["campo"] = campo
+    reemplazo = {g for g in (lexico.CATEGORIAS, lexico.NIVELES) if any(t in g for t in tags)}
+    viejos = [t for t in p.get("tags") or [] if not any(t in g for g in reemplazo)]
+    p["tags"] = list(dict.fromkeys(viejos + list(tags)))
 
 
 def quitar(vocab, es) -> dict:
@@ -194,6 +204,68 @@ def cmd_quitar(ctx, args, _stdin):
     return 0
 
 
+SIN_MARCAR_MAX = 30
+MARCAR_EJEMPLO = """tutor vocab marcar --json '[{"id": 12, "campo": 4, "tags": ["sustantivo", "nivel_a1"]}]'"""
+
+
+def cmd_campos(ctx, args, _stdin):
+    lines = [f"{n} | {es} | {ru}" for n, (es, ru) in lexico.CAMPOS.items()]
+    lines += ["часть речи (один): " + ", ".join(lexico.CATEGORIAS),
+              "трудности (ноль или несколько): " + ", ".join(lexico.DIFICULTADES),
+              "уровень (один): " + ", ".join(lexico.NIVELES)]
+    print("\n".join(lines), file=ctx.out)
+    return 0
+
+
+def cmd_sin_marcar(ctx, args, _stdin):
+    pal = [p for p in store.load(ctx).vocab["palabras"] if lexico.sin_marcar(p)]
+    lines = [f"{p['id']} | {p['es']} | {', '.join(p['ru'])} | {p['ejemplos'][0] if p['ejemplos'] else '-'}"
+             for p in pal[:SIN_MARCAR_MAX]]
+    if len(pal) > SIN_MARCAR_MAX:
+        lines.append(f"и еще {len(pal) - SIN_MARCAR_MAX}: после разметки вызови снова")
+    if lines:   # подсказка формы и списков: правило в хуке короткое, детали - здесь
+        lines += ["разметь одним вызовом: " + MARCAR_EJEMPLO,
+                  "campo - номер темы, tags - часть речи, уровень и трудности; списки - tutor vocab campos"]
+    print("\n".join(lines or ["все слова размечены"]), file=ctx.out)
+    return 0
+
+
+def cmd_marcar(ctx, args, _stdin):
+    try:
+        items = json.loads(args.json or "")
+    except ValueError:
+        raise TutorError(BAD_CALL, "JSON не разобран. Форма: " + MARCAR_EJEMPLO) from None
+    if not (isinstance(items, list) and items and all(isinstance(x, dict) for x in items)):
+        raise TutorError(BAD_CALL, "нужен список слов. Форма: " + MARCAR_EJEMPLO)
+    pr = []
+    for i, x in enumerate(items):
+        path = f"[{i}]"
+        if set(x) - {"id", "campo", "tags"} or not isinstance(x.get("id"), int) or "campo" not in x \
+                or not isinstance(x.get("tags"), list):
+            pr.append(f"- {path}: нужны id, campo и tags")
+            continue
+        pr += lexico.problemas(x, path)
+        if not any(t in lexico.CATEGORIAS for t in x["tags"]) or not any(t in lexico.NIVELES for t in x["tags"]):
+            pr.append(f"- {path}.tags: нужны часть речи и уровень")
+    if pr:
+        print("\n".join([*pr, "форма: " + MARCAR_EJEMPLO, "списки: tutor vocab campos"]), file=ctx.out)
+        raise TutorError(BAD_CALL, "разметка не записана")
+
+    def mutate(d):
+        by_id = {p["id"]: p for p in d.vocab["palabras"]}
+        n = 0
+        for x in items:
+            if x["id"] in by_id:
+                marcar(by_id[x["id"]], x["campo"], x["tags"])
+                n += 1
+        return n
+    n, marks = store.write_cycle(ctx, mutate)
+    resto = sum(lexico.sin_marcar(p) for p in store.load(ctx).vocab["palabras"])
+    print("\n".join([f"размечено слов: {n}" + (f", осталось {resto}" if resto else ""), *marks,
+                     *anki.send_pending(ctx, siempre=True)]), file=ctx.out)
+    return 0
+
+
 def setup_cli(sub):
     g = sub.add_parser("vocab").add_subparsers(dest="vocab_cmd", required=True)
     q = g.add_parser("quitar")
@@ -204,6 +276,11 @@ def setup_cli(sub):
     r.add_argument("id", type=int)
     r.add_argument("resultado", choices=RATING)
     r.set_defaults(_func=cmd_review)
+    g.add_parser("campos").set_defaults(_func=cmd_campos)
+    g.add_parser("sin_marcar").set_defaults(_func=cmd_sin_marcar)
+    m = g.add_parser("marcar")
+    m.add_argument("--json", default=None)
+    m.set_defaults(_func=cmd_marcar)
 
 
 cli.register("vocab", setup_cli)

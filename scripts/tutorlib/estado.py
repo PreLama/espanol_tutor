@@ -3,7 +3,7 @@ import json
 import subprocess
 from datetime import timedelta
 
-from tutorlib import anki, cli, curriculum, dias, errores, novedades, perfil, store, temas, vocab
+from tutorlib import anki, cli, curriculum, dias, errores, lexico, novedades, perfil, store, temas, vocab
 from tutorlib.errors import TutorError
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
@@ -86,6 +86,8 @@ def plain(ctx, d) -> str:
         rows.append(("repasar", "anki"))
     else:
         rows.append(("repasar", str(min(vocab.count_due(d, ctx), ctx.cfg.OPENING_CAP))))
+    rows.append(("dificiles", _v([w["es"] for w in lexico.dificiles(d)][:10])))
+    rows.append(("sin_marcar", str(sum(lexico.sin_marcar(w) for w in d.vocab["palabras"]))))
     ultima = next((c["temas"] for c in reversed(s["clases"]) if c.get("temas")), [])
     rows.append(("ultima_clase", _v([f"{t}={est.get(t, 'nuevo')}" for t in ultima])))
     desde = today - timedelta(days=ctx.cfg.ERRORS_DAYS)
@@ -210,6 +212,9 @@ def compacto(ctx, d) -> str:
     out = ["Состояние ученика:", *(f"{k}: {v}" for k, v in _base(ctx, d, cur) if v != "-")]
     n = len(d.vocab["palabras"])
     out.append(f"Слова: {n}" + (", расписание ведет Anki" if s["perfil"].get("vocab_modo") == "anki" else ""))
+    sm = sum(lexico.sin_marcar(w) for w in d.vocab["palabras"])
+    if sm:
+        out.append(f"Слов без темы: {sm}")
     ob = perfil.onboarding(s)
     if ob == "pendiente":
         out.append("Знакомство не начато: на первую же реплику ученика, какой бы она ни была, запусти скилл empezar")

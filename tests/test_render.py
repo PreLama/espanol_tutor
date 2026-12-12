@@ -19,8 +19,8 @@ def datos():
     s["temas"]["indefinido"] = {"estado": "practicando", "bases": ["clase"], "res": []}
     s["luego"] = [{"tema": "subj_imperf", "t": "2026-12-11T10:00:00Z"}]
     d.errores = [{"t": "2026-12-11T10:00:00Z", "sub": "concordancia", "tema": None, "clase_id": None}] * 3
-    d.vocab["palabras"] = [{"es": "el billete", "ru": ["билет"], "ejemplos": []},
-                           {"es": "el andén", "ru": ["перрон"], "ejemplos": []}]
+    d.vocab["palabras"] = [{"id": 1, "es": "el billete", "ru": ["билет"], "ejemplos": []},
+                           {"id": 2, "es": "el andén", "ru": ["перрон"], "ejemplos": []}]
     return d
 
 
