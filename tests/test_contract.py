@@ -234,7 +234,6 @@ def test_documentos_del_plugin(cfg):
     cur_real = curriculum.load(REAL) if REAL.exists() else None
     assert [f"{c.path}:{c.line}: {p}" for c in calls
             for p in check(c, PARSER, cur_real, CUR_MIN, CLASE_FORMA, cfg)] == []
-@pytest.mark.xfail(strict=True, reason="файлы задач 21-25; маркер снимает задача 25")
 def test_archivos_del_contrato_existen():
     skills = ["empezar", "clase", "explicar", "practicar", "repasar", "progreso", "ajustes"]
     req = ["rules/tutor.md", "templates/claude_md_block.md", "templates/actualizar.command", "hooks/session_start",

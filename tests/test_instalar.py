@@ -1,0 +1,147 @@
+import json, os, re, shutil, subprocess, sys, tarfile
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+# --- подставное окружение: curl, xcode-select, claude, uv пишут вызовы в fake/calls.jsonl ---
+LOGGER = """import json, os, sys
+def log(cmd):
+    with open({log!r}, "a", encoding="utf-8") as f:
+        f.write(json.dumps({{"cmd": cmd, "argv": sys.argv[1:], "cwd": os.getcwd()}}) + "\\n")
+"""
+CURL = """
+log("curl")
+a = sys.argv[1:]
+url = next(x for x in a if x.startswith("http"))
+out = a[a.index("-o") + 1] if "-o" in a else None
+if "/archive/" in url and url.endswith(".tar.gz"):
+    data = open({fake!r} + "/a.tgz", "rb").read()
+elif url == "https://astral.sh/uv/install.sh":
+    data = b'[ "$UV_NO_MODIFY_PATH" = 1 ] || exit 3; mkdir -p "$UV_INSTALL_DIR" && cp {fake}/uv "$UV_INSTALL_DIR/uv"\\n'
+elif url == "https://claude.ai/install.sh":
+    data = b'mkdir -p "$HOME/.local/bin" && cp {fake}/claude "$HOME/.local/bin/claude"\\n'
+elif url.startswith("https://raw.githubusercontent.com/") and url.endswith("/instalar.sh"):
+    data = open({instalar!r}, "rb").read()
+else:
+    sys.exit(22)
+if out:
+    open(out, "wb").write(data)
+else:
+    sys.stdout.buffer.write(data)
+"""
+CLAUDE = """
+log("claude")
+a = sys.argv[1:]
+st = {fake!r} + "/claude.json"
+s_path = os.path.join(os.getcwd(), ".claude", "settings.local.json")
+def settings(f):
+    os.makedirs(os.path.dirname(s_path), exist_ok=True)
+    s = json.load(open(s_path)) if os.path.exists(s_path) and open(s_path).read().strip() else {{}}
+    f(s)
+    json.dump(s, open(s_path, "w"))
+if a[:3] == ["plugin", "marketplace", "add"] and a[4:] == ["--scope", "local"]:
+    r, _, f = a[3].partition("#")
+    settings(lambda s: s.setdefault("extraKnownMarketplaces", {{}}).update(
+        espanol={{"source": {{"source": "github", "repo": r, "ref": f}}}}))
+elif a == ["plugin", "install", "espanol@espanol", "--scope", "local"]:
+    if os.environ.get("FAKE_FALLA") == "install":
+        sys.exit(1)
+    settings(lambda s: s.setdefault("enabledPlugins", {{}}).update({{"espanol@espanol": True}}))
+    json.dump({{"cwd": os.getcwd()}}, open(st, "w"))
+elif a == ["plugin", "list", "--json"]:
+    fila = lambda i, sc, **kw: {{"id": i, "scope": sc, "enabled": True, "version": "1", "installPath": "/p", **kw}}
+    lista = [fila("superpowers@claude-plugins-official", "user")]
+    if os.path.exists(st):
+        lista.append(fila("espanol@espanol", "local", projectPath=json.load(open(st))["cwd"]))
+    print(json.dumps(lista))
+elif a in (["plugin", "marketplace", "update", "espanol"], ["plugin", "update", "espanol@espanol", "--scope", "local"]):
+    pass
+else:
+    sys.exit(2)
+"""
+UV = """
+log("uv")
+a = sys.argv[1:]
+if a == ["python", "install", "3.12"]:
+    sys.exit(0)
+py = next(i for i, x in enumerate(a) if x.endswith(".py"))
+if a[py].endswith("/tutor.py"):
+    sys.exit(12)
+os.execv({exe!r}, [{exe!r}, *a[py:]])
+"""
+
+def _fake(path, cuerpo, **kw):
+    path.write_text(f"#!{sys.executable}\n" + LOGGER.format(log=kw["log"]) + cuerpo.format(**kw), encoding="utf-8")
+    path.chmod(0o755)
+
+@pytest.fixture
+def entorno(tmp_path):
+    home, binp, fake, t = tmp_path / "home", tmp_path / "bin", tmp_path / "fake", tmp_path / "t"
+    for d in (home, binp, fake, t, tmp_path / "Claude.app"):
+        d.mkdir()
+    log = fake / "calls.jsonl"
+    with tarfile.open(fake / "a.tgz", "w:gz") as tar:
+        for d in ("scripts", "templates"):
+            tar.add(RAIZ / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
+    kw = dict(log=str(log), fake=str(fake), instalar=str(RAIZ / "instalar.sh"), exe=sys.executable)
+    _fake(binp / "curl", CURL, **kw)
+    _fake(fake / "claude", CLAUDE, **kw)
+    _fake(fake / "uv", UV, **kw)
+    shutil.copy2(fake / "claude", binp / "claude")
+    (binp / "xcode-select").write_text("#!/bin/sh\nexit 0\n"); (binp / "xcode-select").chmod(0o755)
+    env = {"HOME": str(home), "PATH": f"{binp}:/usr/bin:/bin", "CLAUDE_APP": str(tmp_path / "Claude.app"),
+           "TMPDIR": str(t), "LANG": "en_US.UTF-8"}
+    return env, home / "Alumna", log
+
+FINAL = ["открой Claude → Code → папка Espanol → Доверять → напиши hola", "если ответил обычный Claude, закрой и открой заново", "если пришло сообщение о лимите подписки, подожди несколько часов, сохраненное не пропадет"]
+INSTALL, UPDATE = (["plugin", v, "espanol@espanol", "--scope", "local"] for v in ("install", "update"))
+def correr(env, *a, **kw): return subprocess.run(["/bin/bash", str(RAIZ / "instalar.sh"), *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+def calls(log, cmd): return [(x["argv"], Path(x["cwd"]).resolve()) for x in map(json.loads, log.read_text().splitlines()) if x["cmd"] == cmd]
+def leer(c): return json.loads((c / ".claude/settings.local.json").read_text())
+
+def test_instalacion_y_repeticion(entorno):
+    env, c, log = entorno; r = correr(env, str(c)); out = r.stdout.splitlines()
+    assert r.returncode == 0 and out[0] == "sudo не нужен" and "готово" in out and out[-3:] == FINAL
+    assert (["plugin", "marketplace", "add", "PreLama/espanol_tutor#stable", "--scope", "local"], c.resolve()) in calls(log, "claude")
+    assert (INSTALL, c.resolve()) in calls(log, "claude") and leer(c)["extraKnownMarketplaces"]["espanol"]["autoUpdate"] is True
+    assert os.listdir(c / ".tutor") == []                                       # шаг 7: данные не создаются
+    archivos = [c / ".claude/settings.local.json", c / ".claude/settings.local.json.bak", c / "CLAUDE.md", c / "Обновить репетитора.command"]
+    antes = [f.read_bytes() for f in archivos]
+    r = correr(env, str(c))
+    assert r.returncode == 0 and "готово" in r.stdout.splitlines() and [f.read_bytes() for f in archivos] == antes
+    argvs = [a for a, _ in calls(log, "claude")]
+    assert argvs.count(INSTALL) == 1 and UPDATE in argvs and sum("https://astral.sh/uv/install.sh" in a for a, _ in calls(log, "curl")) == 1
+
+def test_falla_paso5_se_detiene(entorno):                                        # 9.3 (g): запасного пути нет
+    env, c, _ = entorno; r = correr(dict(env, FAKE_FALLA="install"), str(c)); out = r.stdout.splitlines()
+    assert r.returncode == 1 and "плагин не поставился" in out[-1] and "готово" not in out and out[-3:] != FINAL
+    assert "autoUpdate" not in (c / ".claude/settings.local.json").read_text()
+    assert not (c / "Обновить репетитора.command").exists()
+
+def test_boton_reinstala_su_carpeta(entorno):
+    env, c, log = entorno; correr(dict(env, REPO="yo/fork", REF="main"), "--aislar", str(c))
+    b = c / "Обновить репетитора.command"; t = b.read_text()
+    assert os.access(b, os.X_OK) and "__" not in t and "raw.githubusercontent.com/yo/fork/main/instalar.sh" in t and "--aislar" in t
+    assert leer(c)["syncClaudeAiPlugins"] is False and leer(c)["enabledPlugins"]["superpowers@claude-plugins-official"] is False
+    r = subprocess.run(["/bin/bash", str(b)], env=env, cwd=env["HOME"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0 and (UPDATE, c.resolve()) in calls(log, "claude")
+
+def test_carpeta_por_defecto_y_avisos(entorno):
+    env, _, _ = entorno; h = Path(env["HOME"])
+    assert correr(env, start_new_session=True).returncode == 0 and (h / "Espanol/.tutor").is_dir()   # без tty - Enter
+    assert "в Документах" in correr(env, str(h / "Documents/Espanol")).stdout
+    subprocess.run(["git", "init", "-q", str(h / "repo")], check=True)
+    assert "git-репозитория" in correr(env, str(h / "repo/Espanol")).stdout
+
+def test_sin_app_y_sin_cli(entorno, tmp_path):
+    env, c, log = entorno; r = correr(dict(env, CLAUDE_APP=str(tmp_path / "nada")), str(c))
+    assert r.returncode == 1 and "https://claude.com/download" in r.stdout.splitlines()[-1] and not c.exists()
+    (tmp_path / "bin/claude").unlink(); r = correr(env, str(c))
+    assert r.returncode == 0 and "готово" in r.stdout.splitlines() and any("https://claude.ai/install.sh" in a for a, _ in calls(log, "curl"))
+
+def test_datos_intactos(entorno):                                                # перенос на новый Mac
+    env, c, _ = entorno; (c / ".tutor").mkdir(parents=True); (c / ".tutor/state.json").write_text('{"schema_version": "1.0"}')
+    assert correr(env, str(c)).returncode == 0 and os.listdir(c / ".tutor") == ["state.json"]
+    assert (c / ".tutor/state.json").read_text() == '{"schema_version": "1.0"}'
