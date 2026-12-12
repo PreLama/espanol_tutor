@@ -783,5 +783,351 @@
     "requiere": [],
     "suma": "Позвать человека, попросить соединить, оставить сообщение.",
     "fuente": "Funciones A1-A2 6.3-6.5"
+  },
+  {
+    "id": "futuro",
+    "es": "Futuro simple",
+    "ru": "Будущее время",
+    "alias": [
+      "futuro imperfecto",
+      "будущее"
+    ],
+    "nivel": "B1",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "hablaré, comeré; неправильные tendré, haré, diré; обещания, прогнозы и догадки о настоящем.",
+    "fuente": "Gramática B1-B2 9.1.4"
+  },
+  {
+    "id": "condicional",
+    "es": "Condicional simple",
+    "ru": "Условное наклонение",
+    "alias": [
+      "condicional",
+      "pospretérito",
+      "бы"
+    ],
+    "nivel": "B1",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "hablaría: вежливая просьба, совет и гипотеза; те же неправильные основы, что у futuro.",
+    "fuente": "Gramática B1-B2 9.1.5"
+  },
+  {
+    "id": "pluscuamperfecto",
+    "es": "Pretérito pluscuamperfecto",
+    "ru": "Предпрошедшее",
+    "alias": [
+      "pluscuamperfecto",
+      "había hecho"
+    ],
+    "nivel": "B1",
+    "tipo": "tiempo",
+    "requiere": [
+      "imperfecto"
+    ],
+    "suma": "había + причастие: действие раньше другого прошедшего: cuando llegué, ya se había ido.",
+    "fuente": "Gramática B1-B2 9.1.8"
+  },
+  {
+    "id": "subjuntivo_presente",
+    "es": "Presente de subjuntivo",
+    "ru": "Сослагательное наклонение, настоящее",
+    "alias": [
+      "subjuntivo",
+      "presente de subjuntivo",
+      "сабхунтив"
+    ],
+    "nivel": "B1",
+    "tipo": "tiempo",
+    "requiere": [],
+    "suma": "Формы от основы yo с обменом гласных (hable, coma); после желаний, целей, сомнений и cuando о будущем.",
+    "fuente": "Gramática B1-B2 9.2.1"
+  },
+  {
+    "id": "deseos",
+    "es": "Ojalá y querer que",
+    "ru": "Желания: ojalá, quiero que",
+    "alias": [
+      "ojalá",
+      "quiero que"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "ojalá + subjuntivo; quiero que vengas: при разных подлежащих - que + subjuntivo.",
+    "fuente": "Gramática B1-B2 9.2.1, 13.3",
+    "ru_trampas": "при одном подлежащем инфинитив: quiero ir; при разных - subjuntivo: quiero que vayas"
+  },
+  {
+    "id": "finales_para_que",
+    "es": "Para y para que",
+    "ru": "Цель: para и para que",
+    "alias": [
+      "para que",
+      "finalidad",
+      "чтобы"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "para + инфинитив при одном подлежащем, para que + subjuntivo при разных.",
+    "fuente": "Gramática B1-B2 15.3"
+  },
+  {
+    "id": "opinion_subjuntivo",
+    "es": "Creo que y no creo que",
+    "ru": "Мнение: creo que / no creo que",
+    "alias": [
+      "no creo que",
+      "opinión"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_presente"
+    ],
+    "suma": "creo que + indicativo; no creo que + subjuntivo; es importante que + subjuntivo.",
+    "fuente": "Gramática B1-B2 15.1",
+    "ru_trampas": "русское «не думаю, что» не меняет глагол, а в испанском после no creo que - subjuntivo"
+  },
+  {
+    "id": "temporales_cuando",
+    "es": "Cuando + subjuntivo",
+    "ru": "Cuando о будущем",
+    "alias": [
+      "cuando llegues",
+      "hasta que"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "subjuntivo_presente",
+      "temporales"
+    ],
+    "suma": "О будущем после cuando, hasta que, en cuanto - subjuntivo: cuando llegues, llámame.",
+    "fuente": "Gramática B1-B2 15.3",
+    "ru_trampas": "по-русски «когда приедешь» - будущее, а в испанском cuando llegues, не *cuando llegarás"
+  },
+  {
+    "id": "concesivas_aunque",
+    "es": "Aunque",
+    "ru": "Уступка: aunque",
+    "alias": [
+      "aunque",
+      "хотя"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "aunque + indicativo для известного факта: aunque llueve, salgo; sin embargo, a pesar de.",
+    "fuente": "Gramática B1-B2 15.3"
+  },
+  {
+    "id": "conectores",
+    "es": "Conectores del discurso",
+    "ru": "Связки в речи",
+    "alias": [
+      "marcadores",
+      "conectores",
+      "связки"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "además, sin embargo, por eso, así que, en cambio: связать мысли в рассказе и письме.",
+    "fuente": "Gramática B1-B2 14.3, 15.3"
+  },
+  {
+    "id": "estilo_indirecto",
+    "es": "Estilo indirecto",
+    "ru": "Косвенная речь",
+    "alias": [
+      "discurso referido",
+      "dice que",
+      "косвенная речь"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "dice que..., me ha dicho que...: передать чужие слова в настоящем и недавнем прошлом.",
+    "fuente": "Gramática B1-B2 9.1"
+  },
+  {
+    "id": "pasiva",
+    "es": "Pasiva con ser y con se",
+    "ru": "Пассив",
+    "alias": [
+      "voz pasiva",
+      "pasiva refleja",
+      "пассив"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "fue construido por, но чаще se + глагол: se venden pisos, se construyó en 1900.",
+    "fuente": "Gramática B1-B2 13.3, 7.1"
+  },
+  {
+    "id": "se_impersonal",
+    "es": "Se impersonal",
+    "ru": "Безличное se",
+    "alias": [
+      "impersonal",
+      "se dice",
+      "безличные"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [],
+    "suma": "se dice, se vive bien aquí, se habla español: действие без названного деятеля.",
+    "fuente": "Gramática B1-B2 7.1"
+  },
+  {
+    "id": "relativos",
+    "es": "Relativos: el que, lo que, donde",
+    "ru": "Относительные слова",
+    "alias": [
+      "lo que",
+      "el que",
+      "relativas"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "relativo_que"
+    ],
+    "suma": "el que, la que, lo que, donde, con предлогом: la casa en la que vivo.",
+    "fuente": "Gramática B1-B2 7.2, 15.2"
+  },
+  {
+    "id": "perifrasis_b1",
+    "es": "Dejar de, seguir + gerundio",
+    "ru": "Связки: перестать, продолжать",
+    "alias": [
+      "perífrasis",
+      "dejar de",
+      "seguir"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "estar_gerundio"
+    ],
+    "suma": "dejar de fumar, seguir trabajando, volver a intentarlo.",
+    "fuente": "Gramática B1-B2 12.1"
+  },
+  {
+    "id": "superlativo",
+    "es": "Superlativo",
+    "ru": "Превосходная степень",
+    "alias": [
+      "-ísimo",
+      "el más",
+      "превосходная степень"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "comparativos"
+    ],
+    "suma": "el más alto de, -ísimo: guapísimo, carísimo.",
+    "fuente": "Gramática B1-B2 2.5"
+  },
+  {
+    "id": "pronombres_posicion",
+    "es": "Posición de los pronombres",
+    "ru": "Где стоят местоимения",
+    "alias": [
+      "enclíticos",
+      "dímelo"
+    ],
+    "nivel": "B1",
+    "tipo": "gramatica",
+    "requiere": [
+      "pronombres_dos",
+      "imperativo"
+    ],
+    "suma": "После инфинитива, герундия и утвердительного приказа - слитно: dímelo, voy a decírtelo.",
+    "fuente": "Gramática B1-B2 9.3, 9.4.2, 7.1"
+  },
+  {
+    "id": "hipotesis",
+    "es": "Hacer hipótesis",
+    "ru": "Предположения",
+    "alias": [
+      "quizá",
+      "a lo mejor",
+      "наверное"
+    ],
+    "nivel": "B1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "a lo mejor, quizá, tal vez, puede que; спросить мнение о вероятном.",
+    "fuente": "Funciones B1-B2 2.15-2.16"
+  },
+  {
+    "id": "reclamar",
+    "es": "Quejarse y reclamar",
+    "ru": "Жалоба и претензия",
+    "alias": [
+      "quejas",
+      "reclamación",
+      "жалоба"
+    ],
+    "nivel": "B1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "Пожаловаться в гостинице, магазине или на работе и высказать упрек вежливо.",
+    "fuente": "Funciones B1-B2 4.21, 3.17"
+  },
+  {
+    "id": "contar_historia",
+    "es": "Contar una historia",
+    "ru": "Рассказать историю",
+    "alias": [
+      "relatar",
+      "anécdota",
+      "рассказ"
+    ],
+    "nivel": "B1",
+    "tipo": "funcion",
+    "requiere": [
+      "indefinido_imperfecto"
+    ],
+    "suma": "Начать рассказ, держать порядок событий, реагировать на рассказ собеседника, закончить.",
+    "fuente": "Funciones B1-B2 6.7-6.12, 6.26"
+  },
+  {
+    "id": "prometer",
+    "es": "Prometer y comprometerse",
+    "ru": "Пообещать",
+    "alias": [
+      "promesa",
+      "обещание"
+    ],
+    "nivel": "B1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "te prometo que, no volverá a pasar, cuenta conmigo.",
+    "fuente": "Funciones B1-B2 4.22"
+  },
+  {
+    "id": "animar_consolar",
+    "es": "Animar y consolar",
+    "ru": "Поддержать и утешить",
+    "alias": [
+      "ánimo",
+      "поддержка"
+    ],
+    "nivel": "B1",
+    "tipo": "funcion",
+    "requiere": [],
+    "suma": "no te preocupes, ánimo, seguro que sale bien, lo siento mucho.",
+    "fuente": "Funciones B1-B2 4.24-4.25, 3.20"
   }
 ]
