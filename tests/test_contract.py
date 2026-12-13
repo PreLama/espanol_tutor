@@ -185,7 +185,7 @@ def archivos() -> list[tuple[Path, str]]:
         for p in sorted((REPO / base).rglob("*")) if (REPO / base).is_dir() else []:
             out += [(p, "md" if p.suffix == ".md" else "sh")] if p.is_file() and not p.name.startswith(".") else []
     out += [(p, "html") for p in sorted((REPO / "guias").glob("*.html"))]   # теги снимаются, вызов - строка с tutor
-    out += [(REPO / r, k) for r, k in (("rules/tutor.md", "md"), ("README.md", "md"), ("NOVEDADES.md", "md"), ("hooks/session_start", "sh"), ("instalar.sh", "sh"))
+    out += [(REPO / r, k) for r, k in (("rules/tutor.md", "md"), ("README.md", "md"), ("docs/propietario.md", "md"), ("NOVEDADES.md", "md"), ("hooks/session_start", "sh"), ("instalar.sh", "sh"))
             if (REPO / r).exists()]
     return out
 

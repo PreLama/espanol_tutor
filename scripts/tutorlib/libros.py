@@ -3,7 +3,7 @@
 Каталог - данные ученика: книга выбирается только из каталога, путь к тексту не выходит из libros/.
 Файлы читаются средствами macOS без зависимостей (uv работает офлайн): PDF - PDFKit через osascript,
 EPUB - zipfile, DOCX, DOC, RTF, ODT, HTML и TXT - textutil. «Страница» не-PDF - раздел EPUB или кусок текста.
-Формат каталога - README, раздел «Библиотека».
+Формат каталога - docs/propietario.md, раздел «Библиотека».
 """
 import json
 import posixpath

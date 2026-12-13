@@ -5,16 +5,18 @@ NOT_ALLOWED = {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)}      # типо
 
 
 def test_tipografia_textos():
-    for p in [REPO / "README.md", REPO / "NOVEDADES.md", REPO / "AGENTS.md", REPO / "DISENO.md", *(REPO / "templates").glob("*")]:
+    for p in [REPO / "README.md", REPO / "docs/propietario.md", REPO / "NOVEDADES.md", REPO / "AGENTS.md", REPO / "DISENO.md", *(REPO / "templates").glob("*")]:
         assert not set(p.read_text(encoding="utf-8")) & NOT_ALLOWED, p.name
 
 
 def test_readme():
     t = (REPO / "README.md").read_text(encoding="utf-8")
     assert 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"' in t
-    for s in ("~/.claude/projects", "коллекции Anki", "чужими личными данными", "Обновить репетитора",
-              "tutor panel", "git revert", "git ls-files", "--plugin-dir", "./tests/run.sh", ".tutor/backups", "--aislar"):
+    for s in ("~/.claude/projects", "коллекции Anki", "чужими личными данными", "Обновить репетитора", "docs/propietario.md"):
         assert s in t, s
+    d = (REPO / "docs/propietario.md").read_text(encoding="utf-8")
+    for s in ("tutor panel", "git revert", "git ls-files", "--plugin-dir", "./tests/run.sh", ".tutor/backups", "--aislar"):
+        assert s in d, s
 
 
 GUIAS = REPO / "guias"
