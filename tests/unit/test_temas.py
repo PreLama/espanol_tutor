@@ -225,3 +225,16 @@ def test_dominado_con_practica_diaria(add):   # восемь дней подря
     for d in (2, 3):                                                        # провал обрывает серию: старые верные в разрыв не идут
         add(s2, 'presente', 'fallo', f'2026-12-{d:02d}T10:00:00Z')
     assert [add(s2, 'presente', 'ok', f'2026-12-09T1{h}:00:00Z') for h in range(5)][-1] == 'practicando'
+
+
+def test_canon_renombra_sin_fusion(cur, ctx):   # запись под старым id, новой нет: переезжает целиком
+    s = st()
+    viejo = {'estado': 'practicando', 'bases': ['clase'], 'res': [OK]}
+    s['temas']['pasado_simple'] = dict(viejo)
+    temas.canon(s, cur, ctx.cfg, ctx.tz)
+    assert 'pasado_simple' not in s['temas'] and s['temas']['indefinido'] == viejo
+
+
+def test_tema_buscar_texto_malo(run, ru_line):
+    code, out = run('tema', 'buscar', '--', 'a' * 300)
+    assert code == 10 and 'длиннее' in ru_line(out, 10)

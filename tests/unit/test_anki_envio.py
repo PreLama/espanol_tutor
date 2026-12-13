@@ -213,3 +213,27 @@ def test_poll_due_sin_pgrep_y_en_el_presupuesto(ctx, fake_anki, monkeypatch):
     monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
     n = len(fake_anki.calls)
     assert anki.poll_due(ctx, store.load(ctx), 1.0) is None and fake_anki.acciones()[n:] == ["getActiveProfile"]
+
+
+def test_poll_due_sin_modo_anki(ctx, fake_anki):   # хук у ученика со словарем в чате не трогает Anki
+    sembrar(ctx, vocab_modo="builtin")
+    assert anki.poll_due(ctx, store.load(ctx), 1) is None and fake_anki.calls == []
+
+
+def test_actualizar_salta_nota_borrada(ctx, fake_anki, run):   # заметку удалили в Anki: забывания живой обновляются, удаленной - нет
+    viva, borrada = fake_anki.add_nota({"es": "el uno"}), fake_anki.add_nota({"es": "el dos"})
+    sembrar(ctx, [{"es": "el uno", "anki_id": viva}, {"es": "el dos", "anki_id": borrada, "anki_lapsos": 2}], **A)
+    for c in fake_anki.tarjetas:
+        c["lapses"] = 5
+    del fake_anki.notas[borrada]
+    assert run("anki", "actualizar")[0] == 0
+    p = ps(ctx)
+    assert p["el uno"]["anki_lapsos"] == 5 and p["el dos"]["anki_lapsos"] == 2
+
+
+def test_repasar_no_tapa_error_del_tutor(ctx, fake_anki, run, monkeypatch):   # занятый замок - свой код, не «ответ Anki странный»
+    from tutorlib.codigos import TutorError
+    n = fake_anki.add_nota({"es": "el uno"})
+    sembrar(ctx, [{"es": "el uno", "anki_id": n}], **A)
+    monkeypatch.setattr(anki, "_sincronizar", lambda *a, **k: (_ for _ in ()).throw(TutorError(11, "замок занят")))
+    assert run("anki", "repasar") == (11, "замок занят (код 11)\n")

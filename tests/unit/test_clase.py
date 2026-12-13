@@ -138,6 +138,8 @@ LUEGO = "- luego[0]: в «на потом» - только темы справо
     ({"temas": [{"es": "?!", "nivel": "A1"}]}, "- temas[0].es: в названии нужны латинские буквы или цифры"),
     ({"temas": [{"es": "Cafe", "nivel": "A1"}, {"es": "Café", "nivel": "A1"}]},
      "- temas[1].es: слаг p:cafe уже занят другим названием, дай другое"),
+    ({"temas": [{"es": "Cafe", "nivel": "A1", "ru": 5}]}, "- temas[0].ru: нужен текст"),
+    ({"palabras": [{"es": "?!", "ru": ["a"]}]}, "- palabras[0].es: в слове нет букв"),
     ({"palabras": ["x"]}, "- palabras[0]: нужен объект слова"),
     ({"palabras": [{"ru": ["a"]}]}, "- palabras[0].es: нужно слово"),
     ({"palabras": [{"es": "x", "ru": ["a"], "foo": 1}]}, "- palabras[0].foo: неизвестное поле"),
@@ -221,3 +223,32 @@ def test_aviso_en_anki(run, ctx, cfg):
     code, out = clase(run, {"palabras": cosas(0, cfg.PALABRAS_DIA_AVISO + 5)})
     assert code == 0 and f"новых слов за сегодня: {cfg.PALABRAS_DIA_AVISO + 5} - " in out
     assert f"учи их в Anki по частям, не больше {cfg.PALABRAS_DIA_AVISO} в день" in out and "в повтор они придут" not in out
+
+
+def _carrera(monkeypatch, cambiar):
+    """Вторая запись успела между проверкой урока и замком: первая загрузка отдает снимок до нее."""
+    real = cl.store.load
+    llamadas = []
+    def load(ctx):
+        d = real(ctx)
+        if not llamadas:
+            cambiar(d)
+        llamadas.append(1)
+        return d
+    monkeypatch.setattr(cl.store, "load", load)
+
+
+def test_carrera_misma_clase_no_duplica(run, ctx, tdir, monkeypatch):   # два окна записали один урок одновременно
+    p = P(ctx); assert clase(run, p)[0] == 0
+    antes = arbol(tdir, SIN_LOG)
+    _carrera(monkeypatch, lambda d: d.state["clases"].clear())
+    def datos(): return {k: v for k, v in arbol(tdir, SIN_LOG).items() if "/backups/" not in k}   # снимок замок делает штатно
+    assert clase(run, p) == (0, "уже записано\n") and datos() == {k: v for k, v in antes.items() if "/backups/" not in k}
+
+
+def test_carrera_datos_cambiados_no_escribe(run, ctx, tdir, monkeypatch):   # тему удалили между проверкой и записью
+    antes = arbol(tdir, SIN_LOG)
+    pers = {"es": "x", "ru": None, "nivel": "A1", "t": "2026-12-11T10:00:00Z"}
+    _carrera(monkeypatch, lambda d: d.state["personales"].update({"p:x": pers}))
+    code, out = clase(run, {"temas": [{"id": "p:x"}]})
+    assert code == 10 and "данные изменились во время записи" in out and arbol(tdir, SIN_LOG) == antes

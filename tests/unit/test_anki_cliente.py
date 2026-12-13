@@ -93,6 +93,12 @@ def test_http_transport_respuesta_lenta():   # таймаут сокета на 
     with _servidor(cuerpo=b'{"result": 1, "error": null}' + b" " * 40, gota=0.1) as url, pytest.raises(AnkiError) as e:
         anki.http_transport(SOBRE, 0.4, url)
     assert e.value.kind == "timeout" and time.monotonic() - t0 < 0.9
+def test_http_transport_plazo_total(monkeypatch):   # срок всего обмена вышел между шагами: таймаут, а не зависание
+    reloj = iter([0.0])
+    monkeypatch.setattr(anki.time, "monotonic", lambda: next(reloj, 100.0))
+    with socket.create_server(("127.0.0.1", 0)) as mudo, pytest.raises(AnkiError) as e:
+        anki.http_transport(SOBRE, 0.3, f"http://127.0.0.1:{mudo.getsockname()[1]}/")
+    assert e.value.kind == "timeout"
 def test_anki_corriendo_real(monkeypatch):
     monkeypatch.undo()   # автофикстура подменяет anki_corriendo: здесь нужна настоящая
     visto = []

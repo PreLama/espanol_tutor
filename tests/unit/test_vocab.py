@@ -228,3 +228,8 @@ def test_homografos_con_nota():
     v = {"palabras": [{"id": 1, "es": "banco (asiento)"}, {"id": 2, "es": "banco (dinero)"}], "repasos": [], "next_id": 3}
     assert [p["id"] for p in vocab.find(v, "banco (dinero)")] == [2]
 
+
+
+def test_quitar_sin_letras(run, ru_line):   # слово без букв: подсказка, а не трассировка
+    code, out = run("vocab", "quitar", "--", "?!")
+    assert code == 10 and "в слове нет букв" in ru_line(out, 10)

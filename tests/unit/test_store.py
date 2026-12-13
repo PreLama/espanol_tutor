@@ -405,3 +405,12 @@ def test_mutate_permission_error_is_not_no_access(ctx):
         raise PermissionError("x")
     with pytest.raises(PermissionError):
         store.write_cycle(ctx, mutate)
+
+
+@pytest.mark.parametrize("falta", ["vocab.json", "errores.jsonl"])
+def test_falta_archivo_sin_icloud(ctx, falta):   # state.json есть, второго файла нет: отказ, а не пустой словарь поверх
+    seed(ctx)
+    (ctx.tdir / falta).unlink()
+    with pytest.raises(TutorError) as e:
+        store.load(ctx)
+    assert e.value.code == 11 and f"нет {falta}" in e.value.line and "backups" in e.value.line
