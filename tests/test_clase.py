@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SIN_LOG, arbol
+from fakes import sembrar
 from test_vocab import leer
 from tutorlib import clase as cl, curriculum, store, vocab
 
@@ -192,3 +193,31 @@ def test_repeticion_entre_dias_usa_cfg(run, ctx):
     assert clase(run, p)[1].strip() == "уже записано"
     ctx.cfg = replace(ctx.cfg, REPETIDO_MIN=1)
     assert clase(run, p)[1].startswith("урок записан")
+
+
+# решение владельца 2026-12-13: больше PALABRAS_DIA_AVISO новых слов за день - строка-предупреждение
+def cosas(a, b): return [{"es": f"la cosa{i}", "ru": ["вещь"]} for i in range(a, b)]
+AVISO = "новых слов за сегодня"
+def test_aviso_de_muchas_palabras_una_vez_al_cruzar(run, cfg):
+    lim = cfg.PALABRAS_DIA_AVISO
+    code, out = clase(run, {"palabras": cosas(0, lim)})
+    assert code == 0 and AVISO not in out
+    code, out = clase(run, {"palabras": [{"es": "la cosa0", "ru": ["предмет"]}]})   # слитое слово не новое
+    assert code == 0 and AVISO not in out
+    code, out = clase(run, {"palabras": cosas(lim, lim + 1)})
+    assert code == 0 and out.splitlines()[1] == (
+        f"новых слов за сегодня: {lim + 1} - это много: за день мозг обычно не успевает столько обработать "
+        f"и закрепить в памяти; в повтор они придут по {cfg.NEW_PER_DAY} в день")
+    code, out = clase(run, {"palabras": cosas(lim + 1, lim + 2)})   # порог уже пройден: на каждом слове не повторяем
+    assert code == 0 and AVISO not in out
+def test_aviso_cuenta_el_dia_desde_las_4(run, ctx, cfg):
+    lim = cfg.PALABRAS_DIA_AVISO   # 02:30Z - 03:30 в Мадриде, еще вчера; 03:30Z - 04:30, уже сегодня
+    sembrar(ctx, [{"es": f"el coche{i}", "t": "2026-12-11T02:30:00Z"} for i in range(lim)]
+            + [{"es": "el tren", "t": "2026-12-11T03:30:00Z"}, {"es": "el bus", "t": ""}])
+    code, out = clase(run, {"palabras": cosas(0, lim)})
+    assert code == 0 and f"новых слов за сегодня: {lim + 1} - " in out
+def test_aviso_en_anki(run, ctx, cfg):
+    sembrar(ctx, vocab_modo="anki", anki_perfil="Usuario 1")
+    code, out = clase(run, {"palabras": cosas(0, cfg.PALABRAS_DIA_AVISO + 5)})
+    assert code == 0 and f"новых слов за сегодня: {cfg.PALABRAS_DIA_AVISO + 5} - " in out
+    assert f"учи их в Anki по частям, не больше {cfg.PALABRAS_DIA_AVISO} в день" in out and "в повтор они придут" not in out

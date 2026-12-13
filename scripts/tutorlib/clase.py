@@ -186,6 +186,8 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
         if tid not in tids:
             tids.append(tid)
     before = d.vocab["next_id"]
+    hoy = sum(bool(p.get("t")) and dias.local_day(dias.parse_iso(p["t"]), ctx.tz, ctx.cfg.DAY_START_H) == day
+              for p in d.vocab["palabras"])
     fuente = f"{'foto' if payload.get('foto') else 'clase'} {day.isoformat()}"
     idx = vocab.indice(d.vocab)
     for w in payload.get("palabras", []):
@@ -210,7 +212,8 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
     if f"<!-- clase_id: {cid} -->" not in old:
         d.extra[path] = old + block_md(dict(payload, errores=errs, luego=luego, explicado=explicado), cid, t, tids, state)
     return {"temas": len(tids), "palabras": len(payload.get("palabras", [])),
-            "nuevas": d.vocab["next_id"] - before, "errores": len(errs), "luego": len(luego), "explicado": len(explicado)}
+            "nuevas": d.vocab["next_id"] - before, "hoy": hoy + d.vocab["next_id"] - before,
+            "errores": len(errs), "luego": len(luego), "explicado": len(explicado)}
 
 
 def block_md(payload: dict, cid: str, t: str, tids, state) -> str:
@@ -286,6 +289,12 @@ def cmd_clase(ctx, args, _stdin):
         print("уже записано", file=ctx.out)
         return 0
     nota = ["пример без ___ не сохранен: " + ", ".join(sin_hueco)] if sin_hueco else []
+    lim = ctx.cfg.PALABRAS_DIA_AVISO
+    if n["hoy"] - n["nuevas"] <= lim < n["hoy"]:   # один раз за день: на пересечении порога, а не на каждом слове после
+        como = (f"учи их в Anki по частям, не больше {lim} в день" if store.is_anki(d.state["perfil"])
+                else f"в повтор они придут по {ctx.cfg.NEW_PER_DAY} в день")
+        nota.append(f"новых слов за сегодня: {n['hoy']} - это много: за день мозг обычно не успевает "
+                    f"столько обработать и закрепить в памяти; {como}")
     print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx, siempre=bool(n["palabras"]))]), file=ctx.out)  # Anki - вне замка; слитое слово догоняет заметку
     return 0
 
