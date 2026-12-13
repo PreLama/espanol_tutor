@@ -14,6 +14,7 @@ from tutorlib import bloque, store
 ARCH = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "espanol@espanol"
 PERMISO = "Bash(tutor *)"
+PROHIBIDO = "Edit(.tutor/**)"   # аудит темпа: записи ученика меняет только tutor, не правка файла по просьбе в чате
 AISLAR_SCOPES = ("user", "project", "synced")   # managed, session и local чужих папок не трогаем
 
 
@@ -38,6 +39,11 @@ def merge(s: dict, repo: str, ref: str, plugins: list[dict] | None) -> dict:
         raise ValueError("allow")
     if PERMISO not in allow:
         allow.append(PERMISO)
+    deny = s["permissions"].setdefault("deny", [])
+    if not isinstance(deny, list):
+        raise ValueError("deny")
+    if PROHIBIDO not in deny:
+        deny.append(PROHIBIDO)
     if plugins is not None:
         if not isinstance(plugins, list):
             raise ValueError("plugins")

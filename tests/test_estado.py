@@ -51,6 +51,8 @@ trabajo: -
 onboarding: listo
 nivel_texto: в работе: B1
 nivel_subir: no
+nivel_dias: 0 из 80
+nivel_prueba: no
 temas: nuevo 2, visto 1, practicando 1, dominado 1, по уровню 2
 tiempos: presente=dominado, indefinido=practicando, subj_imperf=nuevo
 curso: -
@@ -67,10 +69,10 @@ inferido_alto: ir_a
 luego_listos: imperativo"""
 def test_plain_format(ctx, monkeypatch):
     assert estado.plain(ctx, datos()) == ESPERADO
-    info = {"nivel": "B1", "checked": 12, "pct": 75, "dom": 15, "total": 20, "sobre_umbral": True}
-    monkeypatch.setattr(estado.temas, "nivel_info", lambda state, cur, cfg: info)
+    info = {"nivel": "B1", "checked": 12, "pct": 75, "dom": 15, "total": 20, "sobre_umbral": True, "dias": 20, "dias_min": 20, "prueba": {"ok": 28, "de": 30}, "aprobada": True, "espera": 0}
+    monkeypatch.setattr(estado.temas, "nivel_info", lambda state, cur, cfg, now, tz: info)
     out = estado.plain(ctx, datos()).splitlines()
-    assert "nivel_texto: B1: уверенно 15 из 20 тем" in out and "nivel_subir: si" in out
+    assert "nivel_texto: B1: уверенно 15 из 20 тем" in out and "nivel_subir: si" in out and "nivel_dias: 20 из 20" in out and "nivel_prueba: сдана 28 из 30" in out
 def test_errores_sin_tema_cerrada(ctx):   # dominado с верным последним блоком в слот ошибок не идет, с провалом - остается
     d = datos()
     r = lambda x: {"t": "2026-12-10T18:00:00Z", "r": x, "pl": False}

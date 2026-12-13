@@ -27,7 +27,7 @@ def test_sin_archivo_y_vacio(tmp_path):
     for c in (a, b):
         s = leer(c)
         assert s["extraKnownMarketplaces"] == {"espanol": ESPANOL} and s["enabledPlugins"] == {"espanol@espanol": True}
-        assert s["permissions"] == {"allow": ["Bash(tutor *)"]} and "acceptEdits" not in p(c).read_text()
+        assert s["permissions"] == {"allow": ["Bash(tutor *)"], "deny": ["Edit(.tutor/**)"]} and "acceptEdits" not in p(c).read_text()
         assert MARCA in (c / "CLAUDE.md").read_text()
     assert not p(a, "settings.local.json.bak").exists() and p(b, "settings.local.json.bak").read_text() == ""
 def test_reglas_ajenas_y_bak(tmp_path):
@@ -38,7 +38,7 @@ def test_reglas_ajenas_y_bak(tmp_path):
     poner(tmp_path, json.dumps(viejo))
     assert ins.main(["--repo", "yo/fork", "--ref", "main", str(tmp_path)]) == 0
     s = leer(tmp_path)
-    assert s["permissions"] == {"allow": ["Bash(git status)", "Bash(tutor *)"], "deny": ["Bash(rm *)"]}
+    assert s["permissions"] == {"allow": ["Bash(git status)", "Bash(tutor *)"], "deny": ["Bash(rm *)", "Edit(.tutor/**)"]}
     assert s["enabledPlugins"] == {"foo@bar": True, "espanol@espanol": True}           # без --aislar чужие целы
     assert s["extraKnownMarketplaces"]["otro"] == viejo["extraKnownMarketplaces"]["otro"]
     assert s["extraKnownMarketplaces"]["espanol"] == {"source": {"source": "github", "repo": "yo/fork", "ref": "main"},
@@ -57,7 +57,7 @@ def test_repeticion_sin_cambios(tmp_path):
     assert not p(tmp_path, "settings.local.json.bak").exists()
 def test_formato_ajeno_sin_bak(tmp_path):                                        # равенство словарей, не текстов
     poner(tmp_path, json.dumps({"extraKnownMarketplaces": {"espanol": ESPANOL}, "enabledPlugins": {"espanol@espanol": True},
-                                "permissions": {"allow": ["Bash(tutor *)"]}}))
+                                "permissions": {"allow": ["Bash(tutor *)"], "deny": ["Edit(.tutor/**)"]}}))
     antes = p(tmp_path).read_bytes()
     assert run(str(tmp_path)) == 0 and p(tmp_path).read_bytes() == antes and not p(tmp_path, "settings.local.json.bak").exists()
 def test_json_roto_no_se_toca(tmp_path, capsys):

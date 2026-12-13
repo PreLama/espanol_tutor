@@ -38,7 +38,10 @@ def recompute(e: dict, cfg, tz: tzinfo) -> str:
     if e.get("estado") == "dominado":
         return "practicando" if bad(res[-cfg.ROLLBACK_LAST:]) >= cfg.ROLLBACK_FAIL else "dominado"
     oks = [x for x in res[-cfg.DOMINADO_LAST:] if x["r"] == "ok"]
-    ts = sorted(parse_iso(x["t"]) for x in oks)
+    # разрыв меряется и по всей серии верных после последнего провала: иначе у занимающегося каждый день
+    # окно из 5 блоков съезжает, недели в нем нет, и тема не становится «уверенно» никогда (аудит темпа)
+    ult = max((i for i, x in enumerate(res) if x["r"] != "ok"), default=-1)
+    ts = sorted(parse_iso(x["t"]) for x in [*oks, *res[ult + 1:]])
     # два блока вокруг границы дня - не два дня: между первым и последним ok нужен разрыв
     if len(oks) >= cfg.DOMINADO_OK and len({local_day(t, tz, cfg.DAY_START_H) for t in ts}) >= cfg.DOMINADO_DAYS \
             and ts[-1] - ts[0] >= timedelta(hours=cfg.DOMINADO_GAP_H):
@@ -71,19 +74,61 @@ def on_clase(state, tid, base: str = "clase") -> None:
     state["luego"] = [x for x in state["luego"] if x["tema"] != tid]
 
 
-def nivel_info(state, cur, cfg) -> dict:
+def _firme(e: dict, desde, now, cfg, tz) -> bool:
+    """«Уверенно» в счет уровня: статус заново из результатов с начала уровня, записанному estado не верим."""
+    tmp = {"estado": "nuevo", "bases": [], "res": []}
+    for r in e.get("res", []):
+        if desde is None or parse_iso(r["t"]) >= desde:   # блоки, накопленные до уровня, его не закрывают
+            tmp["res"].append(r)
+            tmp["estado"] = recompute(tmp, cfg, tz)
+    oks = [parse_iso(r["t"]) for r in tmp["res"] if r["r"] == "ok"]
+    return tmp["estado"] == "dominado" and now - max(oks) <= timedelta(days=cfg.DOMINADO_FRESH_D)
+
+
+def nivel_info(state, cur, cfg, now, tz) -> dict:
     nivel = state["perfil"].get("nivel")
     ids = [t.id for t in curriculum.vivos(cur, nivel)] if nivel else []
     checked = sum(1 for tid in ids if _entrada(state, cur, tid).get("res"))
     pct = None
+    # профиль без nivel_desde (до аудита темпа): срок и отсечка по дате не действуют до первой смены уровня
+    desde = parse_iso(state["perfil"]["nivel_desde"]) if state["perfil"].get("nivel_desde") else None
+    ultimo = nivel == LEVELS[-1]
+    # дни с блоком по темам уровня: срок меряет занятия, а не ожидание
+    activos = len({local_day(parse_iso(r["t"]), tz, cfg.DAY_START_H) for tid in ids for r in _entrada(state, cur, tid).get("res", [])
+                   if not r.get("pl") and (desde is None or parse_iso(r["t"]) >= desde)})
+    pr = state["perfil"].get("prueba")
+    try:   # проверка другого уровня, давняя или испорченная ручной правкой - как несданная
+        hace = (now - parse_iso(pr["t"])).days
+        nota = 100 * pr["ok"] // pr["de"] if pr["nivel"] == nivel and hace <= cfg.DOMINADO_FRESH_D else -1
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        hace = nota = -1
+    pr = pr if nota >= 0 else None
+    aprobada = nota >= cfg.PRUEBA_OK_PCT
+    espera = max(0, cfg.PRUEBA_ESPERA_D - hace) if pr else 0
+    base = cfg.LEVEL_MIN_ACTIVOS[LEVELS.index(nivel)] if nivel and not ultimo else None
+    dias_min = base and (base // 2 if nota >= cfg.PRUEBA_ALTO_PCT else base)
     # practicando не снимается после провалов: «уверенно» считает только dominado
-    dom = sum(_estado(state, cur, tid) == "dominado" for tid in ids)
+    dom = sum(_firme(_entrada(state, cur, tid), desde, now, cfg, tz) for tid in ids)
     if nivel and ids and checked >= cfg.LEVEL_MIN_CHECKED:
         pct = 100 * dom // len(ids)
     n = len(ids)
     umbral = next((k for k in range(n + 1) if 100 * k // n > cfg.LEVEL_UP_PCT), n) if n else None   # сколько тем дают переход
+    temas_ok = pct is not None and pct > cfg.LEVEL_UP_PCT and not ultimo
     return {"nivel": nivel, "checked": checked, "pct": pct, "dom": dom, "total": n, "umbral": umbral,
-            "sobre_umbral": pct is not None and pct > cfg.LEVEL_UP_PCT and nivel != LEVELS[-1]}
+            "dias": activos, "dias_min": dias_min, "prueba": pr, "aprobada": aprobada, "espera": espera,
+            "prueba_lista": temas_ok and activos >= base // 2 and not aprobada and not espera,
+            "sobre_umbral": temas_ok and aprobada and activos >= dias_min}
+
+
+def prueba_texto(info) -> str:
+    pr = info.get("prueba")
+    if info.get("prueba_lista"):
+        return "si"
+    if not pr:
+        return "no"
+    if info["aprobada"]:
+        return f"сдана {pr['ok']} из {pr['de']}"
+    return f"не сдана {pr['ok']} из {pr['de']}" + (f", повтор через {info['espera']} дн." if info["espera"] else "")
 
 
 def nivel_texto(info) -> str:

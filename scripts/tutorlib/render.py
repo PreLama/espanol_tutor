@@ -220,7 +220,7 @@ def progreso_md(ctx, d, cur, mapa=None) -> str:
     out = [WARNING, "", "# Прогресс"]
     if p.get("nombre"):
         out.append(f"Имя: {_md(p['nombre'])}")
-    out.append(f"Уровень: {temas.nivel_texto(temas.nivel_info(s, cur, ctx.cfg))} ({NOTA_NIVEL})")
+    out.append(f"Уровень: {temas.nivel_texto(temas.nivel_info(s, cur, ctx.cfg, ctx.clock(), ctx.tz))} ({NOTA_NIVEL})")
     if p.get("objetivos"):
         out.append("Цели: " + ", ".join(OBJ_RU.get(o, _md(o)) for o in p["objetivos"]))
 
@@ -406,7 +406,7 @@ def _tab_hoy(v: _Vista) -> list[str]:
     out.append("</section>")
 
     # Уровень: кольцо тем уровня по статусам, порог перехода (5.3)
-    info = temas.nivel_info(s, v.cur, cfg)
+    info = temas.nivel_info(s, v.cur, cfg, ctx.clock(), ctx.tz)
     out += ['<section id="nivel"><h2>Уровень</h2>', *_rows([(html.escape(temas.nivel_texto(info)), NOTA_NIVEL, "")])]
     if p.get("nivel"):
         ids = [t.id for t in curriculum.vivos(v.cur, p["nivel"])]   # как nivel_info: без личных тем
@@ -419,6 +419,9 @@ def _tab_hoy(v: _Vista) -> list[str]:
         else:
             out += _rows([("Уверенно", "", f'{info["dom"]} из {info["total"]} тем'),
                           ("Порог перехода", "", f"около {info['umbral']} из {info['total']}, ориентир")])
+            if info["dias_min"]:
+                out += _rows([("Дней с занятиями на уровне", f"до перехода не меньше {info['dias_min']}", str(info["dias"])),
+                              ("Переходная проверка", "", {"si": "можно пройти", "no": "пока рано"}.get(pt := temas.prueba_texto(info), pt))])
             por_grupo = []
             for nombre_g, tipos in GRUPOS.items():
                 g = [t.id for t in curriculum.vivos(v.cur, info["nivel"]) if t.tipo in tipos]

@@ -1,4 +1,5 @@
 import colorsys
+import dataclasses
 import fcntl
 import json
 import re
@@ -123,8 +124,10 @@ def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     assert '<span class="k">Последний урок</span><span class="ru"></span><span class="v">10.12.2026</span>' in html
     assert '<span class="k">Всего уроков</span><span class="ru"></span><span class="v">2</span>' in html
     for tid in ("presente", "articulos", "ser_estar"):
-        s["temas"][tid]["res"] = [ok["res"][0]] * 10
-    monkey = type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3})
+        s["temas"][tid]["res"] = [{"t": f"2026-12-{d:02d}T10:00:00Z", "r": "ok", "pl": False} for d in (3, 4, 5, 11)]   # «уверенно» по результатам
+    monkey = type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3, "LEVEL_MIN_ACTIVOS": (4, 4, 4)})
+    assert "Можно переходить" not in render.dashboard_html(dataclasses.replace(ctx, cfg=monkey), d, cur_sint)   # без сданной проверки перехода нет
+    s["perfil"]["prueba"] = {"t": "2026-12-11T09:00:00Z", "ok": 27, "de": 30, "nivel": "A1"}
     object.__setattr__(ctx, "cfg", monkey)
     html = render.dashboard_html(ctx, d, cur_sint)
     assert "aria-label=\"Темы уровня A1: уверенно 3, тренируем 0, начата 0, не начата 0\"" in html and "Можно переходить на A2: скажи" in html

@@ -1,4 +1,5 @@
 import dataclasses
+from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 import pytest
 from tutorlib.codigos import TutorError
@@ -7,6 +8,10 @@ from tutorlib import curriculum, store, temas
 D10, D11 = '2026-12-10T10:00:00Z', '2026-12-11T10:00:00Z'
 NIGHT = '2026-12-11T02:30:00Z'          # 03:30 в Мадриде, до 04:00: еще 10-е
 OK = {'t': D11, 'r': 'ok', 'pl': False}
+NOW, UTC = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc), timezone.utc
+# четыре верных блока с разрывом в неделю: «уверенно» по результатам, а не по записанному estado
+PRUEBA = {'t': '2026-12-11T09:00:00Z', 'ok': 24, 'de': 30, 'nivel': 'A2'}   # переходная проверка сдана на 80%
+DOM = [dict(OK, t=f'2026-12-{d:02d}T10:00:00Z') for d in (3, 4, 5, 11)]
 
 def st(nivel=None):
     s = store.blank().state
@@ -59,23 +64,25 @@ def test_on_clase_zona_luego(cur):
     assert s['temas']['por_para'] == {'estado': 'practicando', 'bases': ['clase'], 'res': []}
 
 def test_nivel_info(cfg, cur):
-    c2, s = replace(cfg, LEVEL_MIN_CHECKED=2), st('A2')
-    assert temas.nivel_texto(temas.nivel_info(st(), cur, c2)) == 'уровень не задан'
+    c2, s = replace(cfg, LEVEL_MIN_CHECKED=2, LEVEL_MIN_ACTIVOS=(4, 4, 4)), st('A2')
+    s['perfil']['prueba'] = dict(PRUEBA)
+    assert temas.nivel_texto(temas.nivel_info(st(), cur, c2, NOW, UTC)) == 'уровень не задан'
     s['temas']['indefinido'] = {'estado': 'dominado', 'bases': [], 'res': [dict(OK, r='fallo')]}  # recompute дал бы nuevo
     s['personales']['p:x'] = {'es': 'x', 'ru': None, 'nivel': 'A2', 't': D11}
-    s['temas']['p:x'] = {'estado': 'dominado', 'bases': [], 'res': [OK] * 5}   # личная не считается
-    i = temas.nivel_info(s, cur, c2)
+    s['temas']['p:x'] = {'estado': 'dominado', 'bases': [], 'res': DOM}   # личная не считается
+    i = temas.nivel_info(s, cur, c2, NOW, UTC)
     assert (i['checked'], i['pct'], temas.nivel_texto(i)) == (1, None, 'в работе: A2')
-    s['temas']['imperfecto'] = {'estado': 'practicando', 'bases': ['probado'], 'res': [OK]}   # practicando - не «освоено»
-    i = temas.nivel_info(s, cur, c2)        # тем A2 четыре: deprecated pasado_simple не входит
+    s['temas']['imperfecto'] = {'estado': 'dominado', 'bases': ['probado'], 'res': [OK]}   # записанному estado не верим: один ok - не «уверенно»
+    s['temas']['indefinido']['res'] = DOM
+    i = temas.nivel_info(s, cur, c2, NOW, UTC)        # тем A2 четыре: deprecated pasado_simple не входит
     assert (i['pct'], i['sobre_umbral'], temas.nivel_texto(i)) == (25, False, 'A2: уверенно 1 из 4 тем')
     for tid in ('imperfecto', 'por_para'):
-        s['temas'][tid] = {'estado': 'dominado', 'bases': [], 'res': [OK]}
-    assert temas.nivel_info(s, cur, c2)['sobre_umbral']                      # 75 > 70
-    assert not temas.nivel_info(s, cur, replace(c2, LEVEL_UP_PCT=75))['sobre_umbral']   # граница строгая
+        s['temas'][tid] = {'estado': 'dominado', 'bases': [], 'res': DOM}
+    assert temas.nivel_info(s, cur, c2, NOW, UTC)['sobre_umbral']                      # 75 > 70
+    assert not temas.nivel_info(s, cur, replace(c2, LEVEL_UP_PCT=75), NOW, UTC)['sobre_umbral']   # граница строгая
     alto = {k: replace(t, nivel='B2') for k, t in cur.items() if t.nivel == 'A2'}
     s['perfil']['nivel'] = 'B2'
-    i = temas.nivel_info(s, alto, c2)
+    i = temas.nivel_info(s, alto, c2, NOW, UTC)
     assert i['pct'] == 75 and not i['sobre_umbral']                           # выше B2 уровня нет
 
 def test_personal_resolve_id_canon(cur, ctx):
@@ -141,8 +148,8 @@ def test_canon_fusion_pierde_estado_sin_resultados(cur, ctx):   # recompute по
 
 def test_lectura_por_id_viejo(cur):   # nivel_info, zona и _faltan читают запись под старым id
     s = st('A2')
-    s['temas']['pasado_simple'] = {'estado': 'dominado', 'bases': [], 'res': [OK]}
-    assert temas.nivel_info(s, cur, replace(cfg_min(), LEVEL_MIN_CHECKED=1))['dom'] == 1
+    s['temas']['pasado_simple'] = {'estado': 'dominado', 'bases': [], 'res': DOM}
+    assert temas.nivel_info(s, cur, replace(cfg_min(), LEVEL_MIN_CHECKED=1), NOW, UTC)['dom'] == 1
     assert temas._estado(s, cur, 'indefinido') == 'dominado' and temas._estado(s, cur, 'pasado_simple') == 'dominado'
     cur2 = {**cur, 'indefinido_irreg': replace(cur['indefinido_irreg'], requiere=('pasado_simple',))}
     assert temas.zona(s, cur2, 'indefinido_irreg', 'A2') == (True, [])
@@ -152,8 +159,8 @@ def cfg_min():
     return tutor.config()
 
 def test_nivel_info_umbral(cfg, cur):
-    i = temas.nivel_info(st('A2'), cur, cfg)
-    assert (i['total'], i['umbral']) == (4, 3) and temas.nivel_info(st(), cur, cfg)['umbral'] is None   # 3 из 4 = 75 > 70
+    i = temas.nivel_info(st('A2'), cur, cfg, NOW, UTC)
+    assert (i['total'], i['umbral']) == (4, 3) and temas.nivel_info(st(), cur, cfg, NOW, UTC)['umbral'] is None   # 3 из 4 = 75 > 70
 
 def test_zona_personal_y_choque_de_slug(cur):
     s = st('A1')
@@ -176,3 +183,45 @@ def test_personal_id_con_slug_antiguo():   # id, записанный до «ñ 
     assert temas.personal_id(s, "señales") == ("p:senales", False)
     assert temas.personal_id(s, "año") == ("p:anyo", False)
 
+
+
+def test_nivel_info_dias_prueba_y_fecha(cfg, cur):   # аудит темпа: дни с занятиями, переходная проверка, отсечка по дате уровня, давность
+    c2, s = replace(cfg, LEVEL_MIN_CHECKED=1, LEVEL_MIN_ACTIVOS=(8, 8, 8)), st('A2')
+    for tid in ('indefinido', 'imperfecto', 'por_para'):
+        s['temas'][tid] = {'estado': 'dominado', 'bases': [], 'res': DOM}
+    info = lambda now=NOW: temas.nivel_info(s, cur, c2, now, UTC)
+    i = info()
+    assert (i['dom'], i['dias'], i['dias_min'], i['prueba_lista'], i['sobre_umbral']) == (3, 4, 8, True, False)   # половина дней: проверка открыта
+    assert temas.prueba_texto(i) == 'si' and not temas.nivel_info(s, cur, replace(c2, LEVEL_MIN_ACTIVOS=(10, 10, 10)), NOW, UTC)['prueba_lista']
+    s['perfil']['prueba'] = dict(PRUEBA, ok=20)                             # 66%: не сдана, повтор через неделю
+    i = info()
+    assert (i['prueba_lista'], i['sobre_umbral'], temas.prueba_texto(i)) == (False, False, 'не сдана 20 из 30, повтор через 7 дн.')
+    assert info(NOW + timedelta(days=7))['prueba_lista']
+    s['perfil']['prueba'] = dict(PRUEBA)                                    # 80%: сдана, но дней с занятиями 4 из 8
+    i = info()
+    assert (i['prueba_lista'], i['sobre_umbral'], temas.prueba_texto(i)) == (False, False, 'сдана 24 из 30')
+    s['perfil']['prueba'] = dict(PRUEBA, ok=27)                             # 90%: способному ученику дней нужно вдвое меньше
+    i = info()
+    assert (i['dias_min'], i['sobre_umbral']) == (4, True)
+    for mala in (dict(PRUEBA, ok=27, nivel='A1'), dict(PRUEBA, ok=27, t='2026-09-01T10:00:00Z'), {'ok': 0, 'de': 0}, 'x'):
+        s['perfil']['prueba'] = mala                                        # чужого уровня, давняя, испорченная - как несданная
+        i = info()
+        assert (i['aprobada'], i['sobre_umbral'], i['prueba_lista']) == (False, False, True)
+    s['perfil']['prueba'] = dict(PRUEBA, ok=27)
+    assert info(NOW + timedelta(days=91))['dom'] == 0                       # последний верный блок старше 90 дней
+    s['temas']['indefinido']['res'] = DOM + [dict(OK, pl=True, t='2026-12-01T10:00:00Z')]
+    assert info()['dias'] == 4                                              # лесенка - не день занятий
+    s['perfil']['nivel_desde'] = '2026-12-04T12:00:00Z'                     # блоки до уровня его не закрывают и в дни не идут
+    i = info()
+    assert (i['dom'], i['dias']) == (0, 2)
+
+
+def test_dominado_con_practica_diaria(add):   # восемь дней подряд по блоку: неделя есть, хотя в окне из 5 ее нет
+    s = st()
+    est = [add(s, 'presente', 'ok', f'2026-12-{d:02d}T10:00:00Z') for d in range(1, 9)]
+    assert est[-2:] == ['practicando', 'dominado']
+    s2 = st()
+    add(s2, 'presente', 'ok', '2026-12-01T10:00:00Z')
+    for d in (2, 3):                                                        # провал обрывает серию: старые верные в разрыв не идут
+        add(s2, 'presente', 'fallo', f'2026-12-{d:02d}T10:00:00Z')
+    assert [add(s2, 'presente', 'ok', f'2026-12-09T1{h}:00:00Z') for h in range(5)][-1] == 'practicando'

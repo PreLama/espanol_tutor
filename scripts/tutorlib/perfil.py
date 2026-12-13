@@ -1,8 +1,8 @@
 """Профиль ученика и знакомство; perfil set (дизайн 5.2, 5.3)."""
 from typing import Callable
 
-from tutorlib import anki, cli, curriculum, store, temas, textin
-from tutorlib.codigos import BAD_CALL, TutorError
+from tutorlib import anki, cli, curriculum, dias, store, temas, textin
+from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
 
 ANKETA = ("nombre", "genero", "escuela", "nivel_curso", "estudia", "objetivos")
 OBJETIVOS = ("vida", "dele", "trabajo", "viajes")
@@ -77,6 +77,17 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
     if "onboarding" in vals and not (vals.get("nivel") or vals.get("nivel_curso") or p.get("nivel")):
         raise TutorError(BAD_CALL, "onboarding=listo только с уровнем: perfil set nivel=A2 onboarding=listo")
     antes = p.get("onboarding") == "listo"
+    viejo, ix = p.get("nivel"), temas.LEVELS.index
+    tope = max(ix(x) for x in (p.get("nivel_tope"), viejo, temas.LEVELS[0]) if x)
+    # расстановка свободна, пока нет ни listo, ни блока практики: незакрытое знакомство шлюз не обходит
+    cerrado = antes or any(temas.practicada(e) for e in state["temas"].values())
+    meta = vals.get("nivel") or (None if antes else vals.get("nivel_curso"))
+    # дальше вверх - на шаг и по данным; вниз и обратно до уже бывшего уровня - свободно
+    if cerrado and viejo and meta and ix(meta) > tope:
+        info = temas.nivel_info(state, cur, ctx.cfg, ctx.clock(), ctx.tz)
+        if ix(meta) != ix(viejo) + 1 or not info["sobre_umbral"]:
+            raise TutorError(REFUSED, f"уровень не изменен: вверх - на один шаг и после nivel_subir: si (сейчас {temas.nivel_texto(info)}, "
+                                      f"дней практики {info['dias']} из {info['dias_min']}, проверка: {temas.prueba_texto(info)}); понизить можно сразу")
     esp_viejo = ESPANOL_POR_NIVEL.get(p.get("nivel"))   # espanol, взятый по умолчанию от прежнего уровня
     if store.is_anki(p) and vals.get("vocab_modo") == "builtin":
         anki.volver_a_builtin(d.vocab)  # под замком, вместе со сменой режима (5.6)
@@ -91,6 +102,11 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
             apply_inferido(state, cur, nivel)
             if "espanol" not in vals and p.get("espanol") in (None, esp_viejo):  # выбранный руками espanol не трогаем
                 p["espanol"] = ESPANOL_POR_NIVEL[nivel]
+    if p.get("nivel") != viejo:
+        p.setdefault("nivel_tope", temas.LEVELS[tope])
+        if not viejo or not cerrado or ix(p["nivel"]) > tope:   # с этой даты срок на уровне и блоки в его счет; понижение и возврат дату не сбрасывают
+            p["nivel_desde"], p["nivel_tope"] = dias.now_iso(ctx), p["nivel"]
+            p.pop("prueba", None)   # проверка сдается на каждом уровне заново
     if "onboarding" in vals:
         p["onboarding"] = "listo"
     return ["профиль записан: " + ", ".join(vals)]
@@ -136,6 +152,33 @@ def cmd_perfil_set(ctx, args, _stdin):
     return 0
 
 
+def cmd_prueba(ctx, args, _stdin):
+    """Итог переходной проверки: счет пишет репетитор, порог и право на проверку решает код."""
+    cur = curriculum.load(ctx.curriculum_path)
+
+    def mutate(d):
+        temas.canon(d.state, cur, ctx.cfg, ctx.tz)
+        info = temas.nivel_info(d.state, cur, ctx.cfg, ctx.clock(), ctx.tz)
+        if args.de < ctx.cfg.PRUEBA_MIN_ITEMS or not 0 <= args.ok <= args.de:
+            raise TutorError(BAD_CALL, f"форма: tutor prueba верных всего, в проверке не меньше {ctx.cfg.PRUEBA_MIN_ITEMS} пунктов")
+        if not info["prueba_lista"]:
+            raise TutorError(REFUSED, f"проверка не записана: она открыта при nivel_prueba: si (сейчас {temas.nivel_texto(info)}, "
+                                      f"дней практики {info['dias']}, проверка: {temas.prueba_texto(info)})")
+        d.state["perfil"]["prueba"] = {"t": dias.now_iso(ctx), "ok": args.ok, "de": args.de, "nivel": info["nivel"]}
+        return "проверка: " + temas.prueba_texto(temas.nivel_info(d.state, cur, ctx.cfg, ctx.clock(), ctx.tz))
+
+    line, marks = store.write_cycle(ctx, mutate)
+    print("\n".join([line, *marks]), file=ctx.out)
+    return 0
+
+
+def _setup_prueba(sub):
+    p = sub.add_parser("prueba")
+    p.add_argument("ok", type=int)
+    p.add_argument("de", type=int)
+    p.set_defaults(_func=cmd_prueba)
+
+
 def _setup(sub):
     p = sub.add_parser("perfil").add_subparsers(dest="_perfil", required=True)
     s = p.add_parser("set")
@@ -144,3 +187,4 @@ def _setup(sub):
 
 
 cli.register("perfil", _setup)
+cli.register("prueba", _setup_prueba)

@@ -78,8 +78,10 @@ def _base(ctx, d, cur, ob, est_d) -> list[tuple[str, str]]:
     rows = [(k, _v(p.get(k))) for k in PERFIL_KEYS]
     rows.append(("onboarding", ob))
     if p.get("nivel"):
-        info = temas.nivel_info(s, cur, ctx.cfg)
+        info = temas.nivel_info(s, cur, ctx.cfg, ctx.clock(), ctx.tz)
         rows += [("nivel_texto", temas.nivel_texto(info)), ("nivel_subir", "si" if info["sobre_umbral"] else "no")]
+        if info["dias_min"]:
+            rows += [("nivel_dias", f"{info['dias']} из {info['dias_min']}"), ("nivel_prueba", temas.prueba_texto(info))]
     else:
         rows += [("nivel_texto", temas.nivel_texto({"nivel": None})), ("nivel_subir", "no")]
     est = list(est_d.values())
