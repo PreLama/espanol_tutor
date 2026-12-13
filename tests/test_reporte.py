@@ -18,6 +18,7 @@ def _guardados(ctx):
 
 
 def test_sin_formulario_solo_guarda(ctx, run, monkeypatch):
+    ctx.cfg = dataclasses.replace(ctx.cfg, REPORTE_FORM="")
     monkeypatch.setattr(render, "abrir", lambda _u: pytest.fail("abrir"))
     code, out = run(*_arg(BUENO))
     assert code == 0 and "не отправлен" in out

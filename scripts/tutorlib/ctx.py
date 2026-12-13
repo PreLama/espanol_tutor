@@ -49,8 +49,8 @@ class Config:
     LAPSOS_DIFICIL: int = 3  # «Снова» после выученной карточки: столько раз и больше - слово трудное
     NOTA_MAX: int = 200  # длина заметки о новой версии в хуке
     ANKI_URL: str = "http://127.0.0.1:8765/"  # AnkiConnect; порт меняется в его настройках
-    REPORTE_FORM: str = ""  # отзывы: адрес Google Form до «?» (…/viewform); пусто - отзыв только сохраняется
-    REPORTE_CAMPOS: tuple[str, ...] = ("", "", "", "")  # номера entry.N из ссылки предзаполнения: что, ожидал, режим, версия
+    REPORTE_FORM: str = "https://docs.google.com/forms/d/e/1FAIpQLSdWR2wdmaVQTN-YDY0t8Yrl7xAgC9_A4uvM-ui6J64O1T_peA/viewform"  # отзывы: адрес Google Form до «?» (…/viewform); пусто - отзыв только сохраняется
+    REPORTE_CAMPOS: tuple[str, ...] = ("757829380", "540209053", "964071853", "248450758")  # номера entry.N из ссылки предзаполнения: что, ожидал, режим, версия
     REPORTE_QUE_MAX: int = 700  # кириллица в ссылке x6: оба поля вместе около 6 КБ адреса
     REPORTE_ESPERADO_MAX: int = 300
 
