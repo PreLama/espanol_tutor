@@ -75,7 +75,9 @@ def nota_local(ctx) -> str | None:
         return None
     cuerpo = [ln.strip().lstrip("-").strip() for ln in partes[0].splitlines()[1:]]
     nota = "; ".join(x.rstrip(".") for x in cuerpo if x).replace("«", "").replace("»", "")
-    return nota[:ctx.cfg.NOTA_MAX] or None
+    if len(nota) > ctx.cfg.NOTA_MAX:   # длинная запись режется по границе пункта, а не посреди слова
+        nota = nota[:ctx.cfg.NOTA_MAX].rsplit("; ", 1)[0]
+    return nota or None
 
 
 def linea(ctx, bajar=None) -> str | None:
