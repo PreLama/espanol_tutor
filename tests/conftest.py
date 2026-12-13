@@ -123,7 +123,9 @@ def carpeta_grande(ctx, n_palabras=3000, n_errores=2000):
     d = store.blank()
     largo = "я" * cfg.FIELD_MAX
     d.state["perfil"].update(nombre=largo, escuela=largo, estudia=largo, trabajo=largo,
-                             objetivos=list(OBJETIVOS), nivel="B2", onboarding=None)
+                             objetivos=list(OBJETIVOS), nivel="B2", onboarding=None, unidad=largo, libro="libro.pdf")
+    (ctx.root / "libros").mkdir(exist_ok=True)   # строки «Библиотека» и «Учебник» в сводке - самой длинной формы
+    (ctx.root / "libros/catalogo.json").write_text(json.dumps({"libros": [{"ruta": "libro.pdf", "titulo": largo}]}), encoding="utf-8")
     ids = list(curriculum.load(ctx.curriculum_path))
     assert len(ids) >= 10   # лесенка: 10 результатов
     for i, tid in enumerate(ids):

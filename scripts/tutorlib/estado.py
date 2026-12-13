@@ -99,6 +99,7 @@ def plain(ctx, d, avisos=None) -> str:
     rows = _base(ctx, d, cur, ob, est)
     tiempos = [t.id for lv in temas.LEVELS for t in curriculum.vivos(cur, lv, "tiempo")]
     rows.append(("tiempos", _v([f"{t}={est[t]}" for t in tiempos])))
+    rows.append(("curso", _v(libros.linea_curso(ctx, p))))
     rows.append(("palabras", str(len(d.vocab["palabras"]))))
     if store.is_anki(p):
         rows.append(("repasar", "anki"))
@@ -262,6 +263,9 @@ def compacto(ctx, d, cur=None, avisos=None) -> str:
         out.append(f"Слов без темы: {sm}")
     if libros.existe(ctx.root):
         out.append("Библиотека: есть")
+    curso = libros.linea_curso(ctx, s["perfil"])
+    if curso:
+        out.append(curso)
     out += checks(ctx) if avisos is None else avisos
     return "\n".join(out)
 

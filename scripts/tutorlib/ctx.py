@@ -37,7 +37,7 @@ class Config:
     OPENING_CAP: int = 10  # 6.2
     ANKI_TIMEOUT_S: float = 3.0  # 5.6: «2-3 с»
     ANKI_HOOK_TIMEOUT_S: float = 1.0  # 5.5: короче 2-3 с
-    CONTEXT_MAX: int = 8300  # 6.1: лимит хука около 10 000, правила выросли после аудита методики
+    CONTEXT_MAX: int = 9200  # 6.1: лимит хука около 10 000, правила выросли после аудита методики, в сводке строка «Учебник»
     LOG_TAIL: int = 20  # 5.5, выбор билдера: строк log.txt в --diag
     UPDATE_CHECK_H: int = 24  # 7: как часто хук спрашивает GitHub о новой версии, ч
     UPDATE_TIMEOUT_S: float = 1.5  # 7: ожидание GitHub в хуке, с; вместе с Anki меньше лимита хука 5 с

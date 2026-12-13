@@ -1,4 +1,6 @@
 import json
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -89,3 +91,155 @@ def test_estado_dice_biblioteca(ctx, biblio):
     assert "Библиотека: есть" in estado.compacto(ctx, store.load(ctx))
     (biblio / "catalogo.json").unlink()
     assert "Библиотека" not in estado.compacto(ctx, store.load(ctx))
+
+
+# --- запись каталога: nuevos, ver, agregar, curso ---
+
+def _pdf(path, paginas):
+    """Маленький PDF с текстовым слоем: по странице на строку paginas."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [" + " ".join(f"{4 + 2 * i} 0 R" for i in range(len(paginas))) + f"] /Count {len(paginas)} >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i, t in enumerate(paginas):
+        s = f"BT /F1 24 Tf 72 700 Td ({t}) Tj ET"
+        objs += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>",
+                 f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"]
+    out, offs = b"%PDF-1.4\n", []
+    for n, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{n} 0 obj\n{o}\nendobj\n".encode()
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(out)
+
+
+PAG = ["Unidad uno: saludos y presentaciones en clase", "Unidad dos: la ciudad, por y para en la calle"]
+LIBRO = {"ruta": "aula.pdf", "titulo": "Aula de prueba", "nivel": "A2", "tipo": "curso_alumno",
+         "unidades": [{"n": 1, "titulo": "Saludos", "paginas": "1", "contenido": "presentarse"},
+                      {"n": "2", "titulo": "La ciudad", "paginas": "2", "contenido": "por y para"}]}
+macos = pytest.mark.skipif(sys.platform != "darwin", reason="PDFKit есть только в macOS")
+
+
+def test_nuevos_sin_pdf_abre_carpeta(ctx, run, monkeypatch):
+    abiertas = []
+    monkeypatch.setattr(libros.render, "abrir", lambda p: abiertas.append(p) or True)
+    code, out = run("libro", "nuevos")
+    assert code == 0 and abiertas == [ctx.root / "libros"] and (ctx.root / "libros").is_dir() and "«готово»" in out
+
+
+@macos
+def test_nuevos_ver_agregar(ctx, run):
+    _pdf(ctx.root / "libros/aula.pdf", PAG)
+    _pdf(ctx.root / "libros/_archivo/viejo.pdf", PAG)
+    code, out = run("libro", "nuevos")
+    assert code == 0 and out.splitlines()[:2] == ["новые книги:", "aula.pdf | 2 стр. | текст: есть"] and "viejo" not in out
+    code, out = run("libro", "ver", "aula.pdf", "2")
+    png = Path(out.rsplit(" ", 1)[1].strip())
+    assert code == 0 and "PDF стр. 2 из 2" in out and png.read_bytes()[:4] == b"\x89PNG" and png.parent == ctx.root / ".tutor/paginas"
+    assert run("libro", "ver", "aula.pdf", "3")[0] == 10
+    code, out = run("libro", "agregar", "--json", json.dumps(LIBRO))
+    assert (code, out) == (0, "Книга записана: 1. Aula de prueba, юнитов: 2, текст: есть.\n")
+    assert run("libro", "buscar", "ciudad")[1].splitlines()[1] == "1. Aula de prueba | PDF стр. 2 | Unidad dos: la ciudad, por y para en la calle"
+    assert run("libro", "nuevos")[1].startswith("новых книг нет")
+    assert run("libro", "ver", "aula", "1")[0] == 0   # книга каталога - и по названию
+
+
+def test_agregar_scan_y_fusion(ctx, run, monkeypatch):
+    base = ctx.root / "libros"
+    base.mkdir()
+    (base / "aula.pdf").write_bytes(b"%PDF")
+    (base / "catalogo.json").write_text(json.dumps({"libros": [{"ruta": "aula.pdf", "titulo": "Viejo", "claves": "p. 9"}],
+                                                    "cobertura_temas": {"temas": []}}), encoding="utf-8")
+    monkeypatch.setattr(libros, "_osa", lambda *a: [100, 30])   # 100 страниц и 30 символов - скан
+    code, out = run("libro", "agregar", "--json", json.dumps(LIBRO))
+    assert code == 0 and "текст: нет, скан" in out and not (base / "_texto/aula.pdf.txt").exists()
+    cat = json.loads((base / "catalogo.json").read_text(encoding="utf-8"))
+    assert cat["cobertura_temas"] == {"temas": []} and len(cat["libros"]) == 1
+    assert cat["libros"][0]["claves"] == "p. 9" and cat["libros"][0]["titulo"] == "Aula de prueba" and cat["libros"][0]["unidades"][0]["n"] == "1"
+
+
+@pytest.mark.parametrize("payload, frase", [({"titulo": "x"}, "ruta: обязательное поле"), ({**LIBRO, "ruta": "otro.pdf"}, "такого файла"),
+                                            ({**LIBRO, "ruta": "../aula.pdf"}, "такого файла"), ({**LIBRO, "nivel": "Z9"}, "nivel"),
+                                            ({**LIBRO, "autor": "x"}, "неизвестное поле"), ({**LIBRO, "unidades": [{"titulo": "x"}]}, "unidades[0]")])
+def test_agregar_rechaza(ctx, run, payload, frase):
+    (ctx.root / "libros").mkdir()
+    (ctx.root / "libros/aula.pdf").write_bytes(b"%PDF")
+    code, out = run("libro", "agregar", "--json", json.dumps(payload))
+    assert code == 10 and frase in out and not (ctx.root / "libros/catalogo.json").exists()
+
+
+def test_agregar_no_pisa_catalogo_roto(ctx, run):
+    (ctx.root / "libros").mkdir()
+    (ctx.root / "libros/aula.pdf").write_bytes(b"%PDF")
+    (ctx.root / "libros/catalogo.json").write_text("{", encoding="utf-8")
+    assert run("libro", "agregar", "--json", json.dumps(LIBRO))[0] == 10
+    assert (ctx.root / "libros/catalogo.json").read_text(encoding="utf-8") == "{"
+
+
+def test_curso_en_estado(ctx, biblio, run):
+    assert "Учебник" not in estado.compacto(ctx, store.load(ctx))
+    run("clase", "--json", '{"unidad": "4"}')
+    assert "Юнит учебника: 4" in estado.compacto(ctx, store.load(ctx))   # юнит без книги тоже виден
+    assert run("libro", "curso", "uno", "2") == (0, "Учебник: книга 1. Libro Uno de prueba, юнит 2: записано\n")
+    assert "Учебник: книга 1. Libro Uno de prueba, юнит 2" in estado.compacto(ctx, store.load(ctx))
+    run("clase", "--json", '{"unidad": "3"}')   # «мы на юните 3» - та же книга
+    assert "curso: Учебник: книга 1. Libro Uno de prueba, юнит 3" in run("estado")[1]
+
+
+def _epub(path, capitulos, drm=False):
+    import zipfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                   '<rootfile full-path="OEBPS/libro.opf"/></rootfiles></container>')
+        items = "".join(f'<item id="c{i}" href="c{i}.xhtml"/>' for i in range(len(capitulos)))
+        spine = "".join(f'<itemref idref="c{i}"/>' for i in reversed(range(len(capitulos))))   # порядок чтения - spine, не manifest
+        z.writestr("OEBPS/libro.opf", f'<package xmlns="http://www.idpf.org/2007/opf"><manifest>{items}</manifest><spine>{spine}</spine></package>')
+        for i, c in enumerate(capitulos):
+            z.writestr(f"OEBPS/c{i}.xhtml", f"<html><head><style>p {{}}</style></head><body><h1>Unidad {i}</h1><p>{c}</p></body></html>")
+        if drm:
+            z.writestr("META-INF/encryption.xml", "<encryption/>")
+
+
+def test_epub(ctx, run):
+    _epub(ctx.root / "libros/nuevo.epub", ["la ciudad, por y para en la calle " * 3, "saludos y presentaciones en clase " * 3])
+    code, out = run("libro", "nuevos")
+    assert code == 0 and out.splitlines()[1] == "nuevo.epub | 2 стр. | текст: есть"
+    code, out = run("libro", "ver", "nuevo.epub", "1")
+    assert code == 0 and out.splitlines() == ["nuevo.epub, часть 1 из 2:", "Unidad 1", ("saludos y presentaciones en clase " * 3).strip()]
+    code, out = run("libro", "agregar", "--json", json.dumps({**LIBRO, "ruta": "nuevo.epub"}))
+    assert code == 0 and "текст: есть" in out
+    assert "1. Aula de prueba | часть 2 |" in run("libro", "buscar", "ciudad")[1]
+
+
+def test_epub_drm(ctx, run, ru_line):
+    _epub(ctx.root / "libros/drm.epub", ["x"], drm=True)
+    assert "DRM" in ru_line(run("libro", "ver", "drm.epub", "1")[1], 10)
+
+
+@macos
+def test_rtf_y_roto(ctx, run, ru_line):
+    (ctx.root / "libros").mkdir()
+    (ctx.root / "libros/apuntes.rtf").write_text("{\\rtf1 " + "Unidad uno, saludos y presentaciones\\par " * 200 + "}", encoding="utf-8")
+    code, out = run("libro", "nuevos")
+    assert code == 0 and "apuntes.rtf | 3 стр. | текст: есть" in out
+    (ctx.root / "libros/roto.epub").write_bytes(b"no es zip")
+    ru_line(run("libro", "ver", "roto.epub", "1")[1], 10)
+
+
+def test_agregar_une_unidades_y_no_toma_textos(biblio, run, monkeypatch):
+    (biblio / "cursos/uno.pdf").write_bytes(b"%PDF")
+    assert "uno.txt" not in run("libro", "nuevos")[1]   # текст OCR рядом с книгой - не новая книга
+    monkeypatch.setattr(libros, "_osa", lambda *a: [3, 999])
+    parte = {"ruta": "cursos/uno.pdf", "titulo": "Libro Uno de prueba", "unidades": [{"n": "2", "titulo": "La plaza"}, {"n": "3", "titulo": "Comer"}]}
+    assert run("libro", "agregar", "--json", json.dumps(parte))[0] == 0
+    us = json.loads((biblio / "catalogo.json").read_text(encoding="utf-8"))["libros"][0]["unidades"]
+    assert [(u["n"], u["titulo"], u.get("contenido")) for u in us] == [("1", "Saludos", "presentarse, ser y estar"),
+                                                                       ("2", "La plaza", "por y para en la ciudad"), ("3", "Comer", None)]
+    code, out = run("libro", "agregar", "--json", json.dumps({**parte, "ruta": "cursos/uno.txt"}))
+    assert code == 10 and "такого файла" in out
+    code, out = run("libro", "agregar", "--json", json.dumps({**parte, "titulo": "x" * 9000}))
+    assert code == 10 and "9000" in out

@@ -2,12 +2,13 @@ import json
 import pytest
 from conftest import REPO
 
-SKILLS = ("empezar", "clase", "explicar", "practicar", "repasar", "progreso", "ajustes", "reportar")
+SKILLS = ("empezar", "clase", "explicar", "practicar", "repasar", "progreso", "ajustes", "reportar", "libro")
 TRIGGERS = {"empezar": ["знакомство"], "clase": ["на уроке было", "фото", "юните", "запиши слово"],
             "explicar": ["не понял"], "practicar": ["дай упражнения"],
             "repasar": ["повторим слова", "убери слово"], "progreso": ["как мой прогресс"],
             "ajustes": ["режим словаря", "больше испанского"],
-            "reportar": ["сообщить о проблеме", "предложить улучшение"]}
+            "reportar": ["сообщить о проблеме", "предложить улучшение"],
+            "libro": ["добавь книгу", "учебник", "юните"]}
 DELE = ("Тренирую чтение, письмо, грамматику и лексику. Аудирование и устную часть здесь "
         "не потренировать, для них есть официальные образцы Instituto Cervantes и siele.org")
 SALUDO = ("Привет! Давай познакомимся, минут 10, можно прерваться когда угодно. "

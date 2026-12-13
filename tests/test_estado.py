@@ -53,6 +53,7 @@ nivel_texto: в работе: B1
 nivel_subir: no
 temas: nuevo 2, visto 1, practicando 1, dominado 1, по уровню 2
 tiempos: presente=dominado, indefinido=practicando, subj_imperf=nuevo
+curso: -
 palabras: 0
 repasar: 0
 dificiles: -
