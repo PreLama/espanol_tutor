@@ -28,9 +28,9 @@ def datos():
 def test_files(ctx, cur_sint):
     assert render.WARNING == "Файл создается автоматически. Правки - через чат, ручные правки будут перезаписаны"
     md = render.progreso_md(ctx, datos(), cur_sint)
-    assert md.splitlines()[0] == render.WARNING and "- presente - освоено" in md and "- согласование: 3" in md
+    assert md.splitlines()[0] == render.WARNING and "- presente - уверенно" in md and "- согласование: 3" in md
     assert "в работе: A2" in md and "уровень по грамматике, не готовность к экзамену" in md
-    assert "## Времена\n- presente - освоено\n- indefinido - в практике\n- subj_imperf - еще не было" in md
+    assert "## Времена\n- presente - уверенно\n- indefinido - тренируем\n- subj_imperf - не начата" in md
     assert "## На потом\n- subj_imperf (B2)" in md
     voc = render.vocabulario_md(datos())
     assert voc.splitlines()[0] == render.WARNING and voc.index("- el andén - перрон") < voc.index("- el billete - билет")
@@ -42,27 +42,40 @@ def test_dashboard(ctx, cur_sint):
     assert "Обновлено 11.12.2026 11:00" in html  # 10:00Z в Europe/Madrid
     assert "в работе: A2" in html and "уровень по грамматике, не готовность к экзамену" in html
     mapa = html.split('<section id="mapa">')[1].split("</section>")[0]
-    assert '<span class="k"><span lang="es">presente</span></span>' in mapa and '<span class="chip st-dominado">освоено</span>' in mapa
-    assert '<span class="chip st-nuevo">еще не было</span>' in mapa and "<details open><summary>A2" in mapa
-    tiempos = html.split('<section id="tiempos">')[1].split("</section>")[0]
-    assert '<li class="chip st-practicando" lang="es">indefinido</li>' in tiempos and "ser_estar" not in tiempos
+    assert '<span class="k"><span lang="es">presente</span></span>' in mapa and '<span class="chip st-dominado">уверенно</span>' in mapa
+    assert '<span class="chip st-nuevo">не начата</span>' in mapa and "<details open><summary>A2" in mapa
+    a2 = mapa.split("<summary>A2")[1].split("<summary>B1")[0]   # в папке A2: тип темы, начатые выше
+    assert "<details open><summary>времена" in a2
+    from tutorlib.curriculum import Tema
+    cur2 = {**cur_sint, "perfecto": Tema(id="perfecto", es="perfecto", ru="perfecto", nivel="A2", tipo="tiempo", suma="x")}
+    d2 = datos(); d2.state["temas"]["perfecto"] = d2.state["temas"].pop("indefinido")
+    a2b = render.dashboard_html(ctx, d2, cur2).split("<summary>A2")[1]
+    assert a2b.index(">perfecto<") < a2b.index(">indefinido<")   # тренируем выше не начатой, хотя в справочнике ниже
+    assert 'data-estado="practicando" data-tipo="tiempo"' in a2 and 'class="row nuevo"' in a2
+    assert 'data-q="indefinido' in a2 and 'id="buscar-t"' in mapa and 'id="nada-t" role="status"' in mapa
+    assert '<section id="tiempos">' not in html   # времена - фильтр вида темы в карте
     ahora = html.split('<section id="ahora">')[1].split("</section>")[0]
     assert "indefinido" in ahora and "subj_imperf" not in ahora  # B2 вне зоны ученика A2
+    assert "Скажи репетитору: «дай упражнения на indefinido»" in ahora
     errs = html.split('<section id="errores">')[1].split("</section>")[0]
-    assert '<span class="k">согласование</span><span class="ru"></span><span class="v">3</span>' in errs
+    assert '<span class="k">согласование</span><span class="ru">род и число не сошлись' in errs and "</progress> 3</span>" in errs
+    assert "«дай упражнения на согласование»" in errs
     assert '<span class="k">Слов в словаре</span><span class="ru"></span><span class="v">2</span>' in html
     assert '<span class="k">Новых</span><span class="ru"></span><span class="v">2</span>' in html
-    assert '<label for="tab-palabras">Словарь 2</label>' in html and html.index('id="p-progreso"') < html.index('id="mapa"')
-    pal = html.split('<div id="p-palabras">')[1]
+    assert '<label for="tab-palabras">Словарь 2</label>' in html and html.index('id="p-temas"') < html.index('id="mapa"')
+    assert html.index('id="tab-palabras"') < html.index('<nav class="tabs">') < html.index('id="p-hoy"')   # селектор ~
+    assert 'id="tab-hoy" class="tab-in" checked' in html and "#tab-errores:checked ~ #p-errores" in html
+    pal = html.split('<div id="p-palabras" class="panel">')[1]
     assert '<section id="palabras">' in pal and 'id="buscar"' in pal and 'id="nada" role="status" hidden' in pal and "<noscript>" in pal
+    assert 'aria-label="Слова: новые 2, в повторении 0, трудные 0"' in pal
     assert pal.index('<span lang="es">el andén</span>') < pal.index('<span lang="es">el billete</span>')
     d = datos(); d.vocab["palabras"][0]["ejemplos"] = ["Compré el ___ en la estación."]
     assert 'билет <br><span lang="es">Compré el billete en la estación.</span>' in render.dashboard_html(ctx, d, cur_sint)
     d.vocab["palabras"] = []
     vacio = render.dashboard_html(ctx, d, cur_sint)
-    assert "Словарь 0" in vacio and "<script" not in vacio and "Слов пока нет" in vacio
-    # единственный скрипт - постоянный поиск: данные ученика в него не попадают
-    assert re.findall(r"<script>\n(.*?)\n</script>", html, re.S) == [render.BUSCAR] and html.count("<script") == 1
+    assert "Словарь 0" in vacio and "Слов пока нет" in vacio and 'aria-label="Слова' not in vacio   # пусто - без кольца
+    # единственный скрипт - постоянный: данные ученика в него не попадают
+    assert re.findall(r"<script>\n(.*?)\n</script>", html, re.S) == [render.JS] and html.count("<script") == 1
     assert not any(s in html for s in ("://", "@import", "url(", "style=", "осталось", "просроч"))
     css = html.split("<style>")[1].split("</style>")[0]
     tokens = re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", css)  # токены цвета: только #rrggbb, в темной и светлой схеме
@@ -99,11 +112,12 @@ def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     d.vocab["palabras"][0]["fsrs"] = {"due": "2026-12-12T10:00:00Z"}
     s["perfil"]["vocab_modo"] = "anki"
     html = render.dashboard_html(ctx, d, cur_sint)
-    assert "проверено 3" in html and "<progress" not in html  # меньше LEVEL_MIN_CHECKED: без полосы
+    nivel = html.split('<section id="nivel">')[1].split("</section>")[0]
+    assert "проверено 3" in nivel and "<progress" not in nivel  # меньше LEVEL_MIN_CHECKED: без полосы
     assert html.count("можно начать") == 1  # устаревший id в luego пропущен, без KeyError
     errs = html.split('<section id="errores">')[1].split("</section>")[0]
     assert "лексика" not in errs and '<span class="v">2</span>' in errs  # окно 14 дней
-    assert "Темы, где их больше" in errs and "articulos" in errs and "borrado" not in errs
+    assert "Темы, где их больше" in errs and "articulos" in errs and "borrado" not in errs and "Без темы" not in errs
     assert '<span class="k">Уроков за 14 дней</span><span class="ru"></span><span class="v">1</span>' in html
     assert "10.12.2026" in html and "в Anki" in html and "Новых" not in html
     assert '<span class="k">Последний урок</span><span class="ru"></span><span class="v">10.12.2026</span>' in html
@@ -113,13 +127,15 @@ def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     monkey = type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3})
     object.__setattr__(ctx, "cfg", monkey)
     html = render.dashboard_html(ctx, d, cur_sint)
-    assert '<progress max="100" value="100" aria-label=' in html and "Можно переходить на A2" in html
+    assert "aria-label=\"Темы уровня A1: уверенно 3, тренируем 0, начата 0, не начата 0\"" in html and "Можно переходить на A2: скажи" in html
     assert "3 из 3 тем" in html and "около 3 из 3, ориентир" in html and "Грамматика и времена" in html   # счет, не процент
 def test_user_text_escaped(ctx, cur_sint):
     d = datos()
     d.state["perfil"]["nombre"] = EVIL
     d.state["personales"]["p:img"] = {"es": EVIL, "ru": EVIL, "nivel": "A1", "t": "2026-12-11T10:00:00Z"}
     d.vocab["palabras"][0].update(es=EVIL, ru=[EVIL], ejemplos=[EVIL])
+    d.state["temas"]["p:img"] = {"estado": "dominado", "bases": ["clase"], "res": [{"t": "2026-12-11T10:00:00Z", "r": "ok", "pl": False}]}
+    d.state["perfil"]["nivel"] = "A1"   # личная тема в похвале, в карте (data-q) и в подсказке
     html = render.dashboard_html(ctx, d, cur_sint)
     assert "<img" not in html and html.count("&lt;img src=x onerror=alert(1)&gt;") >= 2
 def test_write_cycle_renders_and_writes_block(ctx, plugin_tpl, monkeypatch):
@@ -198,3 +214,43 @@ def test_umbral_without_stopiteration(ctx, cur_sint):
         d.state["temas"][tid] = dict(ok)
     object.__setattr__(ctx, "cfg", type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3, "LEVEL_UP_PCT": 100}))
     assert "Порог перехода" in render.dashboard_html(ctx, d, cur_sint)
+
+
+def test_serie():
+    from datetime import date, timedelta
+    hoy = date(2026, 12, 11)
+    dias_ = lambda *ks: {hoy - timedelta(days=k) for k in ks}
+    assert render.serie(set(), hoy) == (0, 0)
+    assert render.serie(dias_(0, 1, 2), hoy) == (3, 3)
+    assert render.serie(dias_(1, 2), hoy) == (2, 2)            # сегодня еще можно: серия идет со вчера
+    assert render.serie(dias_(2, 3, 4, 5, 9), hoy) == (0, 4)   # прервалась: только рекорд
+    assert render.serie(dias_(0, 5, 6, 7), hoy) == (1, 3)
+
+
+def test_hoy_serie_y_elogio(ctx, cur_sint):
+    d = datos()
+    s = d.state
+    s["clases"] = [{"id": k, "t": t, "temas": ["presente"]} for k, t in
+                   enumerate(["2026-12-09T10:00:00Z", "2026-12-10T10:00:00Z", "2026-12-11T02:30:00Z"])]   # 03:30 Мадрида - еще 10-е
+    d.vocab["repasos"] = [{"t": "2026-12-11T09:00:00Z", "palabra": 1, "r": "ok", "rating": 3}]
+    ok = lambda t: {"t": t, "r": "ok", "pl": False}
+    s["temas"]["presente"]["res"] = [ok(f"2026-{x}T10:00:00Z") for x in ("10-25", "10-28", "11-02", "11-10")]
+    viejo = render.dashboard_html(ctx, d, cur_sint)   # «уверенно» с ноября: свежий ok не повод хвалить
+    s["temas"]["presente"]["res"].append(ok("2026-12-10T10:00:00Z"))
+    assert "теперь в «уверенно»" not in viejo and "теперь в «уверенно»" not in render.dashboard_html(ctx, d, cur_sint)
+    s["temas"]["presente"]["res"] = [ok(f"2026-{x}T10:00:00Z") for x in ("11-25", "11-28", "12-02", "12-10")]
+    hoy = render.dashboard_html(ctx, d, cur_sint).split('<section id="hoy">')[1].split("</section>")[0]
+    assert "Сегодня, 11 декабря" in hoy and "Сегодня есть занятие. " in hoy and "presente</span> теперь в «уверенно»" in hoy
+    assert "Дней с занятиями за неделю</span><span class=\"ru\"></span><span class=\"v\">3 из 7" in hoy
+    assert '<span class="k">Подряд</span><span class="ru"></span><span class="v">3 дня</span>' in hoy
+    s["perfil"]["trato"] = "vy"
+    vy = render.dashboard_html(ctx, d, cur_sint)
+    assert any(f in vy for f in render.ELOGIO["vy"]) and "Скажи " not in vy and "Скажите репетитору" in vy
+    assert render.dashboard_html(ctx, d, cur_sint) == vy   # похвала выбирается от даты, без случайности
+    d.vocab["repasos"], s["clases"], s["temas"]["presente"]["res"] = [], s["clases"][:1], []   # одно занятие 9-го: серии нет, о пропуске ни слова
+    hoy = render.dashboard_html(ctx, d, cur_sint).split('<section id="hoy">')[1].split("</section>")[0]
+    assert "Последнее - 9 декабря" in hoy and "Подряд" not in hoy and "пропуст" not in hoy and "прерв" not in hoy
+
+
+def test_q_como_js():
+    assert render._q("Ser/estar: ¿qué?") == "ser estar que" and render._q("Ёжик_Á") == "ежик a"
