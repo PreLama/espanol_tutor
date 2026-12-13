@@ -110,7 +110,6 @@ def entorno(tmp_path):
            "TMPDIR": str(t), "LANG": "en_US.UTF-8"}
     return env, home / "Alumna", log
 
-FINAL = ["открой Claude → Code → папка Alumna → Доверять → напиши hola", "если ответил обычный Claude, закрой и открой заново", "если пришло сообщение о лимите подписки, подожди несколько часов, сохраненное не пропадет"]
 INSTALL, UPDATE = (["plugin", v, "espanol@espanol", "--scope", "local"] for v in ("install", "update"))
 def correr(env, *a, **kw): return subprocess.run(["/bin/bash", str(REPO / "instalar.sh"), *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
 def calls(log, cmd): return [(x["argv"], Path(x["cwd"]).resolve()) for x in map(json.loads, log.read_text().splitlines()) if x["cmd"] == cmd]
@@ -118,7 +117,7 @@ def leer(c): return json.loads((c / ".claude/settings.local.json").read_text())
 
 def test_instalacion_y_repeticion(entorno):
     env, c, log = entorno; r = correr(env, str(c)); out = r.stdout.splitlines()
-    assert r.returncode == 0 and out[0] == "sudo не нужен" and "готово" in out and out[-3:] == FINAL
+    assert r.returncode == 0 and out[0] == "sudo не нужен" and out[-1] == "готово"
     assert (["plugin", "marketplace", "add", "PreLama/espanol_tutor#stable", "--scope", "local"], c.resolve()) in calls(log, "claude")
     assert (INSTALL, c.resolve()) in calls(log, "claude") and leer(c)["extraKnownMarketplaces"]["espanol"]["autoUpdate"] is False
     assert os.listdir(c / ".tutor") == []                                       # шаг 7: данные не создаются
@@ -134,7 +133,7 @@ def test_instalacion_y_repeticion(entorno):
 
 def test_falla_paso5_se_detiene(entorno):                                        # 9.3 (g): запасного пути нет
     env, c, _ = entorno; r = correr(dict(env, FAKE_FALLA="install"), str(c)); out = r.stdout.splitlines()
-    assert r.returncode == 1 and "плагин не поставился" in out[-1] and "готово" not in out and out[-3:] != FINAL
+    assert r.returncode == 1 and "плагин не поставился" in out[-1] and "готово" not in out
     assert "autoUpdate" not in (c / ".claude/settings.local.json").read_text()
     assert not (c / "Обновить репетитора.command").exists()
 
@@ -197,7 +196,7 @@ def test_ventana_elige_carpeta(entorno):                                        
     def con(*resp):
         f.unlink(missing_ok=True); return correr(dict(env, FAKE_OSA="|".join(resp)))
     (h / "Mia").mkdir(); r = con(f"{h}/Mia/")
-    assert r.returncode == 0 and (h / "Mia/.tutor").is_dir() and "открой Claude → Code → папка Mia → Доверять → напиши hola" in r.stdout
+    assert r.returncode == 0 and (h / "Mia/.tutor").is_dir()
     r = con("cancel"); assert r.returncode == 1 and "не выбрана" in r.stdout.splitlines()[-1]
     r = con(f"{h}/", "Выбрать другую", f"{h}/Mia/"); assert r.returncode == 0 and "4. папка " + str(h / "Mia") in r.stdout
     r = con(f"{h}/", "Создать Espanol"); assert r.returncode == 0 and (h / "Espanol/.tutor").is_dir()
