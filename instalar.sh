@@ -189,8 +189,10 @@ function sub_all(s, k, v,   o, i) { o = ""; while ((i = index(s, k)) > 0) { o = 
     "$A/templates/actualizar.command" >"$B" && chmod +x "$B" || fallo "7. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
 echo "7. кнопка «Обновить репетитора» в папке"
 M="$CARPETA/Памятки"
-mkdir -p "$M" && cp "$A/guias/instalar.html" "$M/Установка и обновление.html" \
-    && cp "$A/guias/frases.html" "$M/Что говорить репетитору.html" && cp "$A/guias/anki.html" "$M/Anki.html" \
+# старые имена без номеров (до нумерации) убираются, чтобы не было двух копий
+mkdir -p "$M" && rm -f "$M/Установка и обновление.html" "$M/Что говорить репетитору.html" "$M/Anki.html" \
+    && cp "$A/guias/1-instalar.html" "$M/1. Установка и обновление.html" \
+    && cp "$A/guias/2-frases.html" "$M/2. Что говорить репетитору.html" && cp "$A/guias/3-anki.html" "$M/3. Anki.html" \
     || fallo "8. памятки не записались: проверь, что папка $CARPETA доступна для записи"
 echo "8. памятки в папке Памятки"
 

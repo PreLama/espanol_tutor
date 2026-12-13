@@ -29,6 +29,7 @@ code { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 .ui { padding: 0 5px; border-radius: 4px; background: var(--code); font-weight: 600; }
 .say { display: inline-block; padding: 2px 10px; border-radius: 12px 12px 12px 3px; background: var(--acc-bg);
   color: var(--txt); font-weight: 500; }
+.say::before { content: '"'; } .say::after { content: '"'; }
 .cmd { display: flex; gap: 8px; align-items: stretch; margin: 12px 0; }
 .cmd pre { flex: 1; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--code);
   font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
@@ -39,6 +40,16 @@ code { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 16px; }
 td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-top: 1px solid var(--line); }
 .mut { color: var(--mut); font-size: 15px; }
+footer { margin: 24px 0 8px; text-align: center; }
+a { color: var(--acc); }
+.ico { width: 24px; height: 24px; vertical-align: -6px; }
+.tg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; fill: currentColor; }
+.tg path { fill: var(--bg); }
+.term { margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code); }
+.term-bar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+.term-bar i { width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
+.term-bar b { flex: 1; margin-right: 54px; text-align: center; font-size: 14px; font-weight: 600; color: var(--mut); }
+.term pre { margin: 0; padding: 12px 14px; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 @media (max-width: 520px) { .cmd { flex-direction: column; } }
 @media print {
   :root { --bg: #fff; --card: #fff; --txt: #1d1d1f; --mut: #6e6e73; --line: #e3e1dc; --acc: #c2410c; --acc-bg: #fff1e8;
@@ -55,17 +66,17 @@ td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-
 <body>
 <main>
 <h1>Что говорить репетитору</h1>
-<p class="lead">Пиши как человеку, своими словами. Вот подсказки.</p>
+<p class="lead">Пиши ему как живому человеку, своими словами.</p>
 
 <section>
 <h2>После урока</h2>
-<div class="cards"><div class="card"><span class="say">Сегодня было <span lang="es">indefinido</span> и слово <span lang="es">billete</span></span><p>запишет урок и потом даст задания по нему</p></div><div class="card"><span class="say">Мы на юните 5</span><p>запомнит, где ты в учебнике</p></div><div class="card"><span class="say">[фото страницы]</span><p>разберет фото и запишет после твоего «да»</p></div></div>
+<div class="cards"><div class="card"><span class="say">Сегодня было <span lang="es">indefinido</span> и слово <span lang="es">billete</span></span><p>запишет урок и потом даст задания по нему</p></div><div class="card"><span class="say">Мы на юните 5</span><p>запомнит, где ты в учебнике</p></div><div class="card"><span class="say">[фото страницы]</span><p>разберет фото и запишет после твоего "да"</p></div></div>
 </section>
 
 <section>
 <h2>Тренировка</h2>
 <div class="cards"><div class="card"><span class="say">Дай упражнения</span><p>сам выберет, что тебе полезно</p></div><div class="card"><span class="say">Потренируем <span lang="es">por</span> и <span lang="es">para</span></span><p>задания на одну тему</p></div><div class="card"><span class="say">Не понял <span lang="es">ser</span> и <span lang="es">estar</span></span><p>объяснит понятно и с примерами</p></div></div>
-<p class="mut">Отвечай на задания одним сообщением, по номерам.</p>
+<p class="mut">Отвечай на все задания одним сообщением, по номерам: так тебе быстрее.</p>
 </section>
 
 <section>
@@ -75,13 +86,14 @@ td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-
 
 <section>
 <h2>Прогресс и настройки</h2>
-<div class="cards"><div class="card"><span class="say">Как мой прогресс?</span><p>коротко: что уже уверенно, что тренируем</p></div><div class="card"><span class="say">Открой панель</span><p>страница с темами и словарем</p></div><div class="card"><span class="say">Больше испанского</span><p>будет объяснять больше по-испански</p></div><div class="card"><span class="say">Смени режим словаря на anki</span><p>слова уйдут в Anki, см. памятку «Anki»</p></div></div>
+<div class="cards"><div class="card"><span class="say">Как мой прогресс?</span><p>коротко: что уже уверенно, что тренируем</p></div><div class="card"><span class="say">Открой панель</span><p>страница с темами и словарем</p></div><div class="card"><span class="say">Больше испанского</span><p>будет объяснять больше по-испански</p></div><div class="card"><span class="say">Смени режим словаря на anki</span><p>слова уйдут в Anki, см. памятку "3. Anki"</p></div></div>
 </section>
 
 <section>
 <h2>Если что-то не так</h2>
-<div class="cards"><div class="card"><span class="say">По-моему, тут верно</span><p>перепроверит себя. Если учитель говорит иначе, верь учителю</p></div><div class="card"><span class="say">Что-то сломалось</span><p>проверит себя и скажет, что делать</p></div><div class="card"><span class="say">Сообщить о проблеме</span><p>составит отзыв владельцу, ты проверишь его и отправишь в форме</p></div></div>
+<div class="cards"><div class="card"><span class="say">По-моему, тут верно</span><p>перепроверит себя. Если твой учитель говорит иначе, верь учителю</p></div><div class="card"><span class="say">Что-то сломалось</span><p>проверит себя и скажет, что делать</p></div><div class="card"><span class="say">Сообщить о проблеме</span><p>составит отзыв владельцу, ты проверишь его и отправишь в форме</p></div></div>
 </section>
 </main>
+<footer class="mut">© 2026 Pretty Lama · MIT License · <a href="https://t.me/pretty_lama"><svg class="tg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"/><path d="M5.5 11.8l11.6-4.5c.5-.2 1 .1.8.9l-2 9.3c-.1.6-.5.8-1 .5l-3-2.2-1.5 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5c.2-.2 0-.3-.4-.1l-6.9 4.3-3-.9c-.6-.2-.7-.6.2-.9z"/></svg>@pretty_lama</a></footer>
 </body>
 </html>

@@ -122,7 +122,7 @@ def test_instalacion_y_repeticion(entorno):
     assert (["plugin", "marketplace", "add", "PreLama/espanol_tutor#stable", "--scope", "local"], c.resolve()) in calls(log, "claude")
     assert (INSTALL, c.resolve()) in calls(log, "claude") and leer(c)["extraKnownMarketplaces"]["espanol"]["autoUpdate"] is False
     assert os.listdir(c / ".tutor") == []                                       # шаг 7: данные не создаются
-    assert sorted(os.listdir(c / "Памятки")) == ["Anki.html", "Установка и обновление.html", "Что говорить репетитору.html"]
+    assert sorted(os.listdir(c / "Памятки")) == ["1. Установка и обновление.html", "2. Что говорить репетитору.html", "3. Anki.html"]
     archivos = [c / ".claude/settings.local.json", c / ".claude/settings.local.json.bak", c / "CLAUDE.md", c / "Обновить репетитора.command"]
     antes = [f.read_bytes() for f in archivos]
     r = correr(env, str(c))

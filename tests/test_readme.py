@@ -22,9 +22,9 @@ GUIAS = REPO / "guias"
 
 def test_guias():   # их кладет установщик в «Памятки», на Anki ссылается знакомство
     t = {p.name: p.read_text(encoding="utf-8") for p in GUIAS.glob("*.html")}
-    assert sorted(t) == ["anki.html", "frases.html", "instalar.html"]
-    assert "2055492159" in t["anki.html"] and "смени режим словаря на anki" in t["anki.html"]
-    assert 'raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"</pre>' in t["instalar.html"]
+    assert sorted(t) == ["1-instalar.html", "2-frases.html", "3-anki.html"]
+    assert "2055492159" in t["3-anki.html"] and "смени режим словаря на anki" in t["3-anki.html"]
+    assert 'raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"</pre>' in t["1-instalar.html"]
     estilo = {re.search(r"<style>.*?</style>", x, re.S).group() for x in t.values()}
     assert len(estilo) == 1                                                     # один вид у всех памяток
     for x in t.values():

@@ -29,6 +29,7 @@ code { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 .ui { padding: 0 5px; border-radius: 4px; background: var(--code); font-weight: 600; }
 .say { display: inline-block; padding: 2px 10px; border-radius: 12px 12px 12px 3px; background: var(--acc-bg);
   color: var(--txt); font-weight: 500; }
+.say::before { content: '"'; } .say::after { content: '"'; }
 .cmd { display: flex; gap: 8px; align-items: stretch; margin: 12px 0; }
 .cmd pre { flex: 1; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--code);
   font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
@@ -39,6 +40,16 @@ code { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: va
 table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 16px; }
 td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-top: 1px solid var(--line); }
 .mut { color: var(--mut); font-size: 15px; }
+footer { margin: 24px 0 8px; text-align: center; }
+a { color: var(--acc); }
+.ico { width: 24px; height: 24px; vertical-align: -6px; }
+.tg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; fill: currentColor; }
+.tg path { fill: var(--bg); }
+.term { margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code); }
+.term-bar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+.term-bar i { width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
+.term-bar b { flex: 1; margin-right: 54px; text-align: center; font-size: 14px; font-weight: 600; color: var(--mut); }
+.term pre { margin: 0; padding: 12px 14px; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 @media (max-width: 520px) { .cmd { flex-direction: column; } }
 @media print {
   :root { --bg: #fff; --card: #fff; --txt: #1d1d1f; --mut: #6e6e73; --line: #e3e1dc; --acc: #c2410c; --acc-bg: #fff1e8;
@@ -55,38 +66,39 @@ td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-
 <body>
 <main>
 <h1>Слова в Anki</h1>
-<p class="lead">Anki - бесплатная программа с карточками. Она сама напоминает, какие слова пора повторить. Можно и на телефоне. Подключать не обязательно: слова повторяются и в чате.</p>
+<p class="lead">Anki - бесплатная программа с карточками. Она сама напоминает, какие слова пора повторить. Можно и на телефоне. Подключать не обязательно: если тебе так удобнее, повторяй слова прямо в чате.</p>
 
 <section>
 <h2><span class="n">1</span>Поставь Anki</h2>
-<p>Скачай с сайта <b>apps.ankiweb.net</b> и перетащи в «Программы».</p>
+<p>Скачай с сайта <b>apps.ankiweb.net</b> и перетащи в "Программы".</p>
 </section>
 
 <section>
 <h2><span class="n">2</span>Добавь AnkiConnect</h2>
-<p>В Anki: <b>Инструменты → Дополнения → Получить дополнения</b>, вставь код:</p>
+<p>В Anki открой меню <b>Инструменты</b>, пункт <b>Дополнения</b>, нажми <b>Получить дополнения</b> и вставь код:</p>
 <div class="cmd"><pre id="codigo">2055492159</pre><button type="button" data-copy="codigo" aria-live="polite">Копировать</button></div>
 <p>Нажми OK и перезапусти Anki.</p>
+<p class="mut">Или попроси репетитора: <span class="say">поставь AnkiConnect</span>.</p>
 </section>
 
 <section>
 <h2><span class="n">3</span>Скажи репетитору</h2>
 <p>Anki открыта? Напиши <span class="say">смени режим словаря на anki</span> и ответь <span class="say">да</span>.</p>
-<p><span class="ok">Готово!</span> Слова с уроков будут сами появляться в колоде Espanol.</p>
-<p class="mut">Anki закрыта во время урока - не страшно, слова дойдут позже.</p>
+<p><span class="ok">Готово!</span> Слова с уроков будут сами появляться в твоей колоде Espanol.</p>
+<p class="mut">Anki закрыта во время урока? Не страшно! Слова дойдут позже.</p>
 </section>
 
 <section>
 <h2>Как повторять</h2>
-<p>Видишь слово - вспомни перевод - нажми <b class="ui">Показать ответ</b> - оцени себя честно:</p>
+<p>Видишь слово - вспомни перевод - нажми <b class="ui">Показать ответ</b> (<span lang="en">Show Answer</span>) - оцени себя честно:</p>
 <table>
   <thead><tr><th>Кнопка</th><th>Когда нажимать</th></tr></thead>
-  <tr><td><b class="ui">Снова</b></td><td>не вспомнил</td></tr>
-  <tr><td><b class="ui">Трудно</b></td><td>вспомнил с трудом</td></tr>
-  <tr><td><b class="ui">Хорошо</b></td><td>вспомнил, обычная кнопка</td></tr>
-  <tr><td><b class="ui">Легко</b></td><td>знаю отлично</td></tr>
+  <tr><td><b class="ui">Снова</b> <span class="mut" lang="en">Again</span></td><td>не вспомнил</td></tr>
+  <tr><td><b class="ui">Трудно</b> <span class="mut" lang="en">Hard</span></td><td>вспомнил с трудом</td></tr>
+  <tr><td><b class="ui">Хорошо</b> <span class="mut" lang="en">Good</span></td><td>вспомнил, обычная кнопка</td></tr>
+  <tr><td><b class="ui">Легко</b> <span class="mut" lang="en">Easy</span></td><td>знаю отлично</td></tr>
 </table>
-<p class="mut">Слова, которые часто забываются, репетитор заметит и вставит в задания.</p>
+<p class="mut">Слова, которые ты часто забываешь, репетитор заметит и вставит в задания.</p>
 </section>
 
 <section>
@@ -96,18 +108,19 @@ td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-
   <li>В Anki на Mac нажми <b class="ui">Синхронизировать</b> и войди.</li>
   <li>На телефоне: iPhone - AnkiMobile (платная) или бесплатно сайт ankiweb.net в Safari; Android - AnkiDroid (бесплатно). Войди в тот же аккаунт.</li>
 </ol>
-<p class="mut">Повторил на телефоне - открой Anki на Mac, чтобы репетитор увидел результат.</p>
+<p class="mut">Повторил на телефоне? Открой потом Anki на Mac, чтобы репетитор увидел твой результат.</p>
 </section>
 
 <section>
 <h2>Полезное</h2>
 <ul>
-  <li>Внутри колоды слова разложены по темам: можно учить только «Еду» или «Путешествия».</li>
-  <li>Все глаголы разом: <b>Инструменты → Создать фильтрованную колоду</b>, в поиске <code>deck:Espanol tag:verbo</code>. Если колода у тебя называется иначе, подставь свое имя вместо <code>Espanol</code>.</li>
+  <li>Внутри колоды слова разложены по темам: можешь учить только "Еду" или "Путешествия".</li>
+  <li>Все глаголы разом: меню <b>Инструменты</b>, пункт <b>Создать фильтрованную колоду</b>, в поиске <code>deck:Espanol tag:verbo</code>. Если колода у тебя называется иначе, подставь свое имя вместо <code>Espanol</code>.</li>
   <li>Передумал? Напиши <span class="say">смени режим словаря на обычный</span>.</li>
 </ul>
 </section>
 </main>
+<footer class="mut">© 2026 Pretty Lama · MIT License · <a href="https://t.me/pretty_lama"><svg class="tg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"/><path d="M5.5 11.8l11.6-4.5c.5-.2 1 .1.8.9l-2 9.3c-.1.6-.5.8-1 .5l-3-2.2-1.5 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5c.2-.2 0-.3-.4-.1l-6.9 4.3-3-.9c-.6-.2-.7-.6.2-.9z"/></svg>@pretty_lama</a></footer>
 <script>
 for (const b of document.querySelectorAll("[data-copy]")) {
   b.addEventListener("click", () => {
