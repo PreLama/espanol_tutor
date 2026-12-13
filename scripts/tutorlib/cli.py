@@ -11,7 +11,7 @@ from tutorlib.ctx import Config, Ctx, make_ctx
 from tutorlib.codigos import BAD_CALL, INTERNAL, TutorError, log_failure
 
 _SUBCOMMANDS: dict[str, Callable] = {}
-COMMAND_MODULES: tuple[str, ...] = ("tutorlib.temas", "tutorlib.perfil", "tutorlib.errores", "tutorlib.vocab", "tutorlib.clase", "tutorlib.render", "tutorlib.estado", "tutorlib.anki", "tutorlib.reporte")
+COMMAND_MODULES: tuple[str, ...] = ("tutorlib.temas", "tutorlib.perfil", "tutorlib.errores", "tutorlib.vocab", "tutorlib.clase", "tutorlib.render", "tutorlib.estado", "tutorlib.anki", "tutorlib.reporte", "tutorlib.libros")
 
 
 def register(name: str, setup: Callable[[argparse._SubParsersAction], None]) -> None:

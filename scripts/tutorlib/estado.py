@@ -4,7 +4,7 @@ import json
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-from tutorlib import anki, cli, curriculum, dias, errores, lexico, novedades, perfil, store, temas, vocab
+from tutorlib import anki, cli, curriculum, dias, errores, lexico, libros, novedades, perfil, store, temas, vocab
 from tutorlib.codigos import INTERNAL, TutorError, log_failure, log_path
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
@@ -260,6 +260,8 @@ def compacto(ctx, d, cur=None, avisos=None) -> str:
     sm = sum(lexico.sin_marcar(w) for w in d.vocab["palabras"])
     if sm:
         out.append(f"Слов без темы: {sm}")
+    if libros.existe(ctx.root):
+        out.append("Библиотека: есть")
     out += checks(ctx) if avisos is None else avisos
     return "\n".join(out)
 
