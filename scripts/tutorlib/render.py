@@ -55,54 +55,55 @@ CSS = """:root { color-scheme: dark;
   --txt: #18181b; --soft: #3a3a40; --mut: #5b5b63; --faint: #626269; --seg: #babac2;
   --accent: #274fdd; --good: #286a3f; --warm: #9a5600; --on-fill: #ffffff; --nuevo: #f7f7f7; } }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px; background: var(--s0); color: var(--txt);
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-main { position: relative; max-width: 880px; margin: 0 auto; background: var(--s1); border: 1px solid var(--line); border-radius: 8px;
+body { margin: 0; padding: 24px 16px; background: var(--s0); color: var(--txt);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { position: relative; max-width: 960px; margin: 0 auto; background: var(--s1); border: 1px solid var(--line); border-radius: 8px;
   overflow: hidden; }
-header { padding: 12px; border-bottom: 1px solid var(--line); }
-h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; line-height: 1.2; }
-.meta { margin: 0; color: var(--mut); font-size: 11px; }
-h2, h3, summary { margin: 0; padding: 0 12px; min-height: 30px; display: flex; align-items: center; gap: 12px;
+header { padding: 16px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; line-height: 1.2; }
+.meta { margin: 0; color: var(--mut); font-size: 13px; }
+.intro { margin: 12px 0 0; padding: 12px 16px; border-radius: 4px; background: var(--s2); }
+h2, h3, summary { margin: 0; padding: 0 16px; min-height: 38px; display: flex; align-items: center; gap: 12px;
   background: var(--group); border-bottom: 1px solid var(--line); color: var(--mut);
-  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .4px; text-transform: uppercase; }
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .4px; text-transform: uppercase; }
 summary { cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "+"; width: 8px; }
 details[open] > summary::before { content: "-"; }
 summary .n { margin-left: auto; text-transform: none; letter-spacing: 0; }
-details details > summary { padding-left: 24px; background: var(--s1); }
-.row { display: grid; grid-template-columns: minmax(140px, 32%) 1fr auto; gap: 0 12px; align-items: center;
-  min-height: 24px; padding: 3px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+details details > summary { padding-left: 32px; background: var(--s1); }
+.row { display: grid; grid-template-columns: minmax(180px, 34%) 1fr auto; gap: 0 16px; align-items: center;
+  min-height: 36px; padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .row .k { color: var(--soft); }
 .row .ru { color: var(--mut); }
 .row.nuevo .k { color: var(--mut); }
 @media (max-width: 560px) { .row { grid-template-columns: 1fr auto; } .row .ru { grid-row: 2; grid-column: 1; } }
-.row .v { white-space: nowrap; font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: right; }
-.hint { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--mut); font-size: 12px; }
-.msg { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.bar { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-progress { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 4px; border: none;
+.row .v { white-space: nowrap; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; text-align: right; }
+.hint { margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--mut); font-size: 15px; }
+.msg { margin: 0; padding: 14px 16px; font-size: 17px; border-bottom: 1px solid var(--line); }
+.bar { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+progress { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; border: none;
   border-radius: 2px; background: var(--seg); }
 progress::-webkit-progress-bar { background: var(--seg); border-radius: 2px; }
 progress::-webkit-progress-value { background: var(--accent); border-radius: 2px; }
 progress::-moz-progress-bar { background: var(--accent); }
-progress.mini { display: inline-block; width: 64px; vertical-align: middle; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line);
+progress.mini { display: inline-block; width: 80px; vertical-align: middle; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line);
   margin: 0; list-style: none; }
-.chip { display: inline-flex; align-items: center; min-height: 18px; padding: 0 6px; border-radius: 2px; white-space: nowrap;
-  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .4px; text-transform: uppercase;
+.chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 2px; white-space: nowrap;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .4px; text-transform: uppercase;
   border: 1px solid var(--line-strong); }
-.chips .chip { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.chips .chip { text-transform: none; letter-spacing: 0; font-size: 13px; }
 .st-nuevo { background: var(--nuevo); color: var(--mut); }
 .st-visto { background: var(--s2); color: var(--soft); }
 .st-practicando { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
 .st-dominado { background: var(--good); color: var(--on-fill); border-color: var(--good); }
-.pie { display: flex; align-items: center; gap: 16px; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.pie svg { width: 84px; height: 84px; flex: none; }
+.pie { display: flex; align-items: center; gap: 20px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.pie svg { width: 112px; height: 112px; flex: none; }
 .pie circle { fill: none; stroke-width: 6; }
 .pie text { fill: var(--txt); font: 7px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.pie ul { margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--soft); }
-.sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+.pie ul { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.7; color: var(--soft); }
+.sw { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
 circle.g-pista { stroke: var(--seg); }
 circle.g-dominado { stroke: var(--good); }
 circle.g-practicando { stroke: var(--accent); }
@@ -116,19 +117,19 @@ circle.g-dificil { stroke: var(--warm); }
 .sw.g-dificil { background: var(--warm); }
 .tab-in { position: absolute; opacity: 0; pointer-events: none; }
 .tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
-.tabs label { padding: 8px 12px; cursor: pointer; color: var(--mut); border-bottom: 2px solid var(--s1); }
+.tabs label { padding: 12px 16px; font-size: 16px; cursor: pointer; color: var(--mut); border-bottom: 2px solid var(--s1); }
 .panel { display: none; }
 """ + _TAB_CSS + """
 summary:focus-visible, .buscar:focus-visible, .filtros select:focus-visible, .filtros input:focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px; }
-.buscar { display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 6px 8px; border-radius: 4px;
+.buscar { display: block; width: calc(100% - 32px); margin: 12px 16px; padding: 8px 12px; border-radius: 4px;
   border: 1px solid var(--ctl); background: var(--s2); color: var(--txt); font: inherit; }
 .row[hidden], details[hidden] { display: none; }
-.filtros { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 8px; border-bottom: 1px solid var(--line);
-  color: var(--mut); font-size: 12px; align-items: center; }
-.filtros select { padding: 4px; border-radius: 4px; border: 1px solid var(--ctl); background: var(--s2);
+.filtros { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; border-bottom: 1px solid var(--line);
+  color: var(--mut); font-size: 15px; align-items: center; }
+.filtros select { padding: 6px; border-radius: 4px; border: 1px solid var(--ctl); background: var(--s2);
   color: var(--txt); font: inherit; max-width: 100%; }
-.row .v .tags { color: var(--faint); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: normal; }
+.row .v .tags { color: var(--faint); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: normal; }
 @media print { .tab-in, .tabs, .buscar, .filtros { display: none; } .panel { display: block; } }"""
 # единственный скрипт: вкладки и поиск. Данных ученика в нем нет, строки уже экранированы.
 # norm совпадает с _q на Python: без ударений, U+0451 = е, знаки препинания - пробел
@@ -402,8 +403,6 @@ def _tab_hoy(v: _Vista) -> list[str]:
         filas.append(("Подряд", f"рекорд {_plural(record, ('день', 'дня', 'дней'))}" if record > n else "",
                       _plural(n, ("день", "дня", "дней"))))
     out += _rows(filas)
-    if not activos:
-        out.append(v.di("hola"))
     out.append("</section>")
 
     # Уровень: кольцо тем уровня по статусам, порог перехода (5.3)
@@ -623,6 +622,9 @@ def dashboard_html(ctx, d, cur, mapa=None, pal=None) -> str:
            f"<h1>{e(p.get('nombre') or 'Прогресс')}</h1>", f'<p class="meta">Обновлено {when}</p>']
     if p.get("objetivos"):
         out.append(f'<p class="meta">Цели: {e(", ".join(OBJ_RU.get(o, o) for o in p["objetivos"]))}</p>')
+    if not _dias_activos(ctx, d):
+        out.append(f'<p class="intro">Здесь будет {"ваш" if v.vy else "твой"} прогресс: что повторить сегодня, темы по уровням, '
+                   f'частые ошибки и словарь. Пока занятий не было - {"скажите" if v.vy else "скажи"} репетитору «hola».</p>')
     out.append("</header>")
     # radio стоят до .tabs и панелей: на этом держится селектор ~
     out += [f'<input type="radio" name="tab" id="tab-{k}" class="tab-in"{" checked" if i == 0 else ""}>' for i, (k, _) in enumerate(TABS)]
