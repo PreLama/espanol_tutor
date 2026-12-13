@@ -81,6 +81,11 @@ def test_fecha_del_futuro_es_vieja(instalado, tdir):   # сбой часов н�
 def test_nota_por_cfg(instalado):
     instalado.cfg = dataclasses.replace(instalado.cfg, NOTA_MAX=5)
     assert novedades.nota_local(instalado) == "Новое"
+@pytest.mark.parametrize("texto", [None, "# Что нового\n\nбез записей\n", "# Что нового\n\n## 2026-12-12\n\n"])
+def test_nota_sin_novedades(instalado, texto):   # нет файла, нет записи, пустая запись: без заметки и без падения
+    f = instalado.plugin / "NOVEDADES.md"
+    f.unlink() if texto is None else f.write_text(texto)
+    assert novedades.nota_local(instalado) is None
 def test_en_cache(ctx, tmp_path):
     ctx.plugin = tmp_path / "plugins/cache/espanol/espanol/1.0.0"
     assert novedades.en_cache(ctx) and novedades._version(ctx) is None   # в кеше, но не каталог SHA

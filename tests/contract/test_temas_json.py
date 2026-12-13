@@ -1,4 +1,4 @@
-# tests/test_temas_json.py
+# tests/contract/test_temas_json.py
 import json, re, subprocess
 import pytest
 from tutorlib import curriculum

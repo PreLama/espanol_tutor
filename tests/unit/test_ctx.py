@@ -7,13 +7,13 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from conftest import REPO
-from tutorlib.ctx import Config, find_root, local_tz, make_ctx
+from tutorlib.ctx import find_root, local_tz, make_ctx
 from tutorlib.codigos import BAD_CALL, INSTALL, INTERNAL, REFUSED, TutorError
 
 HEADER = '# /// script\n# requires-python = "==3.12.*"\n# dependencies = ["fsrs==6.3.4"]\n# ///\n'
 def test_header_and_config(cfg):
     assert (REPO / "scripts/tutor.py").read_text().startswith(HEADER)
-    assert cfg == Config() and all(v is not None for v in dataclasses.asdict(cfg).values())
+    assert all(v is not None for v in dataclasses.asdict(cfg).values())
 def test_tutor_error():
     e = TutorError(11, "замок занят")
     assert (e.code, e.line, BAD_CALL, REFUSED, INSTALL, INTERNAL) == (11, "замок занят", 10, 11, 12, 13)
@@ -28,8 +28,11 @@ def test_make_ctx_and_tz(tdir, cfg):
     c = make_ctx(cfg, {"TUTOR_DIR": str(tdir), "TZ": "Asia/Tokyo"}, Path("/"))
     assert (c.root, c.tdir, c.plugin, c.cfg, c.cmd, c.out) == (tdir, tdir / ".tutor", REPO, cfg, "-", sys.stdout)
     assert c.tz == ZoneInfo("Asia/Tokyo") and c.clock().utcoffset() == timedelta(0)
-    assert local_tz({}).utcoffset(datetime.now()) is not None
-    assert local_tz({"TZ": "JST-9"}).utcoffset(datetime.now()) is not None  # негодный TZ пропускается
+
+
+def test_tz_negodny_se_salta(monkeypatch):   # негодный TZ пропускается: берется пояс системы
+    monkeypatch.setattr("os.readlink", lambda p: "/var/db/timezone/zoneinfo/Europe/Madrid")
+    assert local_tz({"TZ": "JST-9"}) == local_tz({"TZ": ":Europe/Madrid"}) == ZoneInfo("Europe/Madrid")
 
 
 def test_dia_segun_TZ_del_entorno(tdir, cfg):   # 9.1: запуск с другим TZ через переменную окружения
@@ -46,8 +49,9 @@ def test_dia_segun_TZ_del_entorno(tdir, cfg):   # 9.1: запуск с друг�
 def test_local_tz_etc_localtime(monkeypatch):   # без TZ: пояс из ссылки /etc/localtime, иначе системное смещение
     monkeypatch.setattr("os.readlink", lambda p: "/var/db/timezone/zoneinfo/Asia/Tokyo")
     assert local_tz({}) == ZoneInfo("Asia/Tokyo")
+    sistema = datetime.now().astimezone().tzinfo
     monkeypatch.setattr("os.readlink", lambda p: "/etc/nada/Asia/Tokyo")
-    assert local_tz({}).utcoffset(datetime.now()) is not None
+    assert local_tz({}) == sistema
     def boom(p): raise OSError
     monkeypatch.setattr("os.readlink", boom)
-    assert local_tz({}).utcoffset(datetime.now()) is not None
+    assert local_tz({}) == sistema

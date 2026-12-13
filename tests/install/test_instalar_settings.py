@@ -70,6 +70,16 @@ def test_nota_de_aislamiento_rota_una_linea(tmp_path, capsys, nota):
     poner(tmp_path, "{}")
     p(tmp_path, "espanol-aislado.json").write_text(nota)
     assert run(str(tmp_path)) == 1 and "espanol-aislado.json поврежден" in capsys.readouterr().out
+@pytest.mark.parametrize("ajeno", [[], {"extraKnownMarketplaces": []}, {"extraKnownMarketplaces": {"espanol": 1}},
+                                   {"enabledPlugins": []}, {"permissions": []}, {"permissions": {"allow": "x"}},
+                                   {"permissions": {"deny": {}}}])
+def test_forma_ajena_no_se_toca(tmp_path, capsys, ajeno):   # чужие настройки другой формы: отказ одной строкой, файл цел
+    poner(tmp_path, json.dumps(ajeno))
+    antes = p(tmp_path).read_bytes()
+    assert run(str(tmp_path)) == 1 and len(capsys.readouterr().out.strip().splitlines()) == 1
+    assert p(tmp_path).read_bytes() == antes and not p(tmp_path, "settings.local.json.bak").exists()
+def test_plugins_no_lista():
+    with pytest.raises(ValueError): ins.merge({}, "a/b", "stable", {"id": "x"})
 def test_claude_md_roto_una_linea(tmp_path, capsys):                             # M6: не traceback
     (tmp_path / "CLAUDE.md").write_bytes("привет".encode("cp1251"))
     assert run(str(tmp_path)) == 1 and "CLAUDE.md поврежден" in capsys.readouterr().out and not p(tmp_path).exists()

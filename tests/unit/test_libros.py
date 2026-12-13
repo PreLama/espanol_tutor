@@ -87,6 +87,19 @@ def test_catalogo_roto(ctx, run, ru_line):
     ru_line(run("libro", "lista")[1], 10)
 
 
+@pytest.mark.parametrize("argv, frase", [(["unidad", "9"], "книги 9 нет"), (["unidad", "zzz"], "книга не найдена"),
+                                         (["unidad", "uno", "7"], "юнита 7 нет"), (["pagina", "1", "99"], "страницы 99 нет")])
+def test_referencias_malas(biblio, run, ru_line, argv, frase):   # неверный номер или название: код 10 и подсказка, не traceback
+    code, out = run("libro", *argv)
+    assert code == 10 and frase in ru_line(out, 10)
+
+
+def test_catalogo_sin_lista(ctx, run, ru_line):
+    (ctx.root / "libros").mkdir()
+    (ctx.root / "libros/catalogo.json").write_text('{"libros": {}}', encoding="utf-8")
+    assert "без списка libros" in ru_line(run("libro", "lista")[1], 10)
+
+
 def test_estado_dice_biblioteca(ctx, biblio):
     assert "Библиотека: есть" in estado.compacto(ctx, store.load(ctx))
     (biblio / "catalogo.json").unlink()
@@ -162,11 +175,13 @@ def test_agregar_scan_y_fusion(ctx, run, monkeypatch):
 
 @pytest.mark.parametrize("payload, frase", [({"titulo": "x"}, "ruta: обязательное поле"), ({**LIBRO, "ruta": "otro.pdf"}, "такого файла"),
                                             ({**LIBRO, "ruta": "../aula.pdf"}, "такого файла"), ({**LIBRO, "nivel": "Z9"}, "nivel"),
-                                            ({**LIBRO, "autor": "x"}, "неизвестное поле"), ({**LIBRO, "unidades": [{"titulo": "x"}]}, "unidades[0]")])
+                                            ({**LIBRO, "autor": "x"}, "неизвестное поле"), ({**LIBRO, "unidades": [{"titulo": "x"}]}, "unidades[0]"),
+                                            ({**LIBRO, "tipo": "novela"}, "tipo: допустимо"), ({**LIBRO, "unidades": "1-3"}, "нужен список"),
+                                            ([LIBRO], "нужен объект"), ("{ruta", "не разобран")])
 def test_agregar_rechaza(ctx, run, payload, frase):
     (ctx.root / "libros").mkdir()
     (ctx.root / "libros/aula.pdf").write_bytes(b"%PDF")
-    code, out = run("libro", "agregar", "--json", json.dumps(payload))
+    code, out = run("libro", "agregar", "--json", payload if isinstance(payload, str) else json.dumps(payload))
     assert code == 10 and frase in out and not (ctx.root / "libros/catalogo.json").exists()
 
 

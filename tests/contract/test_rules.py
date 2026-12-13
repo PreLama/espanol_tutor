@@ -1,8 +1,6 @@
 import dataclasses
 import json
 
-import pytest
-
 from conftest import REPO, carpeta_grande
 from tutorlib import estado, store
 from tutorlib.errores import SUBTIPOS
@@ -36,18 +34,10 @@ def test_bloque_regla_de_emergencia():
     t = (REPO / "templates/claude_md_block.md").read_text()
     assert FRASE in t and "кодом 12" in t and "нет правил репетитора" in t and "дословно" in t
     assert not any(l.startswith("- ") for l in t.splitlines())   # правила дает хук: их пересказ в блоке был дублем
-@pytest.mark.parametrize("rel", ["rules/tutor.md", "rules/tutor.json", "templates/claude_md_block.md",
-                                 *(str(p.relative_to(REPO)) for p in sorted(REPO.glob("skills/*/SKILL.md")))])
-def test_tipografia(rel):   # выбор билдера: без буквы е с точками и длинных тире
-    assert not set((REPO / rel).read_text()) & {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)}
-def test_contexto_cabe(ctx, cfg):
+def test_contexto_cabe(ctx, cfg):   # правила растут, а сводка состояния не должна резаться
     ctx = dataclasses.replace(ctx, plugin=REPO)
     carpeta_grande(ctx)
     out = json.loads(estado.hook(ctx, json.dumps({"hook_event_name": "SessionStart", "source": "startup"})))
     ac = out["hookSpecificOutput"]["additionalContext"]
     assert (REPO / "rules/tutor.md").read_text().rstrip() in ac and len(ac) < cfg.CONTEXT_MAX
-def test_estado_cabe_entero(ctx, cfg):   # правила растут, а сводка состояния не должна резаться
-    ctx = dataclasses.replace(ctx, plugin=REPO)
-    carpeta_grande(ctx)
-    out = json.loads(estado.hook(ctx, json.dumps({"hook_event_name": "SessionStart", "source": "startup"})))
-    assert estado.compacto(ctx, store.load(ctx)) in out["hookSpecificOutput"]["additionalContext"]
+    assert estado.compacto(ctx, store.load(ctx)) in ac

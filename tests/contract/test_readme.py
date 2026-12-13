@@ -1,12 +1,19 @@
 import re
+
+import pytest
+
 from conftest import REPO
 
 NOT_ALLOWED = {chr(0x451), chr(0x401), chr(0x2014), chr(0x2013)}      # типографика: без е с точками и длинных тире
 
 
-def test_tipografia_textos():
-    for p in [REPO / "README.md", REPO / "docs/propietario.md", REPO / "NOVEDADES.md", REPO / "AGENTS.md", REPO / "DISENO.md", *(REPO / "templates").glob("*")]:
-        assert not set(p.read_text(encoding="utf-8")) & NOT_ALLOWED, p.name
+TEXTOS = ["README.md", "docs/propietario.md", "NOVEDADES.md", "AGENTS.md", "DISENO.md", "rules/tutor.md", "rules/tutor.json",
+          *sorted(str(p.relative_to(REPO)) for g in ("templates/*", "skills/*/SKILL.md", "guias/*.html") for p in REPO.glob(g))]
+
+
+@pytest.mark.parametrize("rel", TEXTOS)
+def test_tipografia(rel):
+    assert not set((REPO / rel).read_text(encoding="utf-8")) & NOT_ALLOWED, rel
 
 
 def test_readme():
@@ -30,6 +37,6 @@ def test_guias():   # их кладет установщик в «Памятки
     estilo = {re.search(r"<style>.*?</style>", x, re.S).group() for x in t.values()}
     assert len(estilo) == 1                                                     # один вид у всех памяток
     for x in t.values():
-        assert not set(x) & NOT_ALLOWED and "http://" not in x and "<link" not in x
+        assert "http://" not in x and "<link" not in x
     copia = {re.search(r"<script>.*?</script>", x, re.S).group() for x in t.values() if "<script>" in x}
     assert len(copia) == 1 and all(x.count('data-copy="') == x.count('aria-live="polite"') for x in t.values())   # скрипт копирования один
