@@ -262,7 +262,7 @@ def test_documentos_del_plugin(cfg, PARSER, CUR_MIN):
     assert [f"{c.path}:{c.line}: {p}" for c in calls
             for p in check(c, PARSER, cur_real, CUR_MIN, CLASE_FORMA, cfg)] == []
 def test_archivos_del_contrato_existen():
-    skills = ["empezar", "clase", "explicar", "practicar", "repasar", "progreso", "ajustes"]
+    skills = ["empezar", "clase", "explicar", "practicar", "repasar", "progreso", "ajustes", "reportar"]
     req = ["rules/tutor.md", "templates/claude_md_block.md", "templates/actualizar.command", "hooks/session_start",
            "instalar.sh", "curriculum/temas.json", *(f"skills/{s}/SKILL.md" for s in skills)]
     assert [r for r in req if not (REPO / r).exists()] == []
