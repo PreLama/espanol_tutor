@@ -142,3 +142,150 @@ def test_prueba_abre_el_nivel(ctx, run, cur, monkeypatch):   # сдана - ур
     d = store.load(ctx); d.state['perfil']['prueba']['ok'] = 27; store.commit(ctx, d)
     assert run('perfil', 'set', 'nivel=A2')[0] == 0                         # 90%: хватает половины дней
     assert 'prueba' not in store.load(ctx).state['perfil']
+
+
+@pytest.fixture
+def cur_real():   # полный справочник: темам лесенки нужны группы и типы
+    from conftest import REPO
+    from tutorlib import curriculum
+    return curriculum.load(REPO / 'curriculum' / 'temas.json')
+
+
+def _lesenka(cur, nivel, *res, s=None):   # res - строки «уровень ok|f»; темы - первые из списка лесенки, как у репетитора
+    if s is None:
+        s = store.blank().state
+        if nivel:
+            s['perfil']['nivel'] = nivel
+    for r in res:
+        ls = perfil.lesenka(s, cur)
+        assert ls['sig'] == r.split()[0], (r, ls['sig'])
+        tid = ls['libres'][0]
+        n = len(ls['rows']) + 1
+        s['temas'].setdefault(tid, {'estado': 'nuevo', 'bases': [], 'res': []})['res'].append(
+            {'t': '2026-12-11T10:00:00Z', 'r': 'ok' if r.endswith('ok') else 'fallo', 'pl': True,
+             'q': 'x', 'k': 'x', 'a': 'x', 'n': n})   # одно время на все: порядок держит n
+    return perfil.lesenka(s, cur), s
+
+
+def B(lv, *oks):   # блок уровня: 'ok'/'f' по порядку
+    return [f'{lv} {x}' for x in oks]
+
+
+def test_lesenka_por_bloques(cur_real):   # 5 из 5 - выше, 0-2 - ниже, 3-4 - еще 3, из 8 сдан при 6; уровень один раз
+    ls, _ = _lesenka(cur_real, None)
+    assert (ls['sig'], ls['nivel']) == ('A2', None)                                 # курс не назван - с A2
+    ok5, f5 = ('ok',) * 5, ('f',) * 5
+    ls, _ = _lesenka(cur_real, 'A2', *B('A2', *ok5), *B('B1', 'ok', 'f', 'f', 'f', 'f'))
+    assert (ls['sig'], ls['nivel'], ls['pasa']) == (None, 'B1', {'A2': True, 'B1': False})
+    ls, _ = _lesenka(cur_real, 'A2', *B('A2', 'ok', 'ok', 'ok', 'f', 'f'))
+    assert (ls['sig'], ls['nivel']) == ('A2', None)                                 # 3 из 5 - дозапрос
+    assert perfil.lesenka_texto(ls).startswith('лесенка: задание 6, блок уровня A2 (6 из 8)') and 'итог' not in perfil.lesenka_texto(ls)
+    ls, _ = _lesenka(cur_real, 'A2', *B('A2', 'ok', 'ok', 'ok', 'f', 'f', 'ok', 'ok', 'ok'), *B('B1', *f5))
+    assert (ls['sig'], ls['nivel']) == (None, 'B1')                                 # 6 из 8 - сдан
+    ls, _ = _lesenka(cur_real, 'A2', *B('A2', 'ok', 'ok', 'ok', 'ok', 'f', 'f', 'f', 'f'), *B('A1', *ok5))
+    assert (ls['sig'], ls['nivel']) == (None, 'A2')                                 # 4 из 8 - не сдан, A1 сдан
+    ls, _ = _lesenka(cur_real, 'A1', *(x for lv in ('A1', 'A2', 'B1', 'B2') for x in B(lv, *ok5)))
+    assert (ls['sig'], ls['nivel'], len(ls['rows'])) == (None, 'B2', 20)           # все сданы - B2
+    ls, _ = _lesenka(cur_real, 'A2', *B('A2', *f5), *B('A1', *f5))
+    assert (ls['sig'], ls['nivel']) == (None, 'A1')
+    assert perfil.lesenka_texto(ls) == ('лесенка: закончена после 10 заданий, дальше рассказ, тема уровня A1; '
+                                        'итог: A1 (A2 не сдан 0 из 5, A1 не сдан 0 из 5)')
+
+
+def test_lesenka_escrito_decide_el_borde(cur_real):   # рассказ решает спорный блок и только между проверенными уровнями
+    ok5 = ('ok',) * 5
+    sp_f = ('ok', 'ok', 'ok', 'f', 'f', 'ok', 'ok', 'f')                    # 5 из 8 - не сдан, спорный
+    sp_ok = ('ok', 'ok', 'ok', 'f', 'f', 'ok', 'ok', 'ok')                  # 6 из 8 - сдан, спорный
+    E = lambda s, lv: s['perfil'].update(escrito={'t': 'x', 'nivel': lv, 'texto': 'x'})
+    ls, s = _lesenka(cur_real, 'A2', *B('A2', *ok5), *B('B1', *sp_f))    # выше B1 не проверялось
+    E(s, 'B2'); ls = perfil.lesenka(s, cur_real)
+    assert ls['nivel'] == 'B1' and '(спорный)' in perfil.lesenka_texto(ls)
+    ls, s = _lesenka(cur_real, 'A2', *B('A2', *sp_f), *B('A1', *ok5))    # A2 спорный, B1 не проверялся
+    E(s, 'B1'); assert perfil.lesenka(s, cur_real)['nivel'] == 'A2'
+    ls, s = _lesenka(cur_real, 'B2', *B('B2', 'f', 'f', 'f', 'f', 'f'), *B('B1', *sp_f), *B('A2', *ok5))
+    assert ls['nivel'] == 'B1'
+    E(s, 'B1'); ls = perfil.lesenka(s, cur_real)                           # B2 проверен - рассказ поднимает до него
+    assert ls['nivel'] == 'B2' and '(спорный, решил рассказ)' in perfil.lesenka_texto(ls)
+    ls, s = _lesenka(cur_real, 'A2', *B('A2', *ok5), *B('B1', *sp_ok), *B('B2', 'f', 'f', 'f', 'f', 'f'))
+    assert ls['nivel'] == 'B2'
+    E(s, 'A2'); assert perfil.lesenka(s, cur_real)['nivel'] == 'B1'        # слабый рассказ - B1 не сдан
+    ls, s = _lesenka(cur_real, 'B1', *B('B1', *sp_ok), *B('B2', *ok5))     # выше сдано 5 из 5 - рассказ не опускает
+    E(s, 'A2'); assert perfil.lesenka(s, cur_real)['nivel'] == 'B2'
+
+
+def test_lesenka_viejas_filas_no_cuentan(cur_real):   # строки лесенки старой схемы (без текста задания) не в счет
+    s = store.blank().state; s['perfil'].update(nivel='A2', onboarding='listo', nivel_tope='A2')
+    for k, tid in enumerate(('subjuntivo_presente', 'futuro', 'ser_estar', 'por_para', 'presente')):
+        s['temas'][tid] = {'estado': 'visto', 'bases': [], 'res': [{'t': f'2026-12-11T10:0{k}:00Z', 'r': 'ok', 'pl': True}]}
+    ls = perfil.lesenka(s, cur_real)
+    assert (ls['rows'], ls['nivel'], ls['sig']) == ([], None, 'A2')
+
+
+def test_lesenka_temas(cur_real):   # темы: уровень блока, без проверенных групп, времен не больше двух в блоке
+    s = store.blank().state; s['perfil']['nivel'] = 'A2'
+    for k, tid in enumerate(('indefinido_imperfecto', 'perfecto')):
+        perfil.lesenka_check(s, cur_real, tid)
+        s['temas'][tid] = {'estado': 'nuevo', 'bases': [], 'res': [
+            {'t': 'x', 'r': 'fallo', 'pl': True, 'q': 'x', 'k': 'x', 'a': 'x', 'n': k + 1}]}
+    ls = perfil.lesenka(s, cur_real)
+    assert not {'indefinido', 'imperfecto', 'perfecto_indefinido', 'participio'} & set(ls['libres'])   # группа проверена
+    assert all(cur_real[t].tipo == 'gramatica' for t in ls['libres'])     # два времени в блоке уже есть
+    assert 'acentuacion' not in ls['libres']                                # ударение в лесенке - описка, не точка
+    for bad in ('indefinido', 'presente', 'por_para', 'subjuntivo_presente'):
+        with pytest.raises(TutorError) as e:
+            perfil.lesenka_check(s, cur_real, bad)
+        assert e.value.code == 10 and 'уровень A2' in str(e.value)
+    otro = store.blank().state; otro['perfil'].update(nivel='A2', nivel_desde='2026-12-01T10:00:00Z')
+    assert perfil.lesenka(otro, cur_real)['libres'] != perfil.lesenka(store.blank().state | {'perfil': {'nivel': 'A2'}}, cur_real)['libres']
+
+
+I = ('--item', 'Mi hermano ___ médico.', '--clave', 'es', '--respuesta', 'es')
+
+
+def test_placement_en_resultado_y_tras_listo(ctx, run):
+    run('perfil', 'set', 'nivel_curso=A1')
+    code, out = run('resultado', 'presente', 'ok', '--placement')                # без задания и ответа - не записано
+    assert code == 10 and '--item' in out
+    code, out = run('resultado', 'indefinido', 'ok', '--placement', *I)          # не тот уровень - не записано
+    assert code == 10 and 'уровень A1' in out
+    for tid in ('presente', 'ser_estar', 'saludar'):
+        code, out = run('resultado', tid, 'ok', '--placement', *I)
+    assert code == 0 and 'задание 4, блок уровня A1 (4 из 5)' in out
+    assert S(ctx)['temas']['presente']['res'][-1] | {'t': 0} == {'t': 0, 'r': 'ok', 'pl': True, 'q': I[1], 'k': 'es', 'a': 'es', 'n': 1}
+    assert run('resultado', 'presente', 'fallo', '--placement', *I)[0] == 10     # presente уже был
+    assert 'lesenka: лесенка: задание 4, блок уровня A1 (4 из 5)' in run('estado')[1]
+    assert run('escrito', 'A1', '--texto', 'Hola.')[0] == 10                      # лесенка не закончена
+    run('perfil', 'set', 'nivel=A1', 'onboarding=listo')
+    code, out = run('resultado', 'presente', 'ok', '--placement', *I)
+    assert code == 10 and 'знакомств' in out
+
+
+def test_interrumpida_no_abre_el_paso(ctx, run, cur_real, monkeypatch):   # прерванная лесенка итог не доказала
+    from tutorlib import curriculum
+    monkeypatch.setattr(curriculum, 'load', lambda *_: cur_real)
+    run('perfil', 'set', 'nivel_curso=A2')
+    for _ in range(5):
+        tid = perfil.lesenka(S(ctx), cur_real)['libres'][0]
+        assert run('resultado', tid, 'ok', '--placement', *I)[0] == 0
+    assert perfil.lesenka(S(ctx), cur_real)['nivel'] == 'B1'                      # B1 еще не проверен
+    run('perfil', 'set', 'nivel=A2', 'onboarding=listo')
+    run('resultado', 'presente', 'ok')                                            # блок практики
+    assert run('perfil', 'set', 'nivel=B1')[0] == 11
+
+
+def test_escrito(ctx, run, cur_real, monkeypatch):
+    from tutorlib import curriculum
+    monkeypatch.setattr(curriculum, 'load', lambda *_: cur_real)
+    run('perfil', 'set', 'nivel_curso=B2')
+    for r in ('fallo',) * 5:
+        tid = perfil.lesenka(S(ctx), cur_real)['libres'][0]
+        run('resultado', tid, r, '--placement', *I)
+    for r in ('ok', 'ok', 'ok', 'fallo', 'fallo', 'ok', 'ok', 'ok'):              # B1 6 из 8 - сдан, спорный
+        tid = perfil.lesenka(S(ctx), cur_real)['libres'][0]
+        code, out = run('resultado', tid, r, '--placement', *I)
+    assert 'дальше рассказ, тема уровня B2' in out
+    assert run('escrito', 'A2', '--texto', '')[0] == 10
+    code, out = run('escrito', 'A2', '--texto', 'El sábado fui al mercado y compré pan.')
+    assert code == 0 and 'рассказ: A2; итог: B1' in out and '(спорный, решил рассказ)' in out
+    assert S(ctx)['perfil']['escrito']['texto'] == 'El sábado fui al mercado y compré pan.'
+    assert run('escrito', 'B1', '--texto', 'Otra vez.')[0] == 10                  # один раз

@@ -51,9 +51,9 @@ def recompute(e: dict, cfg, tz: tzinfo) -> str:
     return "visto" if e["bases"] or practicada(e) else "nuevo"
 
 
-def add_result(state, tid, r: str, t: str, placement: bool, cfg, tz: tzinfo) -> str:
+def add_result(state, tid, r: str, t: str, placement: bool, cfg, tz: tzinfo, extra: dict | None = None) -> str:
     e = entry(state, tid)
-    e["res"].append({"t": t, "r": r, "pl": placement})
+    e["res"].append({"t": t, "r": r, "pl": placement, **(extra or {})})
     bases = set(e["bases"])
     if placement:
         if r == "ok":

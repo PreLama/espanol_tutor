@@ -27,9 +27,12 @@ def test_bloque_ok_con_errores_de_tema(ctx, run):   # блок сдан на 80%
     assert run('resultado', 'imperfecto', 'ok', '--error', 'eleccion_tiempo')[0] == 0
     assert E(ctx) == [('eleccion_tiempo', 'imperfecto')]
 
+I = ('--item', 'x ___', '--clave', 'x', '--respuesta', 'y')
+
 def test_placement_no_se_sin_subtipo(ctx, run):   # «не знаю» в лесенке: fallo без ошибки в журнале
-    assert run('resultado', 'presente', 'fallo', '--placement')[0] == 0
-    assert run('resultado', 'ser_estar', 'pista', '--placement')[0] == 0
+    run('perfil', 'set', 'nivel_curso=A1')
+    assert run('resultado', 'presente', 'fallo', '--placement', *I)[0] == 0
+    assert run('resultado', 'ser_estar', 'pista', '--placement', *I)[0] == 0
     assert [r['r'] for k in ('presente', 'ser_estar') for r in S(ctx)['temas'][k]['res']] == ['fallo', 'pista']
     assert E(ctx) == []
 
@@ -37,22 +40,22 @@ def test_resultado_old_id_and_personal(ctx, run):
     pid = store.write_cycle(ctx, lambda d: temas.ensure_personal(d.state, 'En el mercado', None, 'A1', T))[0]
     assert run('resultado', 'pasado_simple', 'ok')[1].strip() == 'записано: indefinido ok, статус visto'
     assert run('resultado', pid, 'ok')[0] == 0
-    code, out = run('resultado', pid, 'ok', '--placement')
+    code, out = run('resultado', pid, 'ok', '--placement', *I)
     assert code == 10 and 'лесенк' in out and len(S(ctx)['temas'][pid]['res']) == 1
 
 def test_placement_then_final_perfil(ctx, run):
     run('perfil', 'set', 'nivel_curso=A2')                                 # A1: visto inferido
-    store.write_cycle(ctx, lambda d: temas.on_clase(d.state, 'presente'))  # presente: clase и inferido
-    assert run('resultado', 'por_para', 'ok', '--placement')[0] == 0
-    assert run('resultado', 'presente', 'fallo', '--placement', '--error', 'forma')[0] == 0
-    assert run('resultado', 'ser_estar', 'pista', '--placement', '--error', 'uso')[0] == 0
+    store.write_cycle(ctx, lambda d: temas.on_clase(d.state, 'indefinido'))  # было на уроке
+    assert run('resultado', 'por_para', 'ok', '--placement', *I)[0] == 0
+    assert run('resultado', 'indefinido', 'fallo', '--placement', *I, '--error', 'forma')[0] == 0
+    assert run('resultado', 'imperfecto', 'pista', '--placement', *I, '--error', 'uso')[0] == 0
     t = S(ctx)['temas']
-    assert [(t[k]['estado'], t[k]['bases']) for k in ('por_para', 'presente', 'ser_estar')] == [
+    assert [(t[k]['estado'], t[k]['bases']) for k in ('por_para', 'indefinido', 'imperfecto')] == [
         ('visto', ['probado']), ('visto', ['clase']), ('nuevo', [])]
-    assert E(ctx) == [('forma', 'presente'), ('uso', 'ser_estar')]
+    assert E(ctx) == [('forma', 'indefinido'), ('uso', 'imperfecto')]
     run('perfil', 'set', 'nivel=A2', 'onboarding=listo')                   # итог лесенки
     t = S(ctx)['temas']
-    assert (t['ser_estar']['estado'], t['saludar']['bases']) == ('nuevo', ['inferido'])
+    assert (t['imperfecto']['estado'], t['saludar']['bases']) == ('nuevo', ['inferido'])
 
 def test_final_level_below_course(ctx, run):
     run('perfil', 'set', 'nivel_curso=B1')                                 # A1 и A2: visto inferido

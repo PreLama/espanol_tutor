@@ -1,4 +1,6 @@
 """Профиль ученика и знакомство; perfil set (дизайн 5.2, 5.3)."""
+import random
+from itertools import zip_longest
 from typing import Callable
 
 from tutorlib import anki, cli, curriculum, dias, store, temas, textin
@@ -83,7 +85,10 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
     cerrado = antes or any(temas.practicada(e) for e in state["temas"].values())
     meta = vals.get("nivel") or (None if antes else vals.get("nivel_curso"))
     # дальше вверх - на шаг и по данным; вниз и обратно до уже бывшего уровня - свободно
-    if cerrado and viejo and meta and ix(meta) > tope:
+    # итог лесенки ставится и после закрытого знакомства: выше него - только через шлюз
+    ls = lesenka(state, cur)
+    pl = ls["nivel"] if ls["sig"] is None else None   # только законченная лесенка: прерванная итог не доказала
+    if cerrado and viejo and meta and ix(meta) > tope and not (pl and ix(meta) <= ix(pl)):
         info = temas.nivel_info(state, cur, ctx.cfg, ctx.clock(), ctx.tz)
         if ix(meta) != ix(viejo) + 1 or not info["sobre_umbral"]:
             raise TutorError(REFUSED, f"уровень не изменен: вверх - на один шаг и после nivel_subir: si (сейчас {temas.nivel_texto(info)}, "
@@ -133,6 +138,144 @@ def placement(state, cur) -> list[tuple[str, str, bool]]:
     rows = [(r["t"], tid, r["r"] == "ok") for tid, e in state["temas"].items() if tid in cur
             for r in e.get("res", []) if r.get("pl")]
     return [(tid, cur[tid].nivel, ok) for _, tid, ok in sorted(rows, key=lambda x: x[0])]
+
+
+BLOQUE = 5          # заданий одного уровня в блоке лесенки
+BLOQUE_EXT = 8      # спорный блок (3 или 4 из 5) дополняется до 8 заданий
+BLOQUE_EXT_OK = 6   # верных из 8, чтобы уровень был сдан
+INICIO = "A2"       # уровень первого блока, если курс не назван
+TIPOS_LESENKA = ("gramatica", "tiempo", "contraste")
+SIN_LESENKA = ("acentuacion", "tilde_diacritica")   # ударение при наборе в лесенке - описка, точкой быть не может
+ITEM_MAX = 600      # текст задания лесенки: «верно или неверно» с текстом в 3-4 фразы
+TIEMPOS_BLOQUE = 2  # заданий на времена и их выбор в одном блоке
+ESCRITO_MAX = 2000
+
+
+def _grupo(cur, tid) -> set[str]:
+    """Тема и ее предпосылки того же уровня: indefinido_imperfecto и perfecto_indefinido делят indefinido."""
+    t = cur[tid]
+    return {tid, *(r for r in t.requiere if r in cur and cur[r].nivel == t.nivel)}
+
+
+def lesenka_filas(state, cur) -> list[dict]:
+    """Задания лесенки по порядку. Записи без текста задания - старой схемы (до блоков), они не в счет."""
+    rows = [{**r, "tema": tid, "nivel": cur[tid].nivel, "ok": r["r"] == "ok"}
+            for tid, e in state["temas"].items() if tid in cur for r in e.get("res", []) if r.get("pl") and "q" in r]
+    return sorted(rows, key=lambda r: r.get("n", 0))
+
+
+def _bloques(rows) -> list[dict]:
+    out = []
+    for r in rows:   # уровень проверяется один раз, поэтому блок - подряд идущие задания одного уровня
+        if not out or out[-1]["nivel"] != r["nivel"]:
+            out.append({"nivel": r["nivel"], "n": 0, "ok": 0})
+        out[-1]["n"] += 1
+        out[-1]["ok"] += r["ok"]
+    for b in out:
+        if b["n"] >= BLOQUE_EXT:
+            b["pasa"], b["spornyi"] = b["ok"] >= BLOQUE_EXT_OK, b["ok"] in (BLOQUE_EXT_OK - 1, BLOQUE_EXT_OK)
+        elif b["n"] == BLOQUE and b["ok"] not in (BLOQUE - 2, BLOQUE - 1):
+            b["pasa"], b["spornyi"] = b["ok"] == BLOQUE, False
+    return out
+
+
+def lesenka(state, cur) -> dict:
+    """Ход лесенки: блок 5 заданий уровня; 5 из 5 - выше, 0-2 - ниже, 3-4 - еще 3 задания, из 8 сдан при 6.
+    Каждый уровень один раз. Рассказ решает только спорные блоки (5 или 6 из 8)."""
+    rows, L = lesenka_filas(state, cur), temas.LEVELS
+    bloques = _bloques(rows)
+    hechos = {b["nivel"]: b for b in bloques if "pasa" in b}
+    if bloques and "pasa" not in bloques[-1]:
+        sig = bloques[-1]["nivel"]
+    elif not bloques:
+        sig = state["perfil"].get("nivel") or INICIO
+    else:
+        b = bloques[-1]
+        i = L.index(b["nivel"]) + (1 if b["pasa"] else -1)
+        sig = L[i] if 0 <= i < len(L) and L[i] not in hechos else None
+    escrito = state["perfil"].get("escrito")
+    pasa, decidio = {lv: b["pasa"] for lv, b in hechos.items()}, set()
+    for lv, b in hechos.items():
+        arriba = L[L.index(lv) + 1] if lv != L[-1] else None
+        # рассказ двигает итог только между проверенными уровнями: спорный несданный становится сданным,
+        # если уровень выше проверен; спорный сданный - несданным, если выше ничего не сдано
+        if b["spornyi"] and escrito and (arriba in hechos if not b["pasa"] else not hechos.get(arriba, {}).get("pasa")):
+            pasa[lv] = L.index(escrito["nivel"]) >= L.index(lv)
+            decidio.add(lv)
+    nivel = next((lv for lv in L if lv in pasa and not pasa[lv]), None)
+    if nivel is None and pasa:
+        nivel = L[min(max(L.index(lv) for lv in pasa) + 1, len(L) - 1)]
+    usados = set().union(*(_grupo(cur, r["tema"]) for r in rows)) if rows else set()
+    bloque = [r for r in rows if bloques and "pasa" not in bloques[-1] and r["nivel"] == sig]
+    tiempos = sum(cur[r["tema"]].tipo != "gramatica" for r in bloque) >= TIEMPOS_BLOQUE
+    libres = [t for t in curriculum.vivos(cur, sig) if t.tipo in TIPOS_LESENKA and t.id not in SIN_LESENKA
+              and not _grupo(cur, t.id) & usados
+              and not (tiempos and t.tipo != "gramatica")] if sig else []
+    # у каждого ученика свой порядок тем, иначе все получали бы одни и те же задания
+    p = state["perfil"]
+    random.Random(p.get("nivel_desde") or f"{p.get('nombre')}{p.get('estudia')}{p.get('escuela')}").shuffle(libres)
+    por_tipo = [[t.id for t in libres if t.tipo == x] for x in TIPOS_LESENKA]
+    libres = [x for fila in zip_longest(*por_tipo) for x in fila if x]   # список чередует типы
+    if sig and not libres:   # уровень исчерпан ограничениями - любая еще не бывшая тема уровня
+        libres = [t.id for t in curriculum.vivos(cur, sig) if t.id not in {r["tema"] for r in rows} and t.id not in SIN_LESENKA]
+    return {"rows": rows, "hechos": hechos, "pasa": pasa, "sig": sig, "nivel": nivel, "usados": usados,
+            "libres": libres, "escrito": escrito, "decidio": decidio}
+
+
+def lesenka_check(state, cur, tid) -> None:
+    """Запись задания лесенки: тема уровня текущего блока, не из уже проверенной группы."""
+    ls = lesenka(state, cur)
+    if ls["sig"] is None:
+        raise TutorError(BAD_CALL, "лесенка закончена: " + lesenka_texto(ls))
+    if tid not in ls["libres"]:
+        raise TutorError(BAD_CALL, f"в лесенке сейчас уровень {ls['sig']}, темы: " + ", ".join(ls["libres"][:3]))
+
+
+def lesenka_texto(ls) -> str:
+    """Строка для репетитора: какое задание дальше, из каких тем, и итог на сейчас."""
+    n = len(ls["rows"])
+    if ls["sig"]:
+        b = sum(r["nivel"] == ls["sig"] for r in ls["rows"])
+        de = BLOQUE_EXT if b >= BLOQUE else BLOQUE
+        paso = f"задание {n + 1}, блок уровня {ls['sig']} ({b + 1} из {de}), темы: " + ", ".join(ls["libres"][:3])
+    elif ls["escrito"]:
+        paso = f"закончена после {n} заданий, рассказ: {ls['escrito']['nivel']}"
+    else:
+        paso = f"закончена после {n} заданий, дальше рассказ, тема уровня {ls['nivel']}"
+    cuenta = ", ".join(f"{lv} {'сдан' if ls['pasa'][lv] else 'не сдан'} {b['ok']} из {b['n']}"
+                       + (" (спорный, решил рассказ)" if lv in ls["decidio"] else " (спорный)" if b["spornyi"] else "")
+                       for lv, b in ls["hechos"].items())
+    if ls["sig"]:   # итог незаконченной лесенки не показываем: модель приняла бы его за окончательный
+        return f"лесенка: {paso}" + (f"; блоки: {cuenta}" if cuenta else "")
+    return f"лесенка: {paso}; итог: {ls['nivel'] or '-'}" + (f" ({cuenta})" if cuenta else "")
+
+
+def cmd_escrito(ctx, args, _stdin):
+    """Рассказ в конце лесенки: уровень по рубрике ставит репетитор, текст хранится для разбора."""
+    cur = curriculum.load(ctx.curriculum_path)
+    try:
+        texto = textin.field(args.texto, "рассказ", ESCRITO_MAX)
+    except textin.Invalid as e:
+        raise TutorError(BAD_CALL, f"{e.msg}; форма: tutor escrito <уровень> --texto '...'") from None
+
+    def mutate(d):
+        p = d.state["perfil"]
+        ls = lesenka(d.state, cur)
+        if p.get("onboarding") == "listo" or not ls["rows"] or ls["sig"] or ls["escrito"]:
+            raise TutorError(BAD_CALL, "рассказ записывается один раз, после законченной лесенки и до конца знакомства")
+        p["escrito"] = {"t": dias.now_iso(ctx), "nivel": args.nivel, "texto": texto}
+        return lesenka_texto(lesenka(d.state, cur))
+
+    line, marks = store.write_cycle(ctx, mutate)
+    print("\n".join([line, *marks]), file=ctx.out)
+    return 0
+
+
+def _setup_escrito(sub):
+    p = sub.add_parser("escrito", usage="tutor escrito A1|A2|B1|B2 --texto '...' (текст ученика одной строкой)")
+    p.add_argument("nivel", choices=temas.LEVELS)
+    p.add_argument("--texto", default="")
+    p.set_defaults(_func=cmd_escrito)
 
 
 def cmd_perfil_set(ctx, args, _stdin):
@@ -188,3 +331,4 @@ def _setup(sub):
 
 cli.register("perfil", _setup)
 cli.register("prueba", _setup_prueba)
+cli.register("escrito", _setup_escrito)

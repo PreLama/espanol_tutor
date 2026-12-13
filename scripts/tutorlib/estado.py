@@ -128,6 +128,7 @@ def plain(ctx, d, avisos=None) -> str:
     if ob != "listo":
         rows.append(("anketa_faltan", _v(perfil.anketa_faltan(s))))
         rows.append(("placement", _v([f"{t} {lv} {'ok' if ok else 'fallo'}" for t, lv, ok in perfil.placement(s, cur)])))
+        rows.append(("lesenka", perfil.lesenka_texto(perfil.lesenka(s, cur))))
     rows += [("aviso", a) for a in [*(checks(ctx) if avisos is None else avisos), anki.linea_pendientes(d)] if a]
     return "\n".join(f"{k}: {v}" for k, v in rows)
 
@@ -253,9 +254,9 @@ def compacto(ctx, d, cur=None, avisos=None) -> str:
         faltan = perfil.anketa_faltan(s)
         if faltan:
             parts.append("не заполнено: " + ", ".join(faltan))
-        pl = perfil.placement(s, cur)[-10:]
-        if pl:
-            parts.append("лесенка: " + ", ".join(f"{t} {lv} {'верно' if ok else 'неверно'}" for t, lv, ok in pl))
+        ls = perfil.lesenka(s, cur)
+        parts.append(perfil.lesenka_texto(ls) + ("; задания: " + ", ".join(
+            f"{t} {lv} {'верно' if ok else 'неверно'}" for t, lv, ok in ls["rows"][-10:]) if ls["rows"] else ""))
         out.append("; ".join(parts))
     out += (f"{k}: {v}" for k, v in _base(ctx, d, cur, ob, temas.estados(s, cur)) if v != "-")
     n = len(d.vocab["palabras"])

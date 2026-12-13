@@ -2,7 +2,7 @@
 from collections import Counter
 from datetime import date
 
-from tutorlib import cli, curriculum, dias, store, temas
+from tutorlib import cli, curriculum, dias, perfil, store, temas, textin
 from tutorlib.dias import local_day, parse_iso
 from tutorlib.codigos import BAD_CALL, TutorError
 
@@ -50,12 +50,26 @@ def cmd_resultado(ctx, args, _stdin):
             _check_sub(s)
         if args.placement and tid.startswith("p:"):
             raise TutorError(BAD_CALL, "в лесенке - только темы справочника")
+        if args.placement and d.state["perfil"].get("onboarding") == "listo":
+            raise TutorError(BAD_CALL, "лесенка только в знакомстве, а оно закончено")
+        extra = None
+        if args.placement:
+            perfil.lesenka_check(d.state, cur, tid)
+            if not (args.item and args.clave and args.respuesta):
+                raise TutorError(BAD_CALL, "в лесенке нужны --item (задание), --clave (верный ответ) и --respuesta (ответ ученика)")
+            try:
+                extra = {k: textin.field(v, f"--{n}", perfil.ITEM_MAX if k == "q" else ctx.cfg.FIELD_MAX) for k, n, v in
+                         (("q", "item", args.item), ("k", "clave", args.clave), ("a", "respuesta", args.respuesta))}
+            except textin.Invalid as e:
+                raise TutorError(BAD_CALL, e.msg) from None
+            extra["n"] = len(perfil.lesenka_filas(d.state, cur)) + 1
         temas.canon(d.state, cur, ctx.cfg, ctx.tz)
         t = dias.now_iso(ctx)
-        estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz)
+        estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz, extra)
         items = [(s, tid) for s in args.error] + [(s, None) for s in args.extra]
         add(d, items, t, None)
-        return f"записано: {tid} {args.r}, статус {estado}" + (f", ошибок {len(items)}" if items else "")
+        line = f"записано: {tid} {args.r}, статус {estado}" + (f", ошибок {len(items)}" if items else "")
+        return line + ("\n" + perfil.lesenka_texto(perfil.lesenka(d.state, cur)) if args.placement else "")
 
     line, marks = store.write_cycle(ctx, mutate)
     print("\n".join([line, *marks]), file=ctx.out)
@@ -83,12 +97,14 @@ def cmd_error(ctx, args, _stdin):
 
 def _setup_resultado(sub):
     p = sub.add_parser("resultado", usage="tutor resultado <тема> ok|fallo|pista [--error подтип ...] "
-                       "[--extra подтип ...] [--placement] (тема и результат - первыми)")
+                       "[--extra подтип ...] [--placement --item ... --clave ... --respuesta ...] (тема и результат - первыми)")
     p.add_argument("tema")
     p.add_argument("r", choices=("ok", "fallo", "pista"))
     p.add_argument("--error", nargs="+", action="extend", default=[])
     p.add_argument("--extra", nargs="+", action="extend", default=[])
     p.add_argument("--placement", action="store_true")
+    for k in ("--item", "--clave", "--respuesta"):
+        p.add_argument(k)
     p.set_defaults(_func=cmd_resultado)
 
 
