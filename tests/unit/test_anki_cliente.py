@@ -135,7 +135,7 @@ def test_sin_addon_por_pgrep(ctx, fake_anki, monkeypatch):  # порт закр�
             anki.ensure_ready(ctx, store.load(ctx))
         assert e.value.kind == kind
     assert anki.linea(AnkiError("sin_addon"), "слова отправятся в Anki позже") == (
-        "в Anki нет дополнения AnkiConnect: поставь его (Инструменты - Дополнения - Получить дополнения, код 2055492159) и перезапусти Anki (код A6)")
+        "в Anki нет дополнения AnkiConnect: скажи мне «поставь AnkiConnect» или поставь его сам (Инструменты - Дополнения - Получить дополнения, код 2055492159) и перезапусти Anki (код A6)")
 def test_perfil_ajeno(ctx, fake_anki):
     sembrar(ctx, vocab_modo="anki", anki_perfil="Ana")
     fake_anki.modo = "perfil_ajeno"

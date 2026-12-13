@@ -198,3 +198,9 @@ def test_hook_una_vez_checks_y_curriculum(ctx, plug, monkeypatch):
     monkeypatch.setattr(curriculum, "load", load)
     hook(ctx, src("startup"))
     assert n == {"checks": 1, "cur": 1}
+def test_hook_resume_no_rompe_tarea(ctx, plug):   # приложение поднимает чат с resume посреди лесенки
+    sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
+    ctx.plugin, ctx.cfg = plug, dataclasses.replace(ctx.cfg, APERTURA_SOURCES=("startup", "resume"))
+    texto = hook(ctx, src("resume"))["hookSpecificOutput"]["additionalContext"]
+    assert "ждет ответа ученика" in texto and texto.endswith("скажи дословно: «Можно повторить 1 слово.»")
+    assert "Чат продолжен" not in hook(ctx, src("startup"))["hookSpecificOutput"]["additionalContext"]

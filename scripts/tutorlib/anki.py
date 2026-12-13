@@ -1,14 +1,22 @@
 """Клиент AnkiConnect (legacy v6) и подготовка колоды (дизайн 5.6)."""
+import contextlib
 import hashlib
 import html
 import json
+import os
+import platform
+import plistlib
 import re
+import shutil
 import subprocess
+import tempfile
 import time
+import zipfile
+from pathlib import Path
 from typing import Any, Callable
 
 from tutorlib import cli, codigos, lexico, store, textin
-from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
+from tutorlib.codigos import BAD_CALL, INSTALL, REFUSED, TutorError
 from tutorlib.ctx import Config
 
 API_VERSION = 6
@@ -28,7 +36,7 @@ LINEAS = {
     "clave": "в настройках AnkiConnect оставь apiKey пустым",
     "accion": "Anki не принял запрос: закрой в Anki открытые окна и повтори; не помогло - покажи это тому, кто ставил репетитора",
     "perfil": "в Anki открыт другой профиль: переключи его на {perfil} или скажи мне «смени профиль Anki»",
-    "sin_addon": "в Anki нет дополнения AnkiConnect: поставь его (Инструменты - Дополнения - Получить дополнения, код 2055492159) и перезапусти Anki",
+    "sin_addon": "в Anki нет дополнения AnkiConnect: скажи мне «поставь AnkiConnect» или поставь его сам (Инструменты - Дополнения - Получить дополнения, код 2055492159) и перезапусти Anki",
 }
 
 
@@ -458,9 +466,127 @@ def cmd_actualizar(ctx, _args, _stdin):
     return 0
 
 
+# установка Anki и AnkiConnect по просьбе ученика; пути - швы для тестов
+ADDON_ID = "2055492159"
+ADDON_URL = "https://ankiweb.net/shared/download/" + ADDON_ID + "?v=2.1&p={p}"
+APPS = ("/Applications/Anki.app", "~/Applications/Anki.app")
+ADDONS = "~/Library/Application Support/Anki2/addons21"
+BREWS = ("/opt/homebrew/bin/brew", "/usr/local/bin/brew")
+RELEASE_API = "https://api.github.com/repos/ankitects/anki/releases/latest"   # apps.ankiweb.net отвечает не везде, GitHub - да
+BREW_S = 540   # меньше 10 минут предела Bash в Claude Code: tutor успевает сказать свою строку
+DMG_S = 480    # dmg около 220 МБ
+MANUAL = "поставь Anki вручную по памятке «3. Anki» в папке Памятки и попроси снова"
+
+
+def _app() -> Path | None:
+    return next((p for p in map(Path, map(os.path.expanduser, APPS)) if p.is_dir()), None)
+
+
+def _punto(app: Path) -> str:
+    """Версия Anki 26.11 - точка 261100: AnkiWeb отдает ветку дополнения под нее; не прочиталась - 0, последняя ветка."""
+    try:
+        with open(app / "Contents/Info.plist", "rb") as f:
+            v = plistlib.load(f)["CFBundleShortVersionString"].split(".")
+        return "".join(f"{int(x):02d}" for x in (v + ["0", "0"])[:3])
+    except (OSError, KeyError, ValueError, plistlib.InvalidFileException):
+        return "0"
+
+
+def _bajar(url: str, dest: Path, limite: int = 120) -> bool:
+    # системный curl, а не urllib: Python из uv не всегда видит сертификаты macOS
+    try:
+        return subprocess.run(["/usr/bin/curl", "-fsSL", "-m", str(limite), "-o", str(dest), url],
+                              capture_output=True, timeout=limite + 30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _run(cmd: list[str], limite: int = 120) -> bool:
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=limite).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _dmg() -> bool:
+    """Без Homebrew: dmg последнего выпуска с GitHub под процессор этого Mac, Anki.app копируется в Программы."""
+    with tempfile.TemporaryDirectory() as t:
+        rel, dmg, mnt = Path(t) / "r.json", Path(t) / "anki.dmg", Path(t) / "mnt"
+        fin = "-mac-apple.dmg" if platform.machine() == "arm64" else "-mac-intel.dmg"
+        try:
+            url = next(a["browser_download_url"] for a in json.loads(rel.read_text(encoding="utf-8"))["assets"]
+                       if a["name"].endswith(fin)) if _bajar(RELEASE_API, rel, 30) else None
+        except (OSError, ValueError, KeyError, TypeError, StopIteration):
+            url = None
+        if not (url and _bajar(url, dmg, DMG_S)
+                and _run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mnt), str(dmg)])):
+            return False
+        try:
+            for dest in map(Path, map(os.path.expanduser, APPS)):   # /Applications закрыта без прав админа - тогда ~/Applications
+                with contextlib.suppress(OSError):
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                if _run(["/usr/bin/ditto", str(mnt / "Anki.app"), str(dest)]):
+                    return True
+                shutil.rmtree(dest, ignore_errors=True)   # недописанная копия не должна выглядеть установленной
+            return False
+        finally:
+            _run(["/usr/bin/hdiutil", "detach", str(mnt), "-force"])
+
+
+def _addon(app: Path) -> None:
+    base = Path(os.path.expanduser(ADDONS))
+    with tempfile.TemporaryDirectory() as t:
+        z = Path(t) / "a.zip"
+        if not _bajar(ADDON_URL.format(p=_punto(app)), z):
+            raise TutorError(INSTALL, "AnkiConnect не скачался с ankiweb.net: проверь интернет и попроси снова; "
+                                      f"или поставь его в Anki сам: Инструменты - Дополнения - Получить дополнения, код {ADDON_ID}")
+        tmp = Path(t) / ADDON_ID
+        try:
+            with zipfile.ZipFile(z) as zf:
+                if any(n.startswith("/") or ".." in Path(n).parts for n in zf.namelist()) or "__init__.py" not in zf.namelist():
+                    raise zipfile.BadZipFile
+                zf.extractall(tmp)
+        except zipfile.BadZipFile:
+            raise TutorError(INSTALL, f"ankiweb.net прислал не дополнение: поставь AnkiConnect в Anki сам (код {ADDON_ID})") from None
+        # meta.json как у установки из Anki: имя в списке дополнений вместо номера папки
+        (tmp / "meta.json").write_text(json.dumps({"name": "AnkiConnect", "mod": int(time.time())}), encoding="utf-8")
+        try:
+            base.mkdir(parents=True, exist_ok=True)   # Anki еще не открывали - папки нет, Anki подхватит ее при первом запуске
+            shutil.rmtree(base / ADDON_ID, ignore_errors=True)
+            shutil.move(str(tmp), base / ADDON_ID)
+        except OSError:
+            raise TutorError(INSTALL, f"не удалось записать дополнение в папку Anki: поставь AnkiConnect в Anki сам, "
+                                      f"Инструменты - Дополнения - Получить дополнения, код {ADDON_ID}") from None
+
+
+def cmd_instalar(ctx, _args, _stdin):
+    out, app = [], _app()
+    if app:
+        out.append("Anki уже стоит")
+    else:
+        brew = next((b for b in BREWS if os.access(b, os.X_OK)), None)
+        if brew:
+            ok, como = _run([brew, "install", "--cask", "anki"], BREW_S), "через Homebrew"
+        else:
+            ok, como = _dmg(), "с GitHub"
+        app = _app()
+        if not (ok and app):
+            raise TutorError(INSTALL, f"Anki не поставилась {como}: проверь интернет и {MANUAL}")
+        out.append(f"Anki скачана {como} и поставлена")
+    if (Path(os.path.expanduser(ADDONS)) / ADDON_ID / "__init__.py").is_file():
+        out.append("AnkiConnect уже стоит")
+    else:
+        _addon(app)
+        out.append("AnkiConnect поставлен")
+    out.append("перезапусти Anki, чтобы AnkiConnect заработал" if anki_corriendo() else "открой Anki")
+    print("\n".join(out), file=ctx.out)
+    return 0
+
+
 def _setup(sub):
     g = sub.add_parser("anki").add_subparsers(dest="anki_cmd", required=True)
     g.add_parser("actualizar").set_defaults(_func=cmd_actualizar)
+    g.add_parser("instalar").set_defaults(_func=cmd_instalar)
     r = g.add_parser("repasar")
     r.add_argument("--reenviar", action="store_true")
     r.set_defaults(_func=cmd_repasar)

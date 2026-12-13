@@ -39,6 +39,8 @@ def merge(s: dict, repo: str, ref: str, plugins: list[dict] | None) -> dict:
         raise ValueError("allow")
     if PERMISO not in allow:
         allow.append(PERMISO)
+    # подсказка следующей реплики в поле ввода часто и есть ответ на задание; выбор ученика, если он есть, не трогаем
+    s.setdefault("promptSuggestionEnabled", False)
     deny = s["permissions"].setdefault("deny", [])
     if not isinstance(deny, list):
         raise ValueError("deny")

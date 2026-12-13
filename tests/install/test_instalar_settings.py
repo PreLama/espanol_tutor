@@ -57,7 +57,7 @@ def test_repeticion_sin_cambios(tmp_path):
     assert not p(tmp_path, "settings.local.json.bak").exists()
 def test_formato_ajeno_sin_bak(tmp_path):                                        # равенство словарей, не текстов
     poner(tmp_path, json.dumps({"extraKnownMarketplaces": {"espanol": ESPANOL}, "enabledPlugins": {"espanol@espanol": True},
-                                "permissions": {"allow": ["Bash(tutor *)"], "deny": ["Edit(.tutor/**)"]}}))
+                                "permissions": {"allow": ["Bash(tutor *)"], "deny": ["Edit(.tutor/**)"]}, "promptSuggestionEnabled": False}))
     antes = p(tmp_path).read_bytes()
     assert run(str(tmp_path)) == 0 and p(tmp_path).read_bytes() == antes and not p(tmp_path, "settings.local.json.bak").exists()
 def test_json_roto_no_se_toca(tmp_path, capsys):
@@ -139,3 +139,8 @@ def test_oserror_una_linea_y_nota_antes(tmp_path, capsys, monkeypatch):         
     monkeypatch.setattr(ins.store, "write_atomic", mal)
     assert aislar(tmp_path, LISTA) == 1 and "не удалось" in capsys.readouterr().out
     assert json.loads(p(tmp_path, "espanol-aislado.json").read_text())["sync"] is True
+
+
+def test_sugerencias_apagadas_sin_pisar_eleccion():   # подсказка в поле ввода выдает ответ задания
+    assert ins.merge({}, "a/b", "stable", None)["promptSuggestionEnabled"] is False
+    assert ins.merge({"promptSuggestionEnabled": True}, "a/b", "stable", None)["promptSuggestionEnabled"] is True

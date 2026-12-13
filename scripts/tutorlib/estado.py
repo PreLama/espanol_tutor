@@ -328,6 +328,9 @@ def hook(ctx, stdin_text: str) -> str:
         canal = "contexto"
     en_contexto = bool(linea) and canal != "system"
     orden = f"\n\nПервой фразой первого ответа скажи дословно: «{linea}»" if en_contexto else ""
+    if orden and source == "resume":   # приложение поднимает чат заново и посреди урока: строка не должна рвать задание
+        orden = (f"\n\nЧат продолжен. Если твой последний ответ в нем ждет ответа ученика (задание, пункт лесенки, вопрос), "
+                 f"строку открытия не говори; иначе первой фразой первого ответа скажи дословно: «{linea}»")
     # бюджет контекста: режется состояние, правила и строка открытия остаются целыми
     cupo = ctx.cfg.CONTEXT_MAX - len(rules) - 2 - len(orden)
     contexto = rules + "\n\n" + _recortar(estado_txt, cupo) + orden

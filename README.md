@@ -8,13 +8,13 @@
 
 ## Установка
 
-Открой Терминал (Cmd+Пробел, «Терминал», Enter), вставь строку и нажми Enter:
+Открой Терминал на своем Mac (Cmd+Пробел, набери «Терминал», Enter), вставь строку и нажми Enter:
 
 ```
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"
 ```
 
-Пароль не нужен. Выбери папку для занятий (лучше `~/Espanol`, не iCloud и не Dropbox). Потом: Claude → Code → твоя папка → Доверять → напиши hola.
+Пароль не нужен. Выбери или создай папку для занятий с любым именем (отдельную, не в iCloud и не в Dropbox). Потом: Claude → Code → твоя папка → Доверять → напиши hola. Подсказки в поле ввода выдают ответы на задания: выключи их в настройках Claude, Code → Prompt suggestions.
 
 Подробная памятка - [guias/1-instalar.html](guias/1-instalar.html).
 
