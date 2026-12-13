@@ -143,7 +143,7 @@ esac
 mkdir -p "$CARPETA" && CARPETA="$(cd "$CARPETA" && pwd)" || fallo "4. не удалось создать папку $CARPETA"
 # .tutor в домашней папке сделал бы папкой ученика весь дом
 [ "$(cd "$CARPETA" && pwd -P)" != "$CASA" ] || fallo "4. заниматься прямо в домашней папке нельзя: запусти установку снова и выбери или создай отдельную папку"
-mkdir -p "$CARPETA/.tutor" || fallo "4. не удалось создать папку $CARPETA"
+mkdir -p "$CARPETA/.tutor" "$CARPETA/libros" || fallo "4. не удалось создать папку $CARPETA"
 sincronizada "$CARPETA" && echo "4. папка в iCloud, на Рабочем столе или в Документах: данные могут раздвоиться, лучше ~/Espanol"
 if git -C "$CARPETA" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     echo "4. папка внутри git-репозитория: данные ученика могут попасть в коммит"
