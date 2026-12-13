@@ -1,15 +1,14 @@
-import dataclasses, json, os, pytest, fsrs, shutil, subprocess, sys
-from conftest import REPO
+import dataclasses, json, pytest, fsrs, shutil, subprocess, sys
+from conftest import REPO, src
 from datetime import datetime, timedelta, timezone
 from tutorlib import curriculum, estado, store, temas
-from fakes import sembrar
+from fakes import sembrar, shell_env
 
 RULES = "ПРАВИЛА-ТЕСТ\n" + "п" * 5000          # синтетические правила: тест не зависит от настоящего rules/tutor.md
 REF = datetime(2026, 12, 11, 10, tzinfo=timezone.utc)
 def repaso(dias):  # слово в расписании FSRS со сроком REF + dias
     return fsrs.Card(card_id=1, state=fsrs.State.Review, stability=3.0, difficulty=5.0,
                      due=REF + timedelta(days=dias), last_review=REF + timedelta(days=dias - 3)).to_dict()
-def src(s): return json.dumps({"hook_event_name": "SessionStart", "source": s})
 def hook(ctx, stdin): return json.loads(estado.hook(ctx, stdin))
 @pytest.fixture
 def plug(tmp_path):  # папка плагина с rules/tutor.md; справочник рядом, чтобы tutor.py в отдельном процессе его нашел
@@ -20,8 +19,7 @@ def plug(tmp_path):  # папка плагина с rules/tutor.md; справо
     shutil.copy(REPO / "tests/fixtures/temas_min.json", p / "curriculum/temas.json")
     return p
 @pytest.fixture(autouse=True)
-def base(ctx, monkeypatch):
-    monkeypatch.setattr(estado, "checks", lambda ctx: [])   # машина без CLT не роняет тесты
+def base(ctx):
     ctx.cfg = dataclasses.replace(ctx.cfg, APERTURA_CANAL="ambos", APERTURA_SOURCES=("startup",))
 
 def test_apertura_como_en_el_diseno(ctx):
@@ -101,14 +99,14 @@ def test_hook_anki(ctx, plug, fake_anki):
     ctx_c = hook(ctx, src("compact"))["hookSpecificOutput"]["additionalContext"]
     assert fake_anki.calls == [] and "Слова: 1, расписание ведет Anki" in ctx_c   # опрос только при startup
     assert hook(ctx, src("startup"))["systemMessage"] == "Можно повторить 3 слова в Anki."
-    assert {t for _, t in fake_anki.calls} == {ctx.cfg.ANKI_HOOK_TIMEOUT_S}
+    assert fake_anki.calls and all(0 < t <= ctx.cfg.ANKI_HOOK_TIMEOUT_S for _, t in fake_anki.calls)   # весь опрос в пределах бюджета
     fake_anki.modo = "timeout"                                       # опрос не ответил: без числа слов
     o = hook(ctx, src("startup"))
     assert o["systemMessage"] == "Есть слова для Anki: открой Anki и скажи «повторим слова»."
     assert "Можно повторить" not in o["hookSpecificOutput"]["additionalContext"]
     fake_anki.modo = "perfil_ajeno"                                  # чужой профиль - своя строка с кодом
     assert hook(ctx, src("startup"))["systemMessage"] == ("В Anki открыт другой профиль: переключи его на Usuario 1 "
-                                                          "или скажи сменить профиль в настройках (код A5).")
+                                                          "или скажи мне «смени профиль Anki» (код A5).")
 def test_hook_no_escribe(ctx, plug, run, tdir):
     sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
     ctx.plugin = plug
@@ -158,9 +156,45 @@ def test_hook_carpeta_grande(ctx, plug, tmp_path):
 def test_estado_hook_con_locale_c(ctx, plug, tdir):
     store.write_cycle(ctx, lambda d: d.state["perfil"].update(nombre="Анастасия"))   # синтетическое имя кириллицей
     shutil.copytree(REPO / "scripts", plug / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
-    env = {k: v for k, v in os.environ.items() if k not in ("LANG", "LC_ALL", "LC_CTYPE", "PYTHONUTF8", "PYTHONIOENCODING", "PYTHONPATH")}
-    env.update(LC_ALL="C", TUTOR_DIR=str(tdir))
+    env = {k: v for k, v in shell_env(plug.parent).items() if k != "LANG"} | {"LC_ALL": "C", "TUTOR_DIR": str(tdir)}
     p = subprocess.run([sys.executable, str(plug / "scripts/tutor.py"), "estado", "--hook"], input=src("startup").encode(),
                        env=env, cwd=tdir, capture_output=True)
     texto = json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]["additionalContext"]
     assert p.returncode == 0 and p.stderr == b"" and texto.startswith(RULES) and "Знакомство не закончено" in texto
+
+def test_hook_sbor_falla_degrada_y_loguea(ctx, plug, monkeypatch):
+    sembrar(ctx, onboarding="listo")
+    ctx.plugin = plug
+    monkeypatch.setattr(estado, "compacto", lambda *a, **kw: {}["СЕКРЕТ"])
+    o = hook(ctx, src("startup"))
+    assert o["hookSpecificOutput"]["additionalContext"] == RULES + "\n\nСостояние ученика недоступно (код 13)"
+    assert "systemMessage" not in o
+    log = (ctx.tdir / "log.txt").read_text(encoding="utf-8")
+    assert " estado 13 KeyError " in log and "СЕКРЕТ" not in log
+def test_hook_recorta_lineas_enteras_y_deja_el_empezar(ctx, plug):
+    ctx.plugin = plug
+    ctx.cfg = dataclasses.replace(ctx.cfg, CONTEXT_MAX=len(RULES) + 10)   # места нет вовсе
+    texto = hook(ctx, src("compact"))["hookSpecificOutput"]["additionalContext"]
+    assert texto.endswith("Состояние ученика:\nЗнакомство не начато: на первую же реплику ученика, какой бы она ни была, запусти скилл espanol:empezar")
+    sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], nombre="Ana")
+    completo = estado.compacto(ctx, store.load(ctx)).split("\n")
+    for cupo in (0, 150, 200):
+        ctx.cfg = dataclasses.replace(ctx.cfg, CONTEXT_MAX=len(RULES) + 2 + cupo)
+        lineas = hook(ctx, src("compact"))["hookSpecificOutput"]["additionalContext"][len(RULES) + 2:].split("\n")
+        assert lineas == completo[:len(lineas)] and lineas[1].startswith("Знакомство не закончено") and len(lineas) < len(completo)
+def test_hook_canal_invalido_como_contexto(ctx, plug):
+    sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
+    ctx.plugin, ctx.cfg = plug, dataclasses.replace(ctx.cfg, APERTURA_CANAL="ambs")
+    o = hook(ctx, src("startup"))
+    assert "systemMessage" not in o and "Можно повторить 1 слово." in o["hookSpecificOutput"]["additionalContext"]
+def test_hook_una_vez_checks_y_curriculum(ctx, plug, monkeypatch):
+    sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
+    ctx.plugin = plug
+    n = {"checks": 0, "cur": 0}
+    carga = curriculum.load
+    def checks(ctx): n["checks"] += 1; return []
+    def load(path): n["cur"] += 1; return carga(path)
+    monkeypatch.setattr(estado, "checks", checks)
+    monkeypatch.setattr(curriculum, "load", load)
+    hook(ctx, src("startup"))
+    assert n == {"checks": 1, "cur": 1}

@@ -1,11 +1,11 @@
 """Статусы тем, уровень, зона, «на потом», личные темы (дизайн 5.3)."""
 from datetime import timedelta, tzinfo
 
-from tutorlib import cli, curriculum, store, textin
-from tutorlib.dias import local_day, parse_iso, utc_iso
-from tutorlib.errors import BAD_CALL, TutorError
+from tutorlib import cli, curriculum, dias, store, textin
+from tutorlib.dias import local_day, parse_iso
+from tutorlib.codigos import BAD_CALL, TutorError
 
-LEVELS = ("A1", "A2", "B1", "B2")
+LEVELS = curriculum.LEVELS
 ESTADOS = ("nuevo", "visto", "practicando", "dominado")
 
 
@@ -13,8 +13,18 @@ def entry(state: dict, tid: str) -> dict:
     return state["temas"].setdefault(tid, {"estado": "nuevo", "bases": [], "res": []})
 
 
-def _estado(state: dict, tid: str) -> str:
-    return state["temas"].get(tid, {}).get("estado", "nuevo")
+def _entrada(state: dict, cur, tid: str) -> dict:
+    """Запись темы для чтения: под живым id, иначе под старым (5.3); пишет только canon."""
+    t = state["temas"]
+    c = curriculum.canonical(cur, tid)
+    for k in (c, tid):
+        if k in t:
+            return t[k]
+    return next((e for k, e in t.items() if k in cur and cur[k].deprecated and curriculum.canonical(cur, k) == c), {})
+
+
+def _estado(state: dict, cur, tid: str) -> str:
+    return _entrada(state, cur, tid).get("estado", "nuevo")
 
 
 def practicada(e: dict) -> bool:   # был блок практики, не лесенка
@@ -23,7 +33,8 @@ def practicada(e: dict) -> bool:   # был блок практики, не ле
 
 def recompute(e: dict, cfg, tz: tzinfo) -> str:
     res = e["res"]
-    bad = lambda xs: sum(x["r"] != "ok" for x in xs)
+    def bad(xs):
+        return sum(x["r"] != "ok" for x in xs)
     if e.get("estado") == "dominado":
         return "practicando" if bad(res[-cfg.ROLLBACK_LAST:]) >= cfg.ROLLBACK_FAIL else "dominado"
     oks = [x for x in res[-cfg.DOMINADO_LAST:] if x["r"] == "ok"]
@@ -51,9 +62,10 @@ def add_result(state, tid, r: str, t: str, placement: bool, cfg, tz: tzinfo) -> 
     return e["estado"]
 
 
-def on_clase(state, tid) -> None:
+def on_clase(state, tid, base: str = "clase") -> None:
+    """base explicado - объяснение из любопытства: тема начата, но не «было на уроке»."""
     e = entry(state, tid)
-    e["bases"] = sorted(set(e["bases"]) | {"clase"})
+    e["bases"] = sorted(set(e["bases"]) | {base})
     if e["estado"] == "nuevo":
         e["estado"] = "visto"
     state["luego"] = [x for x in state["luego"] if x["tema"] != tid]
@@ -61,14 +73,16 @@ def on_clase(state, tid) -> None:
 
 def nivel_info(state, cur, cfg) -> dict:
     nivel = state["perfil"].get("nivel")
-    ids = [t.id for t in cur.values() if t.nivel == nivel and not t.deprecated]
-    checked = sum(1 for tid in ids if state["temas"].get(tid, {}).get("res"))
+    ids = [t.id for t in curriculum.vivos(cur, nivel)] if nivel else []
+    checked = sum(1 for tid in ids if _entrada(state, cur, tid).get("res"))
     pct = None
     # practicando не снимается после провалов: «уверенно» считает только dominado
-    dom = sum(_estado(state, tid) == "dominado" for tid in ids)
+    dom = sum(_estado(state, cur, tid) == "dominado" for tid in ids)
     if nivel and ids and checked >= cfg.LEVEL_MIN_CHECKED:
         pct = 100 * dom // len(ids)
-    return {"nivel": nivel, "checked": checked, "pct": pct, "dom": dom, "total": len(ids),
+    n = len(ids)
+    umbral = next((k for k in range(n + 1) if 100 * k // n > cfg.LEVEL_UP_PCT), n) if n else None   # сколько тем дают переход
+    return {"nivel": nivel, "checked": checked, "pct": pct, "dom": dom, "total": n, "umbral": umbral,
             "sobre_umbral": pct is not None and pct > cfg.LEVEL_UP_PCT and nivel != LEVELS[-1]}
 
 
@@ -82,19 +96,19 @@ def nivel_texto(info) -> str:
 def _faltan(state, cur, tid) -> list[str]:
     out = []
     for r in cur[tid].requiere:
-        rid = curriculum.resolve(cur, r) or r
-        if _estado(state, rid) == "nuevo" and rid not in out:
+        rid = curriculum.canonical(cur, r)
+        if _estado(state, cur, rid) == "nuevo" and rid not in out:
             out.append(rid)
     return out
 
 
 def zona(state, cur, tid, nivel) -> tuple[bool, list[str]]:
-    if tid.startswith("p:"):
-        return True, []
-    faltan = _faltan(state, cur, tid)
+    personal = tid.startswith("p:")
+    faltan = [] if personal else _faltan(state, cur, tid)
     # предпосылки держат только еще не начатую тему; начатой они идут подсказкой для мини-объяснения
-    libre = not faltan or _estado(state, tid) != "nuevo"
-    return LEVELS.index(cur[tid].nivel) <= LEVELS.index(nivel or "A1") and libre, faltan
+    libre = not faltan or _estado(state, cur, tid) != "nuevo"
+    tnivel = state["personales"][tid]["nivel"] if personal else cur[tid].nivel
+    return LEVELS.index(tnivel) <= LEVELS.index(nivel or LEVELS[0]) and libre, faltan
 
 
 def luego_add(state, tid, t) -> None:
@@ -106,8 +120,21 @@ def luego_listos(state, cur, nivel) -> list[str]:
     return [x["tema"] for x in state["luego"] if zona(state, cur, x["tema"], nivel)[0]]
 
 
-def ensure_personal(state, es: str, ru: str | None, nivel: str, t: str) -> str:
+def personal_id(state, es: str) -> tuple[str, bool]:
+    """id личной темы и признак «слаг уже занят другим названием»."""
+    k = textin.search_key(es)
+    for old, p in state["personales"].items():   # тема с тем же названием, в том числе со старым слагом (до ñ -> ny)
+        if textin.search_key(p["es"]) == k:
+            return old, False
     pid = "p:" + textin.slug(es)
+    ya = state["personales"].get(pid)
+    return pid, bool(ya) and textin.search_key(ya["es"]) != textin.search_key(es)
+
+
+def ensure_personal(state, es: str, ru: str | None, nivel: str, t: str) -> str:
+    pid, choque = personal_id(state, es)
+    if choque:
+        raise TutorError(BAD_CALL, f"тема {pid} уже есть под названием «{state['personales'][pid]['es']}»: дай другое название")
     state["personales"].setdefault(pid, {"es": es, "ru": ru, "nivel": nivel, "t": t})
     return pid
 
@@ -118,17 +145,10 @@ def resolve_id(state, cur, raw) -> str | None:
     return curriculum.resolve(cur, raw)
 
 
-def _nuevo_id(cur, tid):
-    if tid in cur and cur[tid].deprecated:
-        new = curriculum.resolve(cur, tid)
-        if new and new != tid:
-            return new
-    return tid
-
-
-def canon(state, cur) -> None:
+def canon(state, cur, cfg=None, tz=None) -> None:
+    """Старые id -> живые; с cfg и tz статус слитой записи пересчитывается."""
     for old in list(state["temas"]):
-        new = _nuevo_id(cur, old)
+        new = curriculum.canonical(cur, old)
         if new == old:
             continue
         a = state["temas"].pop(old)
@@ -139,19 +159,21 @@ def canon(state, cur) -> None:
         b["bases"] = sorted(set(a["bases"]) | set(b["bases"]))
         b["res"] = sorted(a["res"] + b["res"], key=lambda x: x["t"])
         b["estado"] = max(a["estado"], b["estado"], key=ESTADOS.index)
+        if cfg is not None:
+            b["estado"] = recompute(b, cfg, tz)
     luego, seen = [], set()
     for x in state["luego"]:
-        x["tema"] = _nuevo_id(cur, x["tema"])
+        x["tema"] = curriculum.canonical(cur, x["tema"])
         if x["tema"] not in seen:
             seen.add(x["tema"])
             luego.append(x)
     state["luego"] = luego
     for c in state["clases"]:
-        c["temas"] = [_nuevo_id(cur, x) for x in c["temas"]]
+        c["temas"] = list(dict.fromkeys(curriculum.canonical(cur, x) for x in c["temas"]))
 
 
 def _linea(state, cur, tid, nivel) -> str:
-    e = state["temas"].get(tid, {"estado": "nuevo", "bases": []})
+    e = {"estado": "nuevo", "bases": [], **_entrada(state, cur, tid)}
     if tid.startswith("p:"):
         p = state["personales"][tid]
         nombre, tnivel, trampa = p["es"] + (f" / {p['ru']}" if p.get("ru") else ""), p["nivel"], None
@@ -166,7 +188,7 @@ def _linea(state, cur, tid, nivel) -> str:
         parts.append("в зоне" + (", нужны " + ", ".join(faltan) if faltan else ""))
     else:
         why = []
-        if LEVELS.index(tnivel) > LEVELS.index(nivel or "A1"):
+        if LEVELS.index(tnivel) > LEVELS.index(nivel or LEVELS[0]):
             why.append(f"уровень {tnivel}")
         if faltan:
             why.append("нужны " + ", ".join(faltan))
@@ -183,7 +205,7 @@ def cmd_tema_buscar(ctx, args, _stdin):
         raise TutorError(BAD_CALL, e.msg) from None
     cur = curriculum.load(ctx.curriculum_path)
     state = store.load(ctx).state
-    canon(state, cur)
+    canon(state, cur, ctx.cfg, ctx.tz)
     ids = curriculum.buscar(cur, state["personales"], texto, ctx.cfg.SEARCH_LIMIT)
     nivel = state["perfil"].get("nivel")
     lines = [_linea(state, cur, tid, nivel) for tid in ids]
@@ -200,8 +222,8 @@ def cmd_luego_add(ctx, args, _stdin):
         raise TutorError(BAD_CALL, "в «на потом» - только темы справочника: найди id через tutor tema buscar <текст>")
 
     def mutate(d):
-        canon(d.state, cur)
-        luego_add(d.state, tid, utc_iso(ctx.clock()))
+        canon(d.state, cur, ctx.cfg, ctx.tz)
+        luego_add(d.state, tid, dias.now_iso(ctx))
     _, marks = store.write_cycle(ctx, mutate)
     print("\n".join([f"в «на потом»: {tid}", *marks]), file=ctx.out)
     return 0

@@ -8,10 +8,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tutorlib import store
-from tutorlib.anki import FIELDS, MODEL, AnkiError
+from tutorlib import store, vocab
+from tutorlib.anki import FIELDS, MODEL, AnkiError, en_mazo
+from conftest import REPO
 
-REPO = Path(__file__).resolve().parents[1]
 
 PROHIBIDAS = ("sync", "updateModelTemplates", "updateModelStyling")
 
@@ -28,6 +28,7 @@ class FakeAnki:
         self.tarjetas: list[dict] = []
         self.errores: dict = {}
         self.calls: list[tuple[dict, float]] = []
+        self.url: str | None = None   # адрес последнего вызова
         self._next = 1000
 
     # помощники
@@ -65,7 +66,7 @@ class FakeAnki:
         terms = list(self._terms(query))
         out = []
         for c in self.tarjetas:
-            if any(t.startswith("deck:") and not self.en_mazo(c["mazo"], t[5:]) for t in terms):
+            if any(t.startswith("deck:") and not en_mazo(c["mazo"], t[5:]) for t in terms):
                 continue
             if ("is:due" in terms and not c["due"]) or ("-is:suspended" in terms and c["suspended"]) \
                     or ("-is:buried" in terms and c["buried"]):
@@ -78,14 +79,11 @@ class FakeAnki:
     def _find_notes(self, query):
         terms = list(self._terms(query))
         return sorted(nid for nid, n in self.notas.items() if self._match_note(nid, terms)
-                      and not any(t.startswith("deck:") and not self.en_mazo(n["mazo"], t[5:]) for t in terms))
+                      and not any(t.startswith("deck:") and not en_mazo(n["mazo"], t[5:]) for t in terms))
 
-    @staticmethod
-    def en_mazo(mazo, q) -> bool:   # deck:X в Anki находит и подколоды X::...
-        return mazo == q or mazo.startswith(q + "::")
-
-    def __call__(self, payload: dict, timeout: float) -> dict:
+    def __call__(self, payload: dict, timeout: float, url: str | None = None) -> dict:
         self.calls.append((payload, timeout))
+        self.url = url
         if self.lock is not None and self.lock.exists():
             fd = os.open(self.lock, os.O_RDONLY)
             try:
@@ -198,16 +196,15 @@ def sembrar(ctx, palabras=(), **perfil) -> list[int]:
         d.state["perfil"].update(perfil)
         ids = []
         for w in palabras:
-            pid = d.vocab["next_id"]
-            card = {"id": pid, "es": w if isinstance(w, str) else w["es"], "ru": ["перевод"], "ejemplos": [],
-                    "fuente": "clase 2026-12-11", "tags": [],
-                    "t": (base + timedelta(seconds=pid)).strftime("%Y-%m-%dT%H:%M:%SZ"), "clase_id": None,
-                    "fsrs": None, "dir": "es_ru", "primer_repaso": None, "anki_id": None, "anki_borrada": False}
-            if isinstance(w, dict):
-                card.update(w)
+            extra = {"es": w} if isinstance(w, str) else w
+            # схема записи - из add_or_merge; на пустом словаре, чтобы устаревшие пары el/un не склеились
+            nuevo = {"palabras": [], "next_id": d.vocab["next_id"]}
+            card = vocab.add_or_merge(nuevo, {"es": extra["es"], "ru": ["перевод"]}, "", "clase 2026-12-11", None)
             d.vocab["palabras"].append(card)
-            d.vocab["next_id"] = pid + 1
-            ids.append(pid)
+            d.vocab["next_id"] = nuevo["next_id"]
+            card["t"] = (base + timedelta(seconds=card["id"])).strftime("%Y-%m-%dT%H:%M:%SZ")
+            card.update(extra)
+            ids.append(card["id"])
         return ids
     return store.write_cycle(ctx, mutate)[0]
 

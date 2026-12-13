@@ -6,7 +6,7 @@ for c in "$HOME/.local/bin/uv" /opt/homebrew/bin/uv "$(command -v uv 2>/dev/null
     if [ -n "$c" ] && [ -x "$c" ]; then UV=$c; break; fi
 done
 if [ -z "$UV" ]; then
-    echo "uv не найден: установи его (план, задача 1)" >&2
+    echo "uv не найден: установи его: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
     exit 127
 fi
 exec "$UV" run --python 3.12 --no-project --with 'pytest>=8,<9' --with 'fsrs==6.3.4' python -m pytest "$@"

@@ -3,6 +3,13 @@ import re
 import unicodedata
 
 ARTICLES = ("el", "la", "los", "las", "un", "una", "unas", "unos")
+_ART = "|".join(ARTICLES)
+_PARENS = re.compile(r"\([^)]*\)")
+# закрытый список помет (род, число, регистр): «banco (asiento)» и «banco (dinero)» - разные слова
+_MARCAS = re.compile(r"\(\s*(?:[mf]\.?(?:\s*/\s*[mf]\.?)?|(?:pl|sing|coll?|fam|vulg|inf|form)\.?)\s*\)")
+_ART_PAR = re.compile(rf"\b(?:{_ART})\s*/\s*(?:{_ART})\b")
+_ART_PAR_INICIO = re.compile(rf"(?:{_ART})\s*/\s*(?:{_ART})\s+", re.IGNORECASE)
+_NO_LATIN = re.compile(r"[^a-z0-9]+")
 
 
 class Invalid(Exception):
@@ -14,12 +21,14 @@ class Invalid(Exception):
 def field(value: object, name: str, max_len: int, multiline: bool = False) -> str:
     if not isinstance(value, str):
         raise Invalid(f"{name}: нужен текст")
-    # невидимые символы формата (U+200B, U+202E) делали бы одинаковые слова разными
-    s = "".join(c for c in unicodedata.normalize("NFC", value) if unicodedata.category(c) != "Cf").strip()
+    if multiline:
+        value = value.replace("\r\n", "\n")
+    # невидимые символы формата (U+200B, U+202E) делали бы одинаковые слова разными; NFC после их удаления, иначе они разрывают сочетания
+    s = unicodedata.normalize("NFC", "".join(c for c in value if unicodedata.category(c) != "Cf")).strip()
     if not s:
         raise Invalid(f"{name}: пусто")
     for c in s:
-        if unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") and not (multiline and c == "\n"):
+        if unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") and not (multiline and c in "\n\t"):
             raise Invalid(f"{name}: недопустимый символ")
     if len(s) > max_len:
         raise Invalid(f"{name}: длиннее {max_len} символов")
@@ -27,18 +36,24 @@ def field(value: object, name: str, max_len: int, multiline: bool = False) -> st
 
 
 def search_key(s: str) -> str:
-    s = unicodedata.normalize("NFC", unicodedata.normalize("NFC", s).casefold())
-    return " ".join(s.split())
+    # casefold может нарушить NFC, поэтому нормализация после него
+    return " ".join(unicodedata.normalize("NFC", s.casefold()).split())
+
+
+def ru_key(s: str) -> str:
+    """Ключ русского перевода: ё и е - одно и то же. Для испанских ключей не годится."""
+    return search_key(s).replace("ё", "е")
 
 
 def dup_key(es: str) -> tuple[str, str | None]:
     s = search_key(es)
-    s = re.sub(r"\(\s*[mf]\.?(?:\s*/\s*[mf]\.?)?\s*\)", " ", s)
-    s = re.sub(rf"\b(?:{'|'.join(ARTICLES)})\s*/\s*(?:{'|'.join(ARTICLES)})\b", " ", s)   # el/la estudiante
+    s = _MARCAS.sub(" ", s)
+    s = _ART_PAR.sub(" ", s)   # el/la estudiante
     s = "".join(" " if unicodedata.category(c).startswith("P") else c for c in s)
     words = s.split()
     art = None
-    if len(words) > 1 and words[0] in ARTICLES:
+    # shortcut: «un poco» и «poco» по-прежнему одно слово, без словаря устойчивых сочетаний их не отличить от «un libro»; список сочетаний - если ученик на это наткнется
+    if len(words) == 2 and words[0] in ARTICLES:   # у фразы («un poco de», «la casa blanca») ключ целиком
         art, words = words[0], words[1:]
     if not words:
         raise Invalid("es: в слове нет букв")
@@ -47,7 +62,10 @@ def dup_key(es: str) -> tuple[str, str | None]:
 
 def completar(ejemplo: str, es: str) -> str:
     """Пример целиком: ___ заменяется словом (аудит методики, vocab-2)."""
-    w = re.sub(r"\s*\([^)]*\)", "", es).split()
+    s = _PARENS.sub("", es).strip()
+    if m := _ART_PAR_INICIO.match(s):   # el/la estudiante: артикль уже в примере
+        return ejemplo.replace("___", " ".join(s[m.end():].split()))
+    w = s.split()
     if len(w) > 1 and w[0].casefold() in ARTICLES:   # артикль уже стоит в примере: Compré el ___
         return ejemplo.replace("___", " ".join(w[1:]))
     # без артикля это часто глагол: в примере могла быть личная форма, поэтому словарная форма в скобках
@@ -55,9 +73,10 @@ def completar(ejemplo: str, es: str) -> str:
 
 
 def slug(es: str) -> str:
-    s = unicodedata.normalize("NFKD", search_key(es))
+    # ñ - отдельная буква: иначе «año» и «ano» дали бы один id личной темы
+    s = unicodedata.normalize("NFKD", search_key(es).replace("ñ", "ny"))
     s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    s = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+    s = _NO_LATIN.sub("_", s).strip("_")
     if not s:
         raise Invalid("es: в названии нужны латинские буквы или цифры")
     return s

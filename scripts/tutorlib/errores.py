@@ -2,9 +2,9 @@
 from collections import Counter
 from datetime import date
 
-from tutorlib import cli, curriculum, store, temas
-from tutorlib.dias import local_day, parse_iso, utc_iso
-from tutorlib.errors import BAD_CALL, TutorError
+from tutorlib import cli, curriculum, dias, store, temas
+from tutorlib.dias import local_day, parse_iso
+from tutorlib.codigos import BAD_CALL, TutorError
 
 SUBTIPOS = ("forma", "uso", "eleccion_tiempo", "concordancia", "regimen", "lexico", "calco", "ortografia")
 
@@ -18,11 +18,13 @@ def por_tema(d, desde: date, tz, start_hour: int, cur: dict | None = None) -> di
     for e in d.errores:
         tm = e.get("tema")
         if tm and local_day(parse_iso(e["t"]), tz, start_hour) >= desde:
-            c[(cur and curriculum.resolve(cur, tm)) or tm] += 1
+            c[curriculum.canonical(cur, tm) if cur else tm] += 1
     return dict(c)
 
 
 def por_subtipo(d, desde: date | None = None, tz=None, start_hour: int = 0) -> dict[str, int]:
+    if desde is not None and tz is None:   # без пояса день считался бы по системному
+        raise TypeError("por_subtipo: с desde нужен tz")
     return dict(Counter(e["sub"] for e in d.errores
                         if desde is None or local_day(parse_iso(e["t"]), tz, start_hour) >= desde))
 
@@ -48,8 +50,8 @@ def cmd_resultado(ctx, args, _stdin):
             _check_sub(s)
         if args.placement and tid.startswith("p:"):
             raise TutorError(BAD_CALL, "в лесенке - только темы справочника")
-        temas.canon(d.state, cur)
-        t = utc_iso(ctx.clock())
+        temas.canon(d.state, cur, ctx.cfg, ctx.tz)
+        t = dias.now_iso(ctx)
         estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz)
         items = [(s, tid) for s in args.error] + [(s, None) for s in args.extra]
         add(d, items, t, None)
@@ -71,7 +73,7 @@ def cmd_error(ctx, args, _stdin):
             if at and not tm:
                 raise TutorError(BAD_CALL, "пустая тема после @; форма: tutor error подтип[@тема] ...")
             items.append((s, _tema(d.state, cur, tm) if at else None))
-        add(d, items, utc_iso(ctx.clock()), None)
+        add(d, items, dias.now_iso(ctx), None)
         return f"записано ошибок: {len(items)}"
 
     line, marks = store.write_cycle(ctx, mutate)

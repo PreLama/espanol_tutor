@@ -2,8 +2,8 @@ import json, os, shutil, subprocess, sys, tarfile
 from pathlib import Path
 
 import pytest
+from conftest import REPO
 
-RAIZ = Path(__file__).resolve().parents[1]
 
 # --- подставное окружение: curl, xcode-select, claude, uv пишут вызовы в fake/calls.jsonl ---
 LOGGER = """import json, os, sys
@@ -98,8 +98,8 @@ def entorno(tmp_path):
     log = fake / "calls.jsonl"
     with tarfile.open(fake / "a.tgz", "w:gz") as tar:
         for d in ("scripts", "templates", "guias", "NOVEDADES.md"):
-            tar.add(RAIZ / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
-    kw = dict(log=str(log), fake=str(fake), instalar=str(RAIZ / "instalar.sh"), exe=sys.executable)
+            tar.add(REPO / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
+    kw = dict(log=str(log), fake=str(fake), instalar=str(REPO / "instalar.sh"), exe=sys.executable)
     _fake(binp / "curl", CURL, **kw)
     _fake(fake / "claude", CLAUDE, **kw)
     _fake(fake / "uv", UV, **kw)
@@ -112,7 +112,7 @@ def entorno(tmp_path):
 
 FINAL = ["открой Claude → Code → папка Alumna → Доверять → напиши hola", "если ответил обычный Claude, закрой и открой заново", "если пришло сообщение о лимите подписки, подожди несколько часов, сохраненное не пропадет"]
 INSTALL, UPDATE = (["plugin", v, "espanol@espanol", "--scope", "local"] for v in ("install", "update"))
-def correr(env, *a, **kw): return subprocess.run(["/bin/bash", str(RAIZ / "instalar.sh"), *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+def correr(env, *a, **kw): return subprocess.run(["/bin/bash", str(REPO / "instalar.sh"), *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
 def calls(log, cmd): return [(x["argv"], Path(x["cwd"]).resolve()) for x in map(json.loads, log.read_text().splitlines()) if x["cmd"] == cmd]
 def leer(c): return json.loads((c / ".claude/settings.local.json").read_text())
 
@@ -212,3 +212,16 @@ def test_ventana_elige_carpeta(entorno):                                        
     (h / "Vacia").mkdir(); (h / "Vacia/.DS_Store").write_text("")
     n = len(calls(log, "osascript")); f.unlink(); r = correr(dict(env, FAKE_OSA=f"{h}/Vacia/"))
     assert r.returncode == 0 and (h / "Vacia/.tutor").is_dir() and len(calls(log, "osascript")) == n + 1   # пустая: без второго окна
+
+def test_parametro_desconocido(entorno):
+    env, c, log = entorno; r = correr(env, "--x", str(c))
+    assert r.returncode == 1 and "--x" in r.stdout and not c.exists() and not log.exists()
+
+def test_boton_con_simbolos_en_repo(entorno):                                    # & \ # в REPO попадают в кнопку как есть
+    env, c, _ = entorno; raro = "yo/f&o\\r#k"
+    assert correr(dict(env, ESPANOL_REPO=raro), str(c)).returncode == 0
+    assert f"raw.githubusercontent.com/{raro}/stable/instalar.sh" in (c / "Обновить репетитора.command").read_text()
+
+def test_cloudstorage_es_sincronizada(entorno):
+    env, _, _ = entorno; h = Path(env["HOME"])
+    assert "в Документах" in correr(env, str(h / "Library/CloudStorage/Dropbox/Espanol")).stdout

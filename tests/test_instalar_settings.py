@@ -1,15 +1,16 @@
 import dataclasses, json, pytest, subprocess, sys
-from pathlib import Path
 import instalar_settings as ins
 from tutorlib import bloque
+from conftest import REPO
 
-RAIZ = Path(__file__).resolve().parents[1]
 # форма сверена в шаге 1 (CLI 2.1.329, 2026-12-12): plugin list --json - список записей с id, scope, enabled,
 # projectPath (у local), version, installPath; scope бывают user, local, synced (плагины claude.ai - отдельный
 # scope synced, не user). ref - внутри source: marketplace add 'repo#ref' --scope local в 9.3 (e) записал его
 # в extraKnownMarketplaces без autoUpdate; autoUpdate - рядом с source, установщик пишет false (дизайн 7).
 ESPANOL = {"source": {"source": "github", "repo": "PreLama/espanol_tutor", "ref": "stable"}, "autoUpdate": False}
 MARCA = "<!-- espanol:begin sha256="
+REPO_ARGS = ["--repo", "PreLama/espanol_tutor", "--ref", "stable"]
+def run(*a): return ins.main([*REPO_ARGS, *a])   # --repo и --ref обязательны
 def p(c, n="settings.local.json"): return c / ".claude" / n
 def leer(c): return json.loads(p(c).read_text())
 def poner(c, texto): p(c).parent.mkdir(parents=True, exist_ok=True); p(c).write_text(texto)
@@ -18,11 +19,11 @@ LISTA = [fila("espanol@espanol", "user"), fila("superpowers@claude-plugins-offic
          fila("fmt@team", "project", projectPath="/otro"), fila("notas@synced", "synced"),
          fila("mio@skills-dir", "user"), fila("guard@corp", "managed"), fila("prueba@inline", "session")]
 def aislar(c, lista):
-    f = c / "l.json"; f.write_text(json.dumps(lista)); return ins.main(["--aislar", str(f), str(c)])
+    f = c / "l.json"; f.write_text(json.dumps(lista)); return run("--aislar", str(f), str(c))
 
 def test_sin_archivo_y_vacio(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"; a.mkdir(); b.mkdir(); poner(b, "")
-    assert ins.main([str(a)]) == 0 and ins.main([str(b)]) == 0
+    assert run(str(a)) == 0 and run(str(b)) == 0
     for c in (a, b):
         s = leer(c)
         assert s["extraKnownMarketplaces"] == {"espanol": ESPANOL} and s["enabledPlugins"] == {"espanol@espanol": True}
@@ -46,10 +47,11 @@ def test_reglas_ajenas_y_bak(tmp_path):
     assert json.loads(p(tmp_path, "settings.local.json.bak").read_text()) == viejo
 def test_repeticion_sin_cambios(tmp_path):
     (tmp_path / "CLAUDE.md").write_text("Mis notas\n")
-    ins.main([str(tmp_path)])
-    estado = lambda: [(f.read_bytes(), f.stat().st_mtime_ns) for f in (p(tmp_path), tmp_path / "CLAUDE.md")]
+    run(str(tmp_path))
+    def estado():
+        return [(f.read_bytes(), f.stat().st_mtime_ns) for f in (p(tmp_path), tmp_path / "CLAUDE.md")]
     antes = estado()
-    assert ins.main([str(tmp_path)]) == 0 and estado() == antes
+    assert run(str(tmp_path)) == 0 and estado() == antes
     t = (tmp_path / "CLAUDE.md").read_text()
     assert "Mis notas\n" in t and t.count(MARCA) == 1 and t.count("<!-- espanol:end -->") == 1
     assert not p(tmp_path, "settings.local.json.bak").exists()
@@ -57,25 +59,25 @@ def test_formato_ajeno_sin_bak(tmp_path):                                       
     poner(tmp_path, json.dumps({"extraKnownMarketplaces": {"espanol": ESPANOL}, "enabledPlugins": {"espanol@espanol": True},
                                 "permissions": {"allow": ["Bash(tutor *)"]}}))
     antes = p(tmp_path).read_bytes()
-    assert ins.main([str(tmp_path)]) == 0 and p(tmp_path).read_bytes() == antes and not p(tmp_path, "settings.local.json.bak").exists()
+    assert run(str(tmp_path)) == 0 and p(tmp_path).read_bytes() == antes and not p(tmp_path, "settings.local.json.bak").exists()
 def test_json_roto_no_se_toca(tmp_path, capsys):
     poner(tmp_path, "{roto")
-    assert ins.main([str(tmp_path)]) == 1 and len(capsys.readouterr().out.strip().splitlines()) == 1
+    assert run(str(tmp_path)) == 1 and len(capsys.readouterr().out.strip().splitlines()) == 1
     assert p(tmp_path).read_text() == "{roto" and not p(tmp_path, "settings.local.json.bak").exists()
     assert not (tmp_path / "CLAUDE.md").exists()                                  # M6: при отказе папка не меняется
 @pytest.mark.parametrize("nota", ["{bad", "{}", "[]"])
 def test_nota_de_aislamiento_rota_una_linea(tmp_path, capsys, nota):
     poner(tmp_path, "{}")
     p(tmp_path, "espanol-aislado.json").write_text(nota)
-    assert ins.main([str(tmp_path)]) == 1 and "espanol-aislado.json поврежден" in capsys.readouterr().out
+    assert run(str(tmp_path)) == 1 and "espanol-aislado.json поврежден" in capsys.readouterr().out
 def test_claude_md_roto_una_linea(tmp_path, capsys):                             # M6: не traceback
     (tmp_path / "CLAUDE.md").write_bytes("привет".encode("cp1251"))
-    assert ins.main([str(tmp_path)]) == 1 and "CLAUDE.md поврежден" in capsys.readouterr().out and not p(tmp_path).exists()
+    assert run(str(tmp_path)) == 1 and "CLAUDE.md поврежден" in capsys.readouterr().out and not p(tmp_path).exists()
 def test_enlaces_se_conservan(tmp_path):                                         # M7: запись идет в цель ссылки
     real = tmp_path / "real"; real.mkdir(); c = tmp_path / "c"; (c / ".claude").mkdir(parents=True)
     (real / "s.json").write_text("{}"); (real / "C.md").write_text("mio\n")
     (c / ".claude/settings.local.json").symlink_to(real / "s.json"); (c / "CLAUDE.md").symlink_to(real / "C.md")
-    assert ins.main([str(c)]) == 0 and (c / "CLAUDE.md").is_symlink() and (c / ".claude/settings.local.json").is_symlink()
+    assert run(str(c)) == 0 and (c / "CLAUDE.md").is_symlink() and (c / ".claude/settings.local.json").is_symlink()
     assert MARCA in (real / "C.md").read_text() and "espanol@espanol" in (real / "s.json").read_text()
 def test_aislar(tmp_path):
     assert aislar(tmp_path, LISTA) == 0
@@ -94,18 +96,36 @@ def test_comprobar(tmp_path):
     assert [x.name for x in tmp_path.iterdir()] == ["l.json"]
 def test_bloque_igual_que_tutor(tmp_path, ctx):
     a, b = tmp_path / "a", tmp_path / "b"; a.mkdir(); b.mkdir()
-    ins.main([str(a)])
-    bloque.ensure_for(dataclasses.replace(ctx, root=b, plugin=RAIZ))
+    run(str(a))
+    bloque.ensure_for(dataclasses.replace(ctx, root=b, plugin=REPO))
     assert (a / "CLAUDE.md").read_bytes() == (b / "CLAUDE.md").read_bytes()
 def test_solo_biblioteca_estandar(tmp_path):                                     # -S: без site-packages, fsrs не найти
-    r = subprocess.run([sys.executable, "-S", str(RAIZ / "scripts/instalar_settings.py"), str(tmp_path)])
+    r = subprocess.run([sys.executable, "-S", str(REPO / "scripts/instalar_settings.py"), *REPO_ARGS, str(tmp_path)])
     assert r.returncode == 0 and leer(tmp_path)["enabledPlugins"] == {"espanol@espanol": True}
 def test_aislar_se_revierte_sin_bandera(tmp_path):                               # M7
     poner(tmp_path, json.dumps({"enabledPlugins": {"mio@x": False}, "model": "opus"}))
     antes = p(tmp_path).read_text()
     assert aislar(tmp_path, LISTA) == 0 and leer(tmp_path)["syncClaudeAiPlugins"] is False
     assert aislar(tmp_path, LISTA) == 0                                          # повтор с флагом ничего не теряет
-    assert ins.main([str(tmp_path)]) == 0
+    assert run(str(tmp_path)) == 0
     s = leer(tmp_path)
     assert s["enabledPlugins"] == {"mio@x": False, "espanol@espanol": True} and "syncClaudeAiPlugins" not in s
     assert not p(tmp_path, "espanol-aislado.json").exists() and p(tmp_path, "settings.local.json.bak").read_text() == antes
+
+def test_repo_y_ref_obligatorios(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        ins.main([str(tmp_path)])
+    assert e.value.code == 2 and not p(tmp_path).exists()
+def test_lista_con_tipos_ajenos(tmp_path):                                       # id/projectPath no строки: ValueError, а не traceback
+    for fila_mala in (fila(5, "user"), fila("a@b", "user", projectPath=7)):
+        f = tmp_path / "l.json"; f.write_text(json.dumps([fila_mala]))
+        assert ins.main(["--comprobar", str(f), str(tmp_path)]) == 2 and aislar(tmp_path, [fila_mala]) == 1
+def test_oserror_una_linea_y_nota_antes(tmp_path, capsys, monkeypatch):          # запись настроек упала: traceback нет, заметка уже есть
+    def mal(path, text):
+        if path.name == "settings.local.json":
+            raise OSError("disco")
+        return real(path, text)
+    real = ins.store.write_atomic
+    monkeypatch.setattr(ins.store, "write_atomic", mal)
+    assert aislar(tmp_path, LISTA) == 1 and "не удалось" in capsys.readouterr().out
+    assert json.loads(p(tmp_path, "espanol-aislado.json").read_text())["sync"] is True

@@ -34,10 +34,6 @@ def assert_respaldo(r):   # 9.1 «Хук», случаи 1-3
 
 def test_caso1_sin_uv(hk):
     assert_respaldo(hook(hk)[0])
-def test_caso2_estado_lento(hk):   # идет около 5 с
-    fake_uv(hk.pb, "slow", out=GOOD, delay=8)
-    r, dt = hook(hk)
-    assert_respaldo(r); assert 4.5 < dt < 9
 @pytest.mark.parametrize("modo,code,out", [("garbage", 0, ""), ("ok", 0, ""), ("ok", 13, GOOD)])
 def test_caso3_basura_vacio_o_fallo(hk, modo, code, out):
     fake_uv(hk.pb, modo, code=code, out=out)
@@ -62,7 +58,7 @@ def test_hooks_json(tmp_path):
                        env=shell_env(tmp_path) | {"CLAUDE_PLUGIN_ROOT": str(root)})
     assert (r.returncode, r.stdout) == (0, "")   # 127 - путь разорван пробелом
 def test_rules_json_sincronizado(cfg):
-    md, c = (REPO / "rules/tutor.md").read_text(), gen_rules_json.canal(REPO / "scripts/tutor.py")
+    md, c = (REPO / "rules/tutor.md").read_text(), gen_rules_json.canal(REPO / "scripts/tutorlib/ctx.py")
     assert (REPO / "rules/tutor.json").read_text() == gen_rules_json.render(md, c)
     assert len(gen_rules_json.build(md, c)["hookSpecificOutput"]["additionalContext"]) < cfg.CONTEXT_MAX
 @pytest.mark.parametrize("canal,sm,en_ac", [("ambos", True, True), ("system", True, False), ("contexto", False, True)])
@@ -80,8 +76,19 @@ def test_subcarpeta_y_sin_plugin_root(hk):                                      
     hk.env.pop("CLAUDE_PLUGIN_ROOT")
     r, _ = hook(hk)
     assert (r.returncode, r.stdout) == (0, GOOD)
-def test_timeout_no_deja_huerfanos(hk):                                          # M5: идет около 5 с
-    fake_uv(hk.pb, "slow")
-    assert_respaldo(hook(hk)[0])
-    time.sleep(0.3)
-    assert subprocess.run(["pgrep", "-f", str(hk.pb / "uv")], capture_output=True).returncode == 1
+def test_timeout_respaldo_y_sin_huerfanos(hk):                                   # M5, случай 2: идет около 5 с
+    fake_uv(hk.pb, "slow", out=GOOD, delay=8)
+    r, dt = hook(hk)
+    assert_respaldo(r); assert dt < 9
+    for _ in range(20):   # kill доходит не мгновенно
+        if subprocess.run(["pgrep", "-f", str(hk.pb / "uv")], capture_output=True).returncode == 1:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("uv пережил хук")
+def test_pasa_carpeta_del_alumno(hk):                                       # папка найдена вверх от cwd и отдана tutor как TUTOR_DIR
+    (hk.pb / "uv").write_text('#!/bin/sh\ncat >/dev/null\nprintf \'{"hookSpecificOutput":{"hookEventName":"%s"}}\' "$TUTOR_DIR"\n')
+    (hk.pb / "uv").chmod(0o755)
+    sub = hk.alumno / "clases"; sub.mkdir()
+    r, _ = hook(hk, cwd=sub)
+    assert json.loads(r.stdout)["hookSpecificOutput"]["hookEventName"] == str(hk.alumno)

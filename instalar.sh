@@ -10,11 +10,14 @@ REF="${ESPANOL_REF:-stable}"
 CLAUDE_APP="${CLAUDE_APP:-/Applications/Claude.app}"
 [ -d "$CLAUDE_APP" ] || { [ -d "$HOME/Applications/Claude.app" ] && CLAUDE_APP="$HOME/Applications/Claude.app"; }
 UV="$HOME/.local/bin/uv"
+PLUGIN="espanol@espanol"
+CASA="$(cd "$HOME" && pwd -P)"
 
 AISLAR=""
 CARPETA=""
 for a in "$@"; do
     if [ "$a" = "--aislar" ]; then AISLAR=1
+    elif [ "${a#-}" != "$a" ]; then echo "неизвестный параметр $a: поддерживается только --aislar"; exit 1
     elif [ -z "$CARPETA" ]; then CARPETA="$a"
     fi
 done
@@ -33,6 +36,8 @@ A=""
 for d in "$T/src"/*; do [ -d "$d" ] && A="$d"; done
 [ -n "$A" ] || fallo "0. нет связи с GitHub: проверь интернет и запусти снова"
 echo "0. архив $REF скачан"
+# приложение проверяем до долгих шагов: без него установка все равно не закончится
+[ -d "$CLAUDE_APP" ] || fallo "0. нет приложения Claude: поставь его с https://claude.com/download и запусти снова"
 py() { "$UV" run --quiet --no-project --python 3.12 "$A/scripts/instalar_settings.py" "$@"; }
 
 # 1. Command Line Tools
@@ -52,7 +57,9 @@ echo "1. служебные инструменты на месте"
 # 2. uv, Python 3.12 и кеш зависимостей tutor.py: первый вызов tutor пройдет без сети
 ok_uv=1
 if [ ! -x "$UV" ]; then
-    curl -LsSf https://astral.sh/uv/install.sh 2>>"$LOG" | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh >>"$LOG" 2>&1 || ok_uv=0
+    # сначала файл, потом запуск: сбой curl виден по коду, а не прячется за sh
+    curl -LsSf https://astral.sh/uv/install.sh -o "$T/uv.sh" >>"$LOG" 2>&1 \
+        && env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh "$T/uv.sh" >>"$LOG" 2>&1 || ok_uv=0
 fi
 if [ "$ok_uv" = 1 ] && [ -x "$UV" ] && "$UV" python install 3.12 >>"$LOG" 2>&1; then
     mkdir -p "$T/vacio"
@@ -64,12 +71,11 @@ fi
 [ "$ok_uv" = 1 ] || fallo "2. не удалось подготовить uv и Python: проверь интернет и запусти снова"
 echo "2. uv и Python 3.12 готовы"
 
-# 3. Приложение Claude и CLI claude (9.3 f: CLI приложения лежит в версионном каталоге, его не ищем)
-[ -d "$CLAUDE_APP" ] || fallo "3. нет приложения Claude: поставь его с https://claude.com/download и запусти снова"
+# 3. CLI claude (9.3 f: CLI приложения лежит в версионном каталоге, его не ищем)
 CLAUDE="$(command -v claude 2>/dev/null)"
 [ -n "$CLAUDE" ] || { [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"; }
 if [ -z "$CLAUDE" ]; then
-    curl -fsSL https://claude.ai/install.sh 2>>"$LOG" | bash >>"$LOG" 2>&1
+    curl -fsSL https://claude.ai/install.sh -o "$T/claude.sh" >>"$LOG" 2>&1 && bash "$T/claude.sh" >>"$LOG" 2>&1
     [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"
 fi
 [ -n "$CLAUDE" ] || fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
@@ -77,12 +83,15 @@ echo "3. приложение Claude на месте"
 
 # 4. Папка ученика: окно macOS; без графики - вопрос в Терминале
 sincronizada() {
-    case "$1/" in "$HOME/Library/Mobile Documents/"*|"$HOME/Desktop/"*|"$HOME/Documents/"*) return 0 ;; esac
+    local p
+    p="$(cd "$1" 2>/dev/null && pwd -P)" || p="$1"   # $HOME и путь сравниваются оба без симлинков
+    case "$p/" in "$CASA/Library/Mobile Documents/"*|"$CASA/Library/CloudStorage/"*|"$CASA/Desktop/"*|"$CASA/Documents/"*) return 0 ;; esac
     return 1
 }
 # кнопка, которую нажал ученик; окно без кнопки отмены, Esc его не закрывает; сбой окна - пустая строка
 boton() {
-    local m="${1//\"/}"   # кавычка в имени папки сломала бы строку AppleScript
+    local m="${1//\"/}"   # кавычка и \ в имени папки сломали бы строку AppleScript
+    m="${m//\\/}"
     osascript -e "button returned of (display dialog \"$m\" buttons {\"$2\", \"$3\"} default button 2 with title \"Репетитор испанского\")" 2>>"$LOG"
 }
 preguntar_carpeta() {
@@ -93,16 +102,15 @@ preguntar_carpeta() {
     CARPETA="${CARPETA%"${CARPETA##*[![:space:]]}"}"   # и с пробелом в конце
 }
 elegir_carpeta() {
-    local d casa
-    casa="$(cd "$HOME" && pwd -P)"
+    local d
     while :; do
         if ! d="$(osascript -e 'POSIX path of (choose folder with prompt "Выбери папку для занятий испанским или создай новую кнопкой «Новая папка»" default location (path to home folder))' 2>"$T/osa")"; then
             grep -q -- "-128" "$T/osa" && fallo "4. папка не выбрана, установка остановлена: запусти ее снова и выбери папку"
             preguntar_carpeta   # окно не открылось: нет графического сеанса
             return
         fi
-        d="$(cd "$d" && pwd -P)" || continue
-        if [ "$d" = "$casa" ]; then
+        d="$(cd "$d" && pwd -P)" || { echo "4. не удалось открыть выбранную папку, выбери другую"; continue; }
+        if [ "$d" = "$CASA" ]; then
             [ "$(boton "В самой домашней папке заниматься нельзя: репетитор считал бы своими все твои файлы. Создать в ней папку Espanol?" "Выбрать другую" "Создать Espanol")" = "Создать Espanol" ] || continue
             d="$HOME/Espanol"
         fi
@@ -134,7 +142,7 @@ case "$CARPETA" in
 esac
 mkdir -p "$CARPETA" && CARPETA="$(cd "$CARPETA" && pwd)" || fallo "4. не удалось создать папку $CARPETA"
 # .tutor в домашней папке сделал бы папкой ученика весь дом
-[ "$(cd "$CARPETA" && pwd -P)" != "$(cd "$HOME" && pwd -P)" ] || fallo "4. заниматься прямо в домашней папке нельзя: запусти установку снова и выбери или создай отдельную папку"
+[ "$(cd "$CARPETA" && pwd -P)" != "$CASA" ] || fallo "4. заниматься прямо в домашней папке нельзя: запусти установку снова и выбери или создай отдельную папку"
 mkdir -p "$CARPETA/.tutor" || fallo "4. не удалось создать папку $CARPETA"
 sincronizada "$CARPETA" && echo "4. папка в iCloud, на Рабочем столе или в Документах: данные могут раздвоиться, лучше ~/Espanol"
 if git -C "$CARPETA" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -147,13 +155,13 @@ cd "$CARPETA" || fallo "5. нет доступа к папке $CARPETA"
 NO_PLUGIN="5. плагин не поставился: проверь интернет и запусти установку снова (подробности: $LOG)"
 if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.json" "$CARPETA"; then
     "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
-        && "$CLAUDE" plugin update espanol@espanol --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
+        && "$CLAUDE" plugin update "$PLUGIN" --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
     echo "5. плагин обновлен"
     # что нового: первая запись NOVEDADES.md выпуска
     [ -f "$A/NOVEDADES.md" ] && awk '/^## /{n++; if (n == 1) {print "что нового:"; next}} n == 1 && NF' "$A/NOVEDADES.md"
 else
     "$CLAUDE" plugin marketplace add "$REPO#$REF" --scope local >>"$LOG" 2>&1 \
-        && "$CLAUDE" plugin install espanol@espanol --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
+        && "$CLAUDE" plugin install "$PLUGIN" --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
     echo "5. плагин поставлен"
 fi
 
@@ -169,14 +177,17 @@ fi
 py --repo "$REPO" --ref "$REF" "$@" "$CARPETA" || exit 1
 echo "6. настройки папки записаны"
 
-# 7. Данные ученика не создаются и не мигрируют: это делает первая запись в сессии
+# данные ученика не создаются и не мигрируют: это делает первая запись в сессии
 
-# 8. Кнопка «Обновить репетитора»
+# 7. Кнопка «Обновить репетитора»
 B="$CARPETA/Обновить репетитора.command"
 rm -f "$B"   # новый файл: без карантина и чужих атрибутов старого
-sed -e "s#__REPO__#$REPO#g" -e "s#__REF__#$REF#g" -e "s#__AISLAR__#${AISLAR:+--aislar}#g" \
-    "$A/templates/actualizar.command" >"$B" && chmod +x "$B" || fallo "8. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
-echo "8. кнопка «Обновить репетитора» в папке"
+# значения через ENVIRON и index/substr: в sed и gsub & \ # в REPO или REF были бы разметкой
+REPO="$REPO" REF="$REF" FLAG="${AISLAR:+--aislar}" awk '
+function sub_all(s, k, v,   o, i) { o = ""; while ((i = index(s, k)) > 0) { o = o substr(s, 1, i - 1) v; s = substr(s, i + length(k)) } return o s }
+{ print sub_all(sub_all(sub_all($0, "__REPO__", ENVIRON["REPO"]), "__REF__", ENVIRON["REF"]), "__AISLAR__", ENVIRON["FLAG"]) }' \
+    "$A/templates/actualizar.command" >"$B" && chmod +x "$B" || fallo "7. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
+echo "7. кнопка «Обновить репетитора» в папке"
 M="$CARPETA/Памятки"
 mkdir -p "$M" && cp "$A/guias/instalar.html" "$M/Установка и обновление.html" \
     && cp "$A/guias/frases.html" "$M/Что говорить репетитору.html" && cp "$A/guias/anki.html" "$M/Anki.html" \

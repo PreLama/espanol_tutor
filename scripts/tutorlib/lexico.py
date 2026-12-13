@@ -1,5 +1,6 @@
 """Тема слова (раздел PCIC «Nociones específicas») и закрытые списки тегов; трудные слова."""
-from tutorlib import textin
+from tutorlib import store, textin
+from tutorlib.ctx import Config
 
 # Названия разделов - как в PCIC, «9. Nociones específicas. Inventario. A1-A2»; 21 - слова вне тем («Nociones generales»).
 CAMPOS = {
@@ -29,7 +30,10 @@ CATEGORIAS = ("verbo", "sustantivo", "adjetivo", "adverbio", "expresion", "conec
 DIFICULTADES = ("irregular", "reflexivo", "genero_excepcion", "falso_amigo", "regimen")
 NIVELES = ("nivel_a1", "nivel_a2", "nivel_b1", "nivel_b2")
 CERRADAS = CATEGORIAS + DIFICULTADES + NIVELES
-LAPSOS_DIFICIL = 3   # «Снова» после выученной карточки: столько раз и больше - слово трудное
+
+
+def es_campo(campo: object) -> bool:
+    return type(campo) is int and campo in CAMPOS   # не bool, не 4.0, не список
 
 
 def nombre(campo: int) -> str:
@@ -38,13 +42,13 @@ def nombre(campo: int) -> str:
 
 
 def mazo(base: str, p: dict) -> str:
-    return f"{base}::{nombre(p['campo'])}" if p.get("campo") in CAMPOS else base
+    return f"{base}::{nombre(p['campo'])}" if es_campo(p.get("campo")) else base
 
 
 def problemas(w: dict, path: str) -> list[str]:
     """Тема и теги необязательны (слово без них уйдет в очередь разметки), но если есть - только из списков."""
     out = []
-    if "campo" in w and (isinstance(w["campo"], bool) or w["campo"] not in CAMPOS):
+    if "campo" in w and not es_campo(w["campo"]):
         out.append(f"- {path}.campo: номер темы 1-21, список - tutor vocab campos")
     tags = w.get("tags") or []
     malos = [t for t in tags if not isinstance(t, str) or t not in CERRADAS]
@@ -58,7 +62,7 @@ def problemas(w: dict, path: str) -> list[str]:
 
 def sin_marcar(p: dict) -> bool:
     tags = p.get("tags") or []
-    return p.get("campo") not in CAMPOS or not any(t in CATEGORIAS for t in tags) or not any(t in NIVELES for t in tags)
+    return not es_campo(p.get("campo")) or not any(t in CATEGORIAS for t in tags) or not any(t in NIVELES for t in tags)
 
 
 def lapsos_chat(vocab: dict) -> dict[int, int]:
@@ -74,10 +78,10 @@ def lapsos_chat(vocab: dict) -> dict[int, int]:
     return n
 
 
-def dificiles(d) -> list[dict]:
-    if d.state["perfil"].get("vocab_modo") == "anki":
+def dificiles(d, limite: int = Config.LAPSOS_DIFICIL) -> list[dict]:   # вызывающий передает ctx.cfg.LAPSOS_DIFICIL
+    if store.is_anki(d.state["perfil"]):
         n = {p["id"]: p.get("anki_lapsos") or 0 for p in d.vocab["palabras"]}
     else:
         n = lapsos_chat(d.vocab)
-    out = [p for p in d.vocab["palabras"] if n.get(p["id"], 0) >= LAPSOS_DIFICIL]
+    out = [p for p in d.vocab["palabras"] if n.get(p["id"], 0) >= limite]
     return sorted(out, key=lambda p: (-n[p["id"]], textin.dup_key(p["es"])[0]))

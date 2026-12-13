@@ -4,13 +4,13 @@ import json
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-FALLA = "Репетитор не запустился (код H1). Если повторится, запусти «Обновить репетитора» в папке Espanol"
+FALLA = "Репетитор не запустился (код H1): закрой окно и открой Claude заново; не помогло - запусти «Обновить репетитора» в папке занятий"
 PEDIDO = "Состояние ученика не загрузилось: прежде чем отвечать, вызови tutor estado и опирайся на его вывод."
 
 
-def canal(tutor_py: Path) -> str:
-    for node in ast.parse(tutor_py.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "APERTURA_CANAL" for t in node.targets):
+def canal(ctx_py: Path) -> str:
+    for node in ast.walk(ast.parse(ctx_py.read_text(encoding="utf-8"))):   # поле Config в scripts/tutorlib/ctx.py
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "APERTURA_CANAL":
             return ast.literal_eval(node.value)
     raise ValueError("APERTURA_CANAL не найден")
 
@@ -32,7 +32,7 @@ def render(md: str, canal: str) -> str:
 
 def main() -> int:
     md = (REPO / "rules/tutor.md").read_text(encoding="utf-8")
-    (REPO / "rules/tutor.json").write_text(render(md, canal(REPO / "scripts/tutor.py")), encoding="utf-8")
+    (REPO / "rules/tutor.json").write_text(render(md, canal(REPO / "scripts/tutorlib/ctx.py")), encoding="utf-8")
     return 0
 
 

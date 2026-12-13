@@ -1,3 +1,4 @@
+import html
 import json
 import re
 import shlex
@@ -9,7 +10,7 @@ import pytest
 from conftest import REPO
 from tutorlib import clase, cli, curriculum, perfil, store
 from tutorlib.errores import SUBTIPOS
-from tutorlib.errors import TutorError
+from tutorlib.codigos import TutorError
 
 # --- линтер контракта: вызовы tutor в документах плагина (задача 22) ---
 
@@ -83,12 +84,11 @@ def extract(text: str, kind: str, path: str = "") -> list[Call]:
                 fence = not fence
                 continue
             if fence:
-                l = l.strip().removeprefix("$ ")   # блок с отступом внутри списка и приглашение оболочки
-                if l.startswith("tutor "):
-                    calls.append(_llamada(path, i + 1, l[len("tutor "):], lineas, i + 1, kind))
+                s = l.strip().removeprefix("$ ")   # блок с отступом внутри списка и приглашение оболочки
+                if s.startswith("tutor "):
+                    calls.append(_llamada(path, i + 1, s[len("tutor "):], lineas, i + 1, kind))
             else:
-                for m in re.finditer(r"`tutor\s+([^`]+)`", l):
-                    calls.append(_llamada(path, i + 1, m.group(1), [], 0, kind))
+                calls += [_llamada(path, i + 1, m.group(1), [], 0, kind) for m in re.finditer(r"`tutor\s+([^`]+)`", l)]
         else:
             m = re.search(r'bin/tutor"?\s', l)
             if m:
@@ -183,21 +183,31 @@ def archivos() -> list[tuple[Path, str]]:
     out = []
     for base in ("skills", "templates"):
         for p in sorted((REPO / base).rglob("*")) if (REPO / base).is_dir() else []:
-            if p.is_file() and not p.name.startswith("."):
-                out.append((p, "md" if p.suffix == ".md" else "sh"))
-    out += [(REPO / r, k) for r, k in (("rules/tutor.md", "md"), ("README.md", "md"), ("hooks/session_start", "sh"), ("instalar.sh", "sh"))
+            out += [(p, "md" if p.suffix == ".md" else "sh")] if p.is_file() and not p.name.startswith(".") else []
+    out += [(p, "html") for p in sorted((REPO / "guias").glob("*.html"))]   # теги снимаются, вызов - строка с tutor
+    out += [(REPO / r, k) for r, k in (("rules/tutor.md", "md"), ("README.md", "md"), ("NOVEDADES.md", "md"), ("hooks/session_start", "sh"), ("instalar.sh", "sh"))
             if (REPO / r).exists()]
     return out
 
 
-import tutor                                    # регистрирует подкоманды
-PARSER = cli.build_parser()
-CUR_MIN = curriculum.load(REPO / "tests/fixtures/temas_min.json")
 REAL = REPO / "curriculum/temas.json"
 B = "`" * 3
 def bloque(*lineas): return "\n".join(["", B, *lineas, B, ""])
-def problemas(texto, cfg, forma="heredoc", cur_real=None):
-    return [p for c in extract(texto, "md") for p in check(c, PARSER, cur_real, CUR_MIN, forma, cfg)]
+
+@pytest.fixture(scope="module")
+def PARSER():
+    import tutor   # noqa: F401 - регистрирует подкоманды
+    return cli.build_parser()
+
+@pytest.fixture(scope="module")
+def CUR_MIN():
+    return curriculum.load(REPO / "tests/fixtures/temas_min.json")
+
+@pytest.fixture
+def problemas(PARSER, CUR_MIN):
+    def f(texto, cfg, forma="heredoc", cur_real=None):
+        return [p for c in extract(texto, "md") for p in check(c, PARSER, cur_real, CUR_MIN, forma, cfg)]
+    return f
 
 def test_extraccion():
     md = "Вызови `tutor estado --diag`; `tutor` без аргументов не вызов." + bloque("tutor clase <<'EOF'", '{"unidad": 5}', "EOF")
@@ -215,7 +225,7 @@ def test_extraccion():
     bloque("   $ tutor estadoo").replace(B, "~~~"), "`tutor error mal`", "`tutor error forma:indefinido_irregular`", "`tutor tema buscar 'it's'`", bloque("tutor clase <<'EOF'", "{}", "EOF"),
     bloque("""tutor clase --json '{"unidad": 5}'"""),          # не та форма при forma="heredoc"
 ])
-def test_rechaza(texto, cfg):
+def test_rechaza(texto, cfg, problemas):
     assert problemas(texto, cfg) != []
 @pytest.mark.parametrize("texto", [
     "`tutor estado --diag`", "`tutor perfil set espanol=mixto nombre='Ana'`", "`tutor tema buscar 'por para'`", "`tutor vocab review <id> facil`",
@@ -223,20 +233,30 @@ def test_rechaza(texto, cfg):
     "`tutor resultado <тема> fallo --error concordancia`", "`tutor resultado ser_estar ok --error forma`", "`tutor error concordancia`", "`tutor error forma@indefinido_irregular concordancia lexico`",
     bloque("tutor clase <<'EOF'", """{"unidad": 5, "resumen_md": "it's"}""", "EOF"),
 ])
-def test_acepta(texto, cfg):
+def test_acepta(texto, cfg, problemas):
     assert problemas(texto, cfg) == []
-def test_ids_de_temas(cfg):
+def test_ids_de_temas(cfg, problemas, CUR_MIN):
     tid = next(iter(CUR_MIN))
     assert problemas(f"`tutor resultado {tid} ok`", cfg, cur_real=CUR_MIN) == []
     for malo in ("`tutor resultado no_existe ok`", "`tutor luego add no_existe`"):
         assert problemas(malo, cfg, cur_real=CUR_MIN) != []
-def test_json_apostrofe(cfg):
+def test_json_apostrofe(cfg, problemas):
     malo = bloque("""tutor clase --json '{"unidad": 5, "resumen_md": "it'"'"'s"}'""")
     bueno = bloque("""tutor clase --json '{"unidad": 5, "resumen_md": "it’s"}'""")
     assert any("’" in p for p in problemas(malo, cfg, forma="json"))
     assert not any("’" in p for p in problemas(bueno, cfg, forma="json"))
-def test_documentos_del_plugin(cfg):
-    calls = [c for path, kind in archivos() for c in extract(path.read_text(), kind, str(path.relative_to(REPO)))]
+def test_html_y_novedades_en_el_alcance(cfg, PARSER):
+    rel = {str(p.relative_to(REPO)) for p, _ in archivos()}
+    assert {"NOVEDADES.md", *(f"guias/{p.name}" for p in (REPO / "guias").glob("*.html"))} <= rel
+    [c] = extract(html.unescape(re.sub(r"<[^>]+>", "", "<pre>tutor estadoo</pre>")), "sh")   # вызов в html виден линтеру
+    assert check(c, PARSER, None, {}, CLASE_FORMA, cfg) != []
+
+def test_documentos_del_plugin(cfg, PARSER, CUR_MIN):
+    def texto(path, kind):
+        raw = path.read_text()
+        return html.unescape(re.sub(r"<[^>]+>", "", raw)) if kind == "html" else raw
+    calls = [c for path, kind in archivos()
+             for c in extract(texto(path, kind), "sh" if kind == "html" else kind, str(path.relative_to(REPO)))]
     assert calls, "в документах не найден ни один вызов tutor"
     cur_real = curriculum.load(REAL)
     assert [f"{c.path}:{c.line}: {p}" for c in calls

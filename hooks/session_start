@@ -14,23 +14,24 @@ matar() {
 }
 t=$(mktemp -d) || exit 0
 trap 'rm -rf "$t"' EXIT
+trap 'exit 0' INT TERM   # exit запускает и EXIT: временная папка не остается
 cat >"$t/in"
 # вывод в файл, а не в stdout хука: процессы, пережившие kill обертки, не держат канал
-"$CLAUDE_PLUGIN_ROOT/bin/tutor" estado --hook <"$t/in" >"$t/out" 2>/dev/null &
+TUTOR_DIR=$d "$CLAUDE_PLUGIN_ROOT/bin/tutor" estado --hook <"$t/in" >"$t/out" 2>/dev/null &
 pid=$!
 i=0
 muerto=0
 while kill -0 "$pid" 2>/dev/null; do
-    if [ "$i" -ge 50 ]; then
+    if [ "$i" -ge 250 ]; then
         matar "$pid"
         muerto=1
         break
     fi
-    sleep 0.1
+    sleep 0.02
     i=$((i + 1))
 done
 if [ "$muerto" -eq 0 ] && wait "$pid"; then rc=0; else rc=1; fi
-if [ "$rc" -eq 0 ] && [ "$(tr -d ' \t\r\n' <"$t/out" | cut -c1)" = "{" ] && grep -q '"hookEventName"' "$t/out"; then
+if [ "$rc" -eq 0 ] && grep -q '^[[:space:]]*{' "$t/out" && grep -q '"hookEventName"' "$t/out"; then
     cat "$t/out"
 else
     cat "$CLAUDE_PLUGIN_ROOT/rules/tutor.json"

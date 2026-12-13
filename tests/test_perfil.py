@@ -67,3 +67,13 @@ def test_espanol_by_level(ctx, cur):
     d = store.blank()
     perfil.set_fields(d, cur, [('nivel', 'A1'), ('espanol', 'es')], ctx)
     assert d.state['perfil']['espanol'] == 'es'
+
+
+def test_estado_da_objetivos(run):
+    assert run("perfil", "set", "objetivos=vida,dele", "trabajo=medicina")[0] == 0
+    assert {"objetivos: vida, dele", "trabajo: medicina"} <= set(run("estado")[1].splitlines())
+
+def test_nivel_no_pisa_espanol_elegido(ctx, run):   # онбординг: espanol, выбранный раньше, остается
+    assert run('perfil', 'set', 'espanol=es')[0] == 0
+    assert run('perfil', 'set', 'nivel=A1')[0] == 0
+    assert S(ctx)['perfil']['espanol'] == 'es'

@@ -5,13 +5,13 @@ from zoneinfo import ZoneInfo
 import pytest
 from fsrs import Card, State
 
+from conftest import SIN_LOG, arbol
 from tutorlib import dias, store, textin, vocab
+from tutorlib.codigos import TutorError
 
 B = {"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}
 CAP = ({"es": "el capital", "ru": ["капитал"]}, {"es": "la capital", "ru": ["столица"]})
 def leer(tdir, name="vocab.json"): return json.loads((tdir / ".tutor" / name).read_text())
-def arbol_datos(tdir):  # байты всей папки ученика, кроме log.txt и lock
-    return {p: p.read_bytes() for p in tdir.rglob("*") if p.is_file() and p.name not in ("log.txt", "lock")}
 
 def test_tarjeta_nueva(poner_palabras, tdir):
     poner_palabras(B, clase_id="c1")
@@ -28,7 +28,7 @@ def test_articulo_y_genero(poner_palabras, tdir):  # без артикля сл�
     poner_palabras({"es": "el agua (f.)", "ru": ["вода"]}, {"es": "agua", "ru": ["вода"]}, *CAP,
                    {"es": "andén", "ru": ["перрон"]}, {"es": "el andén", "ru": ["платформа"]})
     v = leer(tdir)["palabras"]
-    assert [p["es"] for p in v] == ["el agua (f.)", "el capital", "la capital", "andén"]
+    assert [p["es"] for p in v] == ["el agua (f.)", "el capital", "la capital", "el andén"]  # артикль дополняет
     assert v[3]["ru"] == ["перрон", "платформа"]
 def test_varias_coincidencias(poner_palabras, tdir):
     poner_palabras(*CAP)
@@ -54,9 +54,9 @@ def test_quitar_con_articulo(poner_palabras, run, tdir):
     ("capital", "несколько слов подходят: el capital, la capital; укажи слово с артиклем (код 11)"),
     ("el andén", "такого слова нет в словаре: el andén (код 11)")])
 def test_quitar_rechazo(poner_palabras, run, tdir, es, linea):
-    poner_palabras(*CAP); antes = arbol_datos(tdir)
+    poner_palabras(*CAP); antes = arbol(tdir, SIN_LOG)
     code, out = run("vocab", "quitar", es)
-    assert (code, out.strip(), arbol_datos(tdir)) == (11, linea, antes)
+    assert (code, out.strip(), arbol(tdir, SIN_LOG)) == (11, linea, antes)
 
 LINEA = "1 | {} | {} | {} | Compré el {} en la estación."   # при ES→RU слово уже в вопросе - пример целиком
 def N(n): return [{"es": f"palabra{i}", "ru": [f"слово{i}"]} for i in range(n)]
@@ -132,9 +132,9 @@ def test_primer_repaso_0030(poner_palabras, run, ctx, tdir):
 def test_modo_anki(poner_palabras, run, ctx, tdir):
     poner_palabras(*N(2)); run("vocab", "review", "1", "facil")  # срок через 8 дней
     store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
-    antes = arbol_datos(tdir)
+    antes = arbol(tdir, SIN_LOG)
     code, out = run("vocab", "review", "2", "ok")
-    assert (code, out.strip(), arbol_datos(tdir)) == (0, "в режиме anki повтор в чате не записывается", antes)
+    assert (code, out.strip(), arbol(tdir, SIN_LOG)) == (11, "в режиме anki повтор в чате не записывается (код 11)", antes)
     assert run("vocab", "due")[1].splitlines()[0] == "режим anki: этот повтор в Anki не засчитается"
     assert due_ids(run) == [2, 1]
 def test_vuelta_de_anki(poner_palabras, run, ctx, tdir):  # как после миграции задачи 16: fsrs null, старый primer_repaso
@@ -150,7 +150,81 @@ def test_count_due(poner_palabras, run, ctx):
     d.state["perfil"]["vocab_modo"] = "anki"
     assert vocab.count_due(d, ctx) == 0
 def test_review_rechazos(poner_palabras, run, tdir):
-    poner_palabras(B); antes = arbol_datos(tdir)
+    poner_palabras(B); antes = arbol(tdir, SIN_LOG)
     code, out = run("vocab", "review", "9", "ok")
-    assert (code, out.strip(), arbol_datos(tdir)) == (11, "нет слова с номером 9 (код 11)", antes)
+    assert (code, out.strip(), arbol(tdir, SIN_LOG)) == (11, "слова с номером 9 нет в словаре: возможно, его убрали (код 11)", antes)
     assert run("vocab", "review", "1", "bien")[0] == 10
+def test_due_dice_cuantas_nuevas_esperan(poner_palabras, run):   # «нечего» при исчерпанном лимите не значит «слов нет»
+    poner_palabras(*N(12))
+    lineas = run("vocab", "due")[1].splitlines()
+    assert sum(" | " in l for l in lineas) == 10 and "очереди" not in lineas[-1]   # при карточках строка не нужна
+    assert all(run("vocab", "review", l.split(" | ")[0], "ok")[0] == 0 for l in lineas)
+    assert run("vocab", "due")[1].splitlines() == ["сейчас повторять нечего", "новых слов в очереди: 2, придут в следующие дни, по 10 в день"]
+
+def test_frase_no_se_funde_con_ultima_palabra(poner_palabras, tdir):
+    poner_palabras({"es": "la casa blanca", "ru": ["белый дом"]}, {"es": "casa blanca", "ru": ["x"]}, {"es": "blanca", "ru": ["белая"]})
+    pal = leer(tdir)["palabras"]   # определенный артикль у фразы слово не меняет, последнее слово фразы - другое слово
+    assert [(p["es"], p["ru"]) for p in pal] == [("la casa blanca", ["белый дом", "x"]), ("blanca", ["белая"])]
+def test_indice_como_find(poner_palabras, tdir):
+    poner_palabras(B, *CAP)
+    v = leer(tdir); idx = vocab.indice(v)
+    assert all(vocab.find(v, es, idx) == vocab.find(v, es) for es in ("billete", "el billete", "capital", "la capital", "x"))
+    vocab.add_or_merge(v, {"es": "la casa", "ru": ["дом"]}, "t", "f", None, idx)
+    assert [p["es"] for p in vocab.find(v, "casa", idx)] == ["la casa"]
+def test_ru_ye_y_yo(poner_palabras, tdir):
+    poner_palabras({"es": "el árbol", "ru": ["ёлка"]}, {"es": "el árbol", "ru": ["елка", "дерево"]})
+    assert leer(tdir)["palabras"][0]["ru"] == ["ёлка", "дерево"]
+def test_retry_tras_fallo_se_registra(poner_palabras, run, tdir):
+    poner_palabras(B)
+    run("vocab", "review", "1", "fallo")
+    assert run("vocab", "review", "1", "fallo")[1].splitlines()[0] == "уже записано"   # тот же исход - дубль
+    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"     # другой исход - исправление
+    assert [r["r"] for r in leer(tdir)["repasos"]] == ["fallo", "ok"]
+def MJ(ids, **kw): return json.dumps([dict({"id": i, "campo": 4, "tags": ["sustantivo", "nivel_a1"]}, **kw) for i in ids])
+@pytest.mark.parametrize("raw", ["{", "[" * 100000, "[]", '[1]'])
+def test_marcar_json_malo(poner_palabras, run, tdir, raw):
+    poner_palabras(B); antes = arbol(tdir, SIN_LOG)
+    code, out = run("vocab", "marcar", "--json", raw)
+    assert code == 10 and arbol(tdir, SIN_LOG) == antes
+@pytest.mark.parametrize("campo", [4.0, [1], {}, True, "4"])
+def test_marcar_campo_estricto(poner_palabras, run, tdir, campo):
+    poner_palabras(B); antes = arbol(tdir, SIN_LOG)
+    code, out = run("vocab", "marcar", "--json", MJ([1], campo=campo))
+    assert code == 10 and "campo" in out and arbol(tdir, SIN_LOG) == antes
+def test_marcar_id_bool_y_duplicados(poner_palabras, run, tdir):
+    poner_palabras(B); antes = arbol(tdir, SIN_LOG)
+    assert run("vocab", "marcar", "--json", MJ([True]))[0] == 10
+    code, out = run("vocab", "marcar", "--json", MJ([1, 1]))
+    assert code == 10 and "дважды" in out and arbol(tdir, SIN_LOG) == antes
+def test_marcar_id_desconocido(poner_palabras, run, tdir):
+    poner_palabras(B, CAP[1]); antes = arbol(tdir, SIN_LOG)
+    code, out = run("vocab", "marcar", "--json", MJ([1, 7, 9]))
+    assert code == 11 and "7, 9" in out and arbol(tdir, SIN_LOG) == antes
+def test_marcar_resto(poner_palabras, run):
+    poner_palabras(B, CAP[1])
+    assert run("vocab", "marcar", "--json", MJ([1]))[1].startswith("размечено слов: 1, осталось 1")
+def test_sin_marcar_truncado(poner_palabras, run, ctx):
+    poner_palabras(*N(ctx.cfg.SIN_MARCAR_MAX + 2))
+    out = run("vocab", "sin_marcar")[1].splitlines()
+    assert out[ctx.cfg.SIN_MARCAR_MAX] == "и еще 2: после разметки вызови снова"
+def test_review_modo_anki_sin_ruido(poner_palabras, run, ctx):
+    poner_palabras(B)
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
+    with pytest.raises(TutorError):
+        vocab.review(store.load(ctx), 1, "ok", ctx)
+    assert run("vocab", "due")[1].splitlines()[0].startswith("режим anki")
+    assert run("vocab", "due")[1].splitlines()[1].startswith("1 | ")   # слова есть: «нечего» не пишется
+
+
+def test_frase_con_articulo_definido():   # «los pantalones cortos» = «pantalones cortos», «un poco de» != «poco de»
+    v = {"palabras": [{"id": 1, "es": "los pantalones cortos"}, {"id": 2, "es": "fin de semana"}, {"id": 3, "es": "un poco de"}],
+         "repasos": [], "next_id": 4}
+    assert [p["id"] for p in vocab.find(v, "pantalones cortos")] == [1]
+    assert [p["id"] for p in vocab.find(v, "el fin de semana")] == [2]
+    assert vocab.find(v, "poco de") == [] and [p["id"] for p in vocab.find(v, "un poco de")] == [3]
+
+
+def test_homografos_con_nota():
+    v = {"palabras": [{"id": 1, "es": "banco (asiento)"}, {"id": 2, "es": "banco (dinero)"}], "repasos": [], "next_id": 3}
+    assert [p["id"] for p in vocab.find(v, "banco (dinero)")] == [2]
+

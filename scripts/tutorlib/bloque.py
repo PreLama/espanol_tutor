@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from tutorlib import store
+from tutorlib.codigos import log_failure
 
 BEGIN_RE = re.compile(r"<!-- espanol:begin sha256=([0-9a-f]{64}) -->")
 END = "<!-- espanol:end -->"
@@ -18,11 +19,14 @@ def ensure(claude_md: Path, block_text: str) -> bool:
     if not claude_md.exists():
         store.write_atomic(claude_md, block + "\n")
         return True
-    text = claude_md.read_text(encoding="utf-8")
+    with open(claude_md, encoding="utf-8", newline="") as f:   # newline="": CRLF файла не превращается в LF
+        text = f.read()
+    eol = "\r\n" if "\r\n" in text else "\n"
+    block = block.replace("\n", eol)
     m = BEGIN_RE.search(text)
     if m is None:
-        sep = "" if not text else "\n" if text.endswith("\n") else "\n\n"
-        store.write_atomic(claude_md, text + sep + block + "\n")
+        sep = "" if not text else eol if text.endswith("\n") else eol * 2
+        store.write_atomic(claude_md, text + sep + block + eol)
         return True
     end = text.find(END, m.end())
     if end < 0:
@@ -35,6 +39,8 @@ def ensure(claude_md: Path, block_text: str) -> bool:
 
 def ensure_for(ctx) -> bool:
     tpl = ctx.plugin / "templates/claude_md_block.md"
-    if not tpl.is_file():
+    try:
+        return ensure(ctx.root / "CLAUDE.md", tpl.read_text(encoding="utf-8"))   # нет шаблона - сбой установки, виден как AFTER_FAIL
+    except UnicodeDecodeError as e:   # CLAUDE.md не в UTF-8: молча пропускаем, иначе каждая запись давала бы AFTER_FAIL
+        log_failure(ctx.root, ctx.cmd, 0, e)
         return False
-    return ensure(ctx.root / "CLAUDE.md", tpl.read_text(encoding="utf-8"))

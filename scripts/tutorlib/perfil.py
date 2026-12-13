@@ -2,7 +2,7 @@
 from typing import Callable
 
 from tutorlib import anki, cli, curriculum, store, temas, textin
-from tutorlib.errors import BAD_CALL, TutorError
+from tutorlib.codigos import BAD_CALL, TutorError
 
 ANKETA = ("nombre", "genero", "escuela", "nivel_curso", "estudia", "objetivos")
 OBJETIVOS = ("vida", "dele", "trabajo", "viajes")
@@ -28,7 +28,10 @@ def _objetivos(v: str) -> list[str]:
     return out
 
 
-_text = lambda v: v
+def _text(v: str) -> str:
+    return v
+
+
 FIELDS: dict[str, Callable[[str], object]] = {
     "nombre": _text, "genero": _one_of("f", "m"), "trato": _one_of("ty", "vy"),
     "escuela": _text, "nivel_curso": _one_of(*temas.LEVELS), "unidad": _text, "estudia": _text,
@@ -54,9 +57,7 @@ def _parse(pairs, cfg) -> dict[str, object]:
 
 def apply_inferido(state, cur, nivel) -> None:
     top = temas.LEVELS.index(nivel)
-    for t in cur.values():
-        if t.deprecated:
-            continue
+    for t in curriculum.vivos(cur):
         e = state["temas"].get(t.id)
         if temas.LEVELS.index(t.nivel) < top:
             if e is None or (not e["bases"] and not e["res"]):
@@ -70,13 +71,14 @@ def apply_inferido(state, cur, nivel) -> None:
 
 def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[str]:
     state = d.state
-    temas.canon(state, cur)
+    temas.canon(state, cur, ctx.cfg, ctx.tz)
     vals = _parse(pairs, ctx.cfg)
     p = state["perfil"]
     if "onboarding" in vals and not (vals.get("nivel") or vals.get("nivel_curso") or p.get("nivel")):
         raise TutorError(BAD_CALL, "onboarding=listo только с уровнем: perfil set nivel=A2 onboarding=listo")
     antes = p.get("onboarding") == "listo"
-    if p.get("vocab_modo") == "anki" and vals.get("vocab_modo") == "builtin":
+    esp_viejo = ESPANOL_POR_NIVEL.get(p.get("nivel"))   # espanol, взятый по умолчанию от прежнего уровня
+    if store.is_anki(p) and vals.get("vocab_modo") == "builtin":
         anki.volver_a_builtin(d.vocab)  # под замком, вместе со сменой режима (5.6)
     for k, v in vals.items():
         if k != "onboarding":
@@ -87,7 +89,7 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
             p["nivel"] = nivel
         if nivel:
             apply_inferido(state, cur, nivel)
-            if "espanol" not in vals:
+            if "espanol" not in vals and p.get("espanol") in (None, esp_viejo):  # выбранный руками espanol не трогаем
                 p["espanol"] = ESPANOL_POR_NIVEL[nivel]
     if "onboarding" in vals:
         p["onboarding"] = "listo"
@@ -125,7 +127,8 @@ def cmd_perfil_set(ctx, args, _stdin):
             raise TutorError(BAD_CALL, f"в паре нет знака «=»; {FORMA}")
         pairs.append((k, v))
     cur = curriculum.load(ctx.curriculum_path)
-    a_anki = dict(pairs).get("vocab_modo") == "anki" and store.load(ctx).state["perfil"].get("vocab_modo") != "anki"
+    # чтение вне замка - только решение, нужен ли precheck; настоящая смена режима проверяется в set_fields под замком
+    a_anki = dict(pairs).get("vocab_modo") == "anki" and not store.is_anki(store.load(ctx).state["perfil"])
     if a_anki:
         anki.precheck_switch(ctx)  # до замка: отказ отменяет весь вызов
     lines, marks = store.write_cycle(ctx, lambda d: set_fields(d, cur, pairs, ctx))

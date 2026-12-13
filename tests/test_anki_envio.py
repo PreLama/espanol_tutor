@@ -1,4 +1,4 @@
-import json, pytest, fsrs
+import json, time, pytest, fsrs
 from tutorlib import anki, store, vocab
 from tutorlib.anki import AnkiError
 from fakes import sembrar
@@ -6,7 +6,7 @@ from fakes import sembrar
 A = {"vocab_modo": "anki", "anki_perfil": "Usuario 1"}
 CARD = fsrs.Card(card_id=1).to_dict()
 PERFIL_AJENO = ("в Anki открыт другой профиль: переключи его на Usuario 1 "
-                "или скажи сменить профиль в настройках")
+                "или скажи мне «смени профиль Anki»")
 def ps(ctx): return {p["es"]: p for p in store.load(ctx).vocab["palabras"]}
 def es_add(fake): return [c["params"]["note"]["fields"]["es"] for c, _ in fake.calls if c["action"] == "addNote"]
 
@@ -17,11 +17,16 @@ def test_envio_cierre_a_mitad(ctx, fake_anki):
     assert [ps(ctx)[w]["anki_id"] is None for w in ("el uno", "el dos", "el tres")] == [True, False, False]
     fake_anki.modo = None
     assert anki.send_pending(ctx) == ["в Anki отправлено слов: 1"]
-def test_duplicado_sin_nota(ctx, fake_anki):
+def test_duplicado_sin_nota(ctx, fake_anki, run):
     sembrar(ctx, ["el uno", "el dos"], **A)
     fake_anki.errores["addNote"] = "cannot create note because it is a duplicate"
-    assert anki.send_pending(ctx) == ["Anki счел дублями и не принял слов: 2; найди и убери дубли в Anki"]   # M18: не молча
-    assert es_add(fake_anki) == ["el dos", "el uno"] and len(anki.pendientes(store.load(ctx).vocab)) == 2
+    assert anki.send_pending(ctx) == ["Anki счел дублями и не принял слов: 2; такие слова уже есть в колоде: "
+                                      "найди и убери дубли, потом скажи «отправь слова в Anki заново»"]   # M18: не молча
+    assert es_add(fake_anki) == ["el dos", "el uno"]
+    assert anki.pendientes(store.load(ctx).vocab) == [] and anki.linea_pendientes(store.load(ctx)) is None   # не напоминаем вечно
+    assert anki.send_pending(ctx) == [] and es_add(fake_anki) == ["el dos", "el uno"]
+    run("anki", "repasar", "--reenviar")                                           # по просьбе ученика пробуем заново
+    assert es_add(fake_anki) == ["el dos", "el uno"] * 2
 def test_coleccion_vacia_no_marca_borradas(ctx, fake_anki, run):                  # I9: Anki переустановлен
     sembrar(ctx, [{"es": "el uno", "anki_id": 901}, {"es": "el dos", "anki_id": 902}, {"es": "el tres", "anki_id": 903}], **A)
     code, out = run("anki", "repasar")
@@ -29,9 +34,9 @@ def test_coleccion_vacia_no_marca_borradas(ctx, fake_anki, run):                
     assert [(p["anki_id"], p["anki_borrada"]) for p in ps(ctx).values()] == [(901, False), (902, False), (903, False)]
     code, out = run("anki", "repasar", "--reenviar")                              # по просьбе ученика слова уходят заново
     assert code == 0 and "отправлено слов: 3" in out and all(p["anki_id"] in fake_anki.notas for p in ps(ctx).values())
-def test_respuesta_rara_no_rompe_la_clase(ctx, fake_anki, run, monkeypatch):      # M2: код 13 при записанном уроке
+def test_respuesta_rara_no_rompe_la_clase(ctx, run, monkeypatch):      # M2: код 13 при записанном уроке
     sembrar(ctx, [], **A)
-    monkeypatch.setattr(anki, "ensure_ready", lambda *a: (_ for _ in ()).throw(TypeError("deckNames: null")))
+    monkeypatch.setattr(anki, "ensure_ready", lambda *_: (_ for _ in ()).throw(TypeError("deckNames: null")))
     code, out = run("clase", "--json", json.dumps({"palabras": [{"es": "el andén", "ru": ["перрон"]}]}))
     assert code == 0 and out.strip().splitlines()[-1] == "слова отправятся в Anki позже" and "el andén" in ps(ctx)
 def test_builtin_a_anki_duplicado_y_notas_viejas(ctx, fake_anki, run):
@@ -46,7 +51,8 @@ def test_builtin_a_anki_duplicado_y_notas_viejas(ctx, fake_anki, run):
     assert {(n["deckName"], n["modelName"], tuple(n["tags"])) for n in notas} == {("Espanol", "Espanol tutor", ("tutor", "unidad_5"))}
 @pytest.mark.parametrize("modo, linea", [
     ("cerrado", "открой Anki и попроси переключить снова (код 11)"),
-    ("perfil_ajeno", PERFIL_AJENO + " (код 11)")])
+    ("timeout", "Anki не ответил: закрой в нем открытые окна (код A1) (код 11)"),
+    ("perfil_ajeno", PERFIL_AJENO + " (код A5) (код 11)")])
 def test_cambio_sin_anki(ctx, fake_anki, run, tdir, modo, linea):
     sembrar(ctx, ["el billete"], vocab_modo="builtin", anki_perfil="Usuario 1")
     antes = (tdir / ".tutor" / "state.json").read_bytes()
@@ -132,7 +138,8 @@ def test_reentrada_a_anki_no_duplica(ctx, fake_anki, run):  # 9.1 «Anki»: buil
     n1, n2 = fake_anki.add_nota({"es": "el billete"}), fake_anki.add_nota({"es": "el coche"})
     sembrar(ctx, [{"es": "el billete", "anki_id": n1}, {"es": "la mesa", "anki_borrada": True}, "el coche", "el tren"],
             vocab_modo="builtin", anki_perfil="Usuario 1")
-    ids = lambda: {w: (p["anki_id"], p["anki_borrada"]) for w, p in ps(ctx).items()}
+    def ids():
+        return {w: (p["anki_id"], p["anki_borrada"]) for w, p in ps(ctx).items()}
     assert run("perfil", "set", "vocab_modo=anki")[0] == 0
     primera, enviadas = ids(), es_add(fake_anki)
     assert (primera["el billete"], primera["el coche"], primera["la mesa"]) == ((n1, False), (n2, False), (None, True))
@@ -146,3 +153,63 @@ def test_envio_palabra_con_especiales(ctx, fake_anki, run):  # 9.1 «Anki»: <, 
     code, out = run("anki", "repasar")                                   # notesInfo сверяет id с разэкранированием
     assert code == 0 and "notesInfo" in fake_anki.acciones() and len(fake_anki.notas) == 1
     assert (ps(ctx)[es]["anki_borrada"], bool(ps(ctx)[es]["anki_id"])) == (False, True)
+def test_envio_una_escritura_y_huella(ctx, fake_anki, monkeypatch):
+    sembrar(ctx, ["el uno", "el dos", "el tres"], **A)
+    n, escrituras = [], store.write_cycle
+    monkeypatch.setattr(store, "write_cycle", lambda c, m: (n.append(1), escrituras(c, m))[1])
+    anki._enviar(ctx, store.load(ctx), anki.ensure_ready(ctx, store.load(ctx)))
+    assert len(n) == 1 and all(p["anki_id"] and p["anki_huella"] for p in ps(ctx).values())
+    nid = ps(ctx)["el uno"]["anki_id"]
+    fake_anki.notas[nid]["fields"]["ru"] = "моя правка"        # до первой сверки: huella уже есть, правка цела
+    assert anki.send_pending(ctx, siempre=True) == []
+    assert fake_anki.notas[nid]["fields"]["ru"] == "моя правка"
+def test_corte_antes_de_escribir_se_recupera_por_duplicado(ctx, fake_anki, monkeypatch):
+    sembrar(ctx, ["el uno", "el dos"], **A)
+    escrituras = store.write_cycle
+    monkeypatch.setattr(store, "write_cycle", lambda *_: (_ for _ in ()).throw(OSError("убит")))   # процесс умер до записи
+    assert anki.send_pending(ctx) == ["слова отправятся в Anki позже"] and len(fake_anki.notas) == 2
+    assert [p["anki_id"] for p in ps(ctx).values()] == [None, None]
+    monkeypatch.setattr(store, "write_cycle", escrituras)
+    assert anki.send_pending(ctx) == ["в Anki отправлено слов: 2"] and len(fake_anki.notas) == 2   # новых заметок нет
+    assert set(fake_anki.notas) == {p["anki_id"] for p in ps(ctx).values()}
+def test_huella_sobrevive_a_fallo_posterior(ctx, fake_anki):
+    nid = fake_anki.add_nota({"es": "el uno", "ru": "старый"})
+    sembrar(ctx, [{"es": "el uno", "anki_id": nid, "tags": ["sustantivo"]}], **A)
+    fake_anki.errores["addTags"] = "boom"      # поля перепишутся, затем вызов тегов оборвется
+    assert anki.send_pending(ctx, siempre=True)[0].endswith("(код A4)")
+    assert fake_anki.notas[nid]["fields"]["ru"] == "перевод" and ps(ctx)["el uno"]["anki_huella"]
+def test_repasar_no_busca_cada_perdida(ctx, fake_anki, run):
+    fake_anki.add_nota({"es": "la otra"})      # в коллекции есть чужие заметки типа: это не другая коллекция
+    sembrar(ctx, [{"es": f"la cosa{i}", "anki_id": 500 + i} for i in range(6)], **A)
+    code, out = run("anki", "repasar")
+    assert code == 0 and "открыл повторение" in out
+    assert all((p["anki_id"], p["anki_borrada"]) == (None, True) for p in ps(ctx).values())
+    assert fake_anki.acciones().count("findNotes") == anki.FALLOS_SEGUIDOS * 2 + 1   # 3 слова по 2 поиска + проверка типа
+def test_repasar_todas_borradas_con_tipo_no_vacio(ctx, fake_anki, run):
+    fake_anki.add_nota({"es": "la otra"})
+    sembrar(ctx, [{"es": "el uno", "anki_id": 901}, {"es": "el dos", "anki_id": 902}], **A)
+    code, out = run("anki", "repasar")
+    assert code == 0 and "другая коллекция" not in out and "guiDeckReview" in fake_anki.acciones()
+    assert [(p["anki_id"], p["anki_borrada"]) for p in ps(ctx).values()] == [(None, True)] * 2
+def test_repasar_notesinfo_una_vez(ctx, fake_anki, run):
+    n1, n2 = fake_anki.add_nota({"es": "el uno"}), fake_anki.add_nota({"es": "el dos"})
+    sembrar(ctx, [{"es": "el uno", "anki_id": n1}, {"es": "el dos", "anki_id": n2}], **A)
+    assert run("anki", "repasar")[0] == 0 and fake_anki.acciones().count("notesInfo") == 1
+    assert fake_anki.acciones().count("cardsInfo") == 1
+def test_repasar_respuesta_corta(ctx, fake_anki, run, monkeypatch):
+    sembrar(ctx, ["el uno"], **A)
+    monkeypatch.setattr(fake_anki, "_accion", lambda a, p: [] if a == "notesInfo" else type(fake_anki)._accion(fake_anki, a, p))
+    code, out = run("anki", "repasar")       # notesInfo короче списка слов: не трассировка, а строка
+    assert code == 0 and out.strip().endswith("(код A4)")
+def test_poll_due_sin_pgrep_y_en_el_presupuesto(ctx, fake_anki, monkeypatch):
+    sembrar(ctx, **A)
+    assert anki.poll_due(ctx, store.load(ctx), 1.0) == 0
+    assert [t for _, t in fake_anki.calls][0] == 1.0 and 0 < [t for _, t in fake_anki.calls][1] <= 1.0
+    fake_anki.modo = "cerrado"
+    monkeypatch.setattr(anki, "anki_corriendo", lambda: pytest.fail("pgrep в хуке"))
+    assert anki.poll_due(ctx, store.load(ctx), 1.0) is None
+    fake_anki.modo = None
+    ticks = iter([0.0, 5.0])                    # профиль занял весь бюджет: на findCards не осталось
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
+    n = len(fake_anki.calls)
+    assert anki.poll_due(ctx, store.load(ctx), 1.0) is None and fake_anki.acciones()[n:] == ["getActiveProfile"]

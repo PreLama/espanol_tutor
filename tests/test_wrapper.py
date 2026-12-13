@@ -1,14 +1,13 @@
 import os
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from fakes import copy_plugin, fake_uv, shell_env, uv_calls
+from conftest import REPO
 
-REPO = Path(__file__).resolve().parents[1]
-NET = "репетитор не запустился: проверь интернет и повтори; не помогло - запусти «Обновить репетитора» в папке Espanol (код 12)"
+NET = "репетитор не запустился: проверь интернет и повтори; не помогло - запусти «Обновить репетитора» в папке занятий (код 12)"
 
 @pytest.fixture
 def sb(tmp_path):
@@ -21,7 +20,7 @@ def tutor(sb, *args, stdin=""):
 
 def test_sin_uv(sb):
     r = tutor(sb, "estado")
-    assert (r.returncode, r.stdout.splitlines(), r.stderr) == (12, ["Репетитор установлен не до конца: запусти «Обновить репетитора» в папке Espanol (код 12)"], "")
+    assert (r.returncode, r.stdout.splitlines(), r.stderr) == (12, ["Репетитор установлен не до конца: запусти «Обновить репетитора» в папке занятий (код 12)"], "")
 def test_sin_red_una_linea(sb):
     fake_uv(sb.pb, "no_net")
     r = tutor(sb, "estado")
@@ -66,3 +65,14 @@ def test_orden_de_busqueda(sb):
 def test_bin_tutor_en_repo():
     assert (REPO / "bin/tutor").read_text().count("/opt/homebrew/bin/uv") == 1   # шов copy_plugin
     assert os.access(REPO / "bin/tutor", os.X_OK)
+
+def test_log_de_uv_en_carpeta_del_alumno(sb):                                     # последняя строка stderr uv - в .tutor/log.txt
+    alumno = sb.tmp / "alumno"; (alumno / ".tutor").mkdir(parents=True)
+    fake_uv(sb.pb, "no_net")
+    r = subprocess.run([str(sb.root / "bin/tutor"), "estado"], env=sb.env, cwd=alumno, capture_output=True, text=True, timeout=30)
+    assert (r.returncode, r.stderr) == (12, "")
+    [linea] = (alumno / ".tutor/log.txt").read_text().splitlines()
+    assert linea.endswith("tutor 12 uv: error: Failed to fetch: fsrs==6.3.4 (offline)")
+    fuera = sb.tmp / "fuera"; fuera.mkdir()
+    subprocess.run([str(sb.root / "bin/tutor"), "estado"], env=sb.env, cwd=fuera, capture_output=True, text=True, timeout=30)
+    assert not (fuera / ".tutor").exists() and not (fuera / "log.txt").exists()

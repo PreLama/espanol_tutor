@@ -1,13 +1,16 @@
 """Сводка состояния для скиллов и проверка окружения; estado (дизайн 5.5)."""
+import contextlib
 import json
 import subprocess
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from tutorlib import anki, cli, curriculum, dias, errores, lexico, novedades, perfil, store, temas, vocab
-from tutorlib.errors import TutorError
+from tutorlib.codigos import INTERNAL, TutorError, log_failure, log_path
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
-CLT = "нет служебных инструментов macOS: запусти «Обновить репетитора» в папке Espanol"
+CLT = "нет служебных инструментов macOS: запусти «Обновить репетитора» в папке занятий"
+CANALES = ("ambos", "contexto", "system")   # куда попадает строка открытия
+SIN_FECHA = datetime.min.replace(tzinfo=timezone.utc)
 COPIAS = ("в папке репетитора есть копии от синхронизации ({}): папку нельзя держать в iCloud или Dropbox, "
           "покажи это тому, кто ставил репетитора")
 
@@ -24,45 +27,61 @@ def _cerrada(state, tid) -> bool:
     return e.get("estado") == "dominado" and (e.get("res") or [{}])[-1].get("r") == "ok"
 
 
-def _ultima_actividad(state) -> dict[str, str]:
-    last = {}
+def _ultima_actividad(state) -> dict[str, datetime]:
+    """Последняя запись по теме; запись без читаемой даты пропускается."""
+    z, last = {}, {}   # utc_iso ("...Z", 20 знаков) сравнивается строкой: дат десятки тысяч; прочее (ручные правки) разбирается
+
+    otras = []
     for tid, e in state["temas"].items():
         for r in e.get("res", []):
-            last[tid] = max(last.get(tid, ""), r["t"])
+            t = r.get("t")
+            if isinstance(t, str) and len(t) == 20 and t[-1] == "Z":
+                if t > z.get(tid, ""):
+                    z[tid] = t
+            else:
+                otras.append((tid, t))
     for c in state["clases"]:
+        t = c.get("t")
         for tid in c.get("temas", []):
-            last[tid] = max(last.get(tid, ""), c["t"])
+            if isinstance(t, str) and len(t) == 20 and t[-1] == "Z":
+                if t > z.get(tid, ""):
+                    z[tid] = t
+            else:
+                otras.append((tid, t))
+    for tid, t in otras:
+        with contextlib.suppress(TypeError, ValueError):
+            last[tid] = max(last.get(tid, SIN_FECHA), dias.parse_iso(t))
+    for tid, t in z.items():
+        with contextlib.suppress(ValueError):
+            last[tid] = max(last.get(tid, SIN_FECHA), dias.parse_iso(t))
     return last
 
 
-def _antiguas(ctx, state, today) -> list[str]:
-    last = _ultima_actividad(state)
+def _antiguas(ctx, last, today) -> list[str]:
     limite = today - timedelta(days=ctx.cfg.OLD_TOPIC_DAYS)
-    old = [(t, tid) for tid, t in last.items()
-           if t and dias.local_day(dias.parse_iso(t), ctx.tz, ctx.cfg.DAY_START_H) < limite]
+    old = [(t, tid) for tid, t in last.items() if dias.local_day(t, ctx.tz, ctx.cfg.DAY_START_H) < limite]
     return [tid for _, tid in sorted(old)]
 
 
 def _inferido_alto(state, cur) -> list[str]:
-    ids = [tid for tid, e in state["temas"].items() if tid in cur and e.get("estado") == "visto"
-           and e.get("bases") == ["inferido"] and not e.get("res")]
+    ids = {tid for tid, e in state["temas"].items() if tid in cur and e.get("estado") == "visto"
+           and e.get("bases") == ["inferido"] and not e.get("res")}
     if not ids:
         return []
     top = max(temas.LEVELS.index(cur[t].nivel) for t in ids)
     return [t for t in cur if t in ids and temas.LEVELS.index(cur[t].nivel) == top]
 
 
-def _base(ctx, d, cur) -> list[tuple[str, str]]:
-    """Профиль, уровень и счет тем: общие строки plain и compacto."""
+def _base(ctx, d, cur, ob, est_d) -> list[tuple[str, str]]:
+    """Профиль, уровень и счет тем: общие строки plain и compacto (ob и est_d считает вызывающий, один раз)."""
     s, p = d.state, d.state["perfil"]
     rows = [(k, _v(p.get(k))) for k in PERFIL_KEYS]
-    rows.append(("onboarding", perfil.onboarding(s)))
+    rows.append(("onboarding", ob))
     if p.get("nivel"):
         info = temas.nivel_info(s, cur, ctx.cfg)
         rows += [("nivel_texto", temas.nivel_texto(info)), ("nivel_subir", "si" if info["sobre_umbral"] else "no")]
     else:
         rows += [("nivel_texto", temas.nivel_texto({"nivel": None})), ("nivel_subir", "no")]
-    est_d = temas.estados(s, cur)
     est = list(est_d.values())
     # visto только по анкете - не «было на уроке»: считается отдельно
     inf = sum(est_d.get(t) == "visto" and e.get("bases") == ["inferido"] for t, e in s["temas"].items())
@@ -71,72 +90,84 @@ def _base(ctx, d, cur) -> list[tuple[str, str]]:
     return rows
 
 
-def plain(ctx, d) -> str:
+def plain(ctx, d, avisos=None) -> str:
     cur = curriculum.load(ctx.curriculum_path)
     s, p = d.state, d.state["perfil"]
     today = dias.today(ctx)
-    rows = _base(ctx, d, cur)
     ob = perfil.onboarding(s)
     est = temas.estados(s, cur)
-    tiempos = [t.id for lv in temas.LEVELS for t in cur.values()
-               if t.nivel == lv and t.tipo == "tiempo" and not t.deprecated]
+    rows = _base(ctx, d, cur, ob, est)
+    tiempos = [t.id for lv in temas.LEVELS for t in curriculum.vivos(cur, lv, "tiempo")]
     rows.append(("tiempos", _v([f"{t}={est[t]}" for t in tiempos])))
     rows.append(("palabras", str(len(d.vocab["palabras"]))))
-    if p.get("vocab_modo") == "anki":
+    if store.is_anki(p):
         rows.append(("repasar", "anki"))
     else:
         rows.append(("repasar", str(min(vocab.count_due(d, ctx), ctx.cfg.OPENING_CAP))))
-    rows.append(("dificiles", _v([w["es"] for w in lexico.dificiles(d)][:10])))
+    rows.append(("dificiles", _v([w["es"] for w in lexico.dificiles(d, ctx.cfg.LAPSOS_DIFICIL)][:10])))
     rows.append(("sin_marcar", str(sum(lexico.sin_marcar(w) for w in d.vocab["palabras"]))))
     ultima = next((c["temas"] for c in reversed(s["clases"]) if c.get("temas")), [])
     rows.append(("ultima_clase", _v([f"{t}={est.get(t, 'nuevo')}" for t in ultima])))
     desde = today - timedelta(days=ctx.cfg.ERRORS_DAYS)
-    for k, c in (("errores", errores.por_tema(d, desde, ctx.tz, ctx.cfg.DAY_START_H, cur)),
-                 ("errores_sub", errores.por_subtipo(d, desde, ctx.tz, ctx.cfg.DAY_START_H))):   # и ошибки без темы
-        if k == "errores":
-            c = {t: n for t, n in c.items() if not _cerrada(s, t)}
-        rows.append((k, _v([f"{t} {n}" for t, n in sorted(c.items(), key=lambda x: (-x[1], x[0]))])))
+    def _top(c):
+        return _v([f"{t} {n}" for t, n in sorted(c.items(), key=lambda x: (-x[1], x[0]))])
+    por_tema = {t: n for t, n in errores.por_tema(d, desde, ctx.tz, ctx.cfg.DAY_START_H, cur).items() if not _cerrada(s, t)}
+    rows.append(("errores", _top(por_tema)))
+    rows.append(("errores_sub", _top(errores.por_subtipo(d, desde, ctx.tz, ctx.cfg.DAY_START_H))))   # и ошибки без темы
     # начатые темы без слота: без них тема после двух блоков ждала бы OLD_TOPIC_DAYS и не доходила до dominado
     last = _ultima_actividad(s)
-    pend = sorted((last.get(tid, ""), tid) for tid, e in s["temas"].items() if tid not in ultima
+    pend = sorted((last.get(tid, SIN_FECHA), tid) for tid, e in s["temas"].items() if tid not in ultima
                   and (est.get(tid) == "practicando" or (est.get(tid) == "visto" and ("clase" in e.get("bases", []) or temas.practicada(e)))))
     rows.append(("en_practica", _v([tid for _, tid in pend][:5])))
-    rows.append(("antiguas", _v(_antiguas(ctx, s, today))))
+    rows.append(("antiguas", _v(_antiguas(ctx, last, today))))
     rows.append(("inferido_alto", _v(_inferido_alto(s, cur))))
     rows.append(("luego_listos", _v(temas.luego_listos(s, cur, p["nivel"]) if p.get("nivel") else [])))
     if ob != "listo":
         rows.append(("anketa_faltan", _v(perfil.anketa_faltan(s))))
         rows.append(("placement", _v([f"{t} {lv} {'ok' if ok else 'fallo'}" for t, lv, ok in perfil.placement(s, cur)])))
-    rows += [("aviso", a) for a in [*checks(ctx), anki.linea_pendientes(d)] if a]
+    rows += [("aviso", a) for a in [*(checks(ctx) if avisos is None else avisos), anki.linea_pendientes(d)] if a]
     return "\n".join(f"{k}: {v}" for k, v in rows)
 
 
 def checks(ctx) -> list[str]:
     out = []
-    try:
-        if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode != 0:
+    try:   # хук ограничен по времени: зависший xcode-select не должен съесть его целиком
+        if subprocess.run(["xcode-select", "-p"], capture_output=True, timeout=2).returncode != 0:
             out.append(CLT)
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         out.append(CLT)
-    copias = sorted(f.name for f in ctx.tdir.iterdir() if f.name.startswith(("state ", "vocab ", "errores ")))
+    try:
+        copias = sorted(f.name for f in ctx.tdir.iterdir() if f.name.startswith(("state ", "vocab ", "errores ")))
+    except OSError:
+        copias = []
     if copias:
         out.append(COPIAS.format(copias[0]))
     return out
 
 
-def diag(ctx) -> str:
-    parts = ctx.plugin.parts
-    cached = any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
-    out = [f"plugin: {ctx.plugin.name if cached else 'dev'}"]
+def _cola(path, n: int) -> list[str]:
+    """Последние n строк файла: читается только хвост, файл может быть большим; нет файла или он нечитаем - пусто."""
     try:
-        v = json.loads((ctx.tdir / "state.json").read_text(encoding="utf-8")).get("schema_version", "-")
+        with open(path, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - 64 * 1024))
+            data = f.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    return lines[-n:] if size <= 64 * 1024 else lines[1:][-n:]   # первая строка хвоста может быть обрезана
+
+
+def diag(ctx) -> str:
+    out = [f"plugin: {ctx.plugin.name if novedades.en_cache(ctx) else 'dev'}"]
+    try:
+        v = json.loads(store._paths(ctx)[0].read_text(encoding="utf-8")).get("schema_version", "-")
     except FileNotFoundError:
         v = "нет"
     except (OSError, ValueError, AttributeError):
         v = "не читается"
     out.append(f"schema_version: {v}")
-    log = ctx.tdir / "log.txt"
-    tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-ctx.cfg.LOG_TAIL:] if log.exists() else []
+    tail = _cola(log_path(ctx.root), ctx.cfg.LOG_TAIL)
     out += ["log.txt:", *tail] if tail else ["log.txt: пусто"]
     return "\n".join(out)
 
@@ -154,13 +185,13 @@ def _tema_errores(ctx, d, cur) -> str | None:
     tope = temas.LEVELS.index(nivel) if nivel in temas.LEVELS else len(temas.LEVELS)
 
     def sobre_nivel(raw):   # ошибки лесенки на темах выше уровня ученику не предлагаются
-        tid = curriculum.resolve(cur, raw) or raw
+        tid = curriculum.canonical(cur, raw)
         nv = cur[tid].nivel if tid in cur else d.state["personales"].get(tid, {}).get("nivel")
         return nv in temas.LEVELS and temas.LEVELS.index(nv) > tope
 
     by_day = {}
     for e in d.errores:
-        if not e.get("tema") or sobre_nivel(e["tema"]) or _cerrada(d.state, curriculum.resolve(cur, e["tema"]) or e["tema"]):
+        if not e.get("tema") or sobre_nivel(e["tema"]) or _cerrada(d.state, curriculum.canonical(cur, e["tema"])):
             continue
         day = dias.local_day(dias.parse_iso(e["t"]), ctx.tz, ctx.cfg.DAY_START_H)
         if day >= desde:
@@ -169,7 +200,7 @@ def _tema_errores(ctx, d, cur) -> str | None:
         return None
     count, last = {}, {}
     for e in by_day[max(by_day)]:
-        tid = curriculum.resolve(cur, e["tema"]) or e["tema"]
+        tid = curriculum.canonical(cur, e["tema"])
         count[tid] = count.get(tid, 0) + 1
         last[tid] = max(last.get(tid, ""), e["t"])
     tid = max(count, key=lambda x: (count[x], last[x]))
@@ -179,10 +210,10 @@ def _tema_errores(ctx, d, cur) -> str | None:
     return es and es.replace("«", "").replace("»", "")  # имя личной темы не закрывает кавычки приказа «скажи дословно»
 
 
-def apertura(ctx, d, anki_n, problema: str | None = None) -> str | None:
-    cur = curriculum.load(ctx.curriculum_path)
+def apertura(ctx, d, anki_n, problema: str | None = None, cur=None, avisos=None) -> str | None:
+    cur = cur or curriculum.load(ctx.curriculum_path)
     s = d.state
-    modo_anki = s["perfil"].get("vocab_modo") == "anki"
+    modo_anki = store.is_anki(s["perfil"])
     cap = ctx.cfg.OPENING_CAP
     objs = []
     k = min(anki_n or 0, cap) if modo_anki else min(vocab.count_due(d, ctx), cap)
@@ -197,7 +228,7 @@ def apertura(ctx, d, anki_n, problema: str | None = None) -> str | None:
         items.append(f"уже по силам {cur[listos[0]].es} из «на потом»")
     if perfil.onboarding(s) == "parcial":
         items.append("можно продолжить знакомство")
-    prob = problema or next(iter(checks(ctx)), None) or (anki.linea_pendientes(d) if modo_anki and anki_n is None else None)
+    prob = problema or next(iter(checks(ctx) if avisos is None else avisos), None) or (anki.linea_pendientes(d) if modo_anki and anki_n is None else None)
     if prob:
         items.append(prob.rstrip("."))
     if not items:
@@ -206,18 +237,14 @@ def apertura(ctx, d, anki_n, problema: str | None = None) -> str | None:
     return text[0].upper() + text[1:] + "."
 
 
-def compacto(ctx, d) -> str:
-    cur = curriculum.load(ctx.curriculum_path)
+def compacto(ctx, d, cur=None, avisos=None) -> str:
+    cur = cur or curriculum.load(ctx.curriculum_path)
     s = d.state
-    out = ["Состояние ученика:", *(f"{k}: {v}" for k, v in _base(ctx, d, cur) if v != "-")]
-    n = len(d.vocab["palabras"])
-    out.append(f"Слова: {n}" + (", расписание ведет Anki" if s["perfil"].get("vocab_modo") == "anki" else ""))
-    sm = sum(lexico.sin_marcar(w) for w in d.vocab["palabras"])
-    if sm:
-        out.append(f"Слов без темы: {sm}")
     ob = perfil.onboarding(s)
+    # знакомство идет сразу после заголовка: при нехватке места режутся последние строки, эта - нет
+    out = ["Состояние ученика:"]
     if ob == "pendiente":
-        out.append("Знакомство не начато: на первую же реплику ученика, какой бы она ни была, запусти скилл empezar")
+        out.append("Знакомство не начато: на первую же реплику ученика, какой бы она ни была, запусти скилл espanol:empezar")
     elif ob == "parcial":
         parts = ["Знакомство не закончено"]
         faltan = perfil.anketa_faltan(s)
@@ -227,8 +254,53 @@ def compacto(ctx, d) -> str:
         if pl:
             parts.append("лесенка: " + ", ".join(f"{t} {lv} {'верно' if ok else 'неверно'}" for t, lv, ok in pl))
         out.append("; ".join(parts))
-    out += checks(ctx)
+    out += (f"{k}: {v}" for k, v in _base(ctx, d, cur, ob, temas.estados(s, cur)) if v != "-")
+    n = len(d.vocab["palabras"])
+    out.append(f"Слова: {n}" + (", расписание ведет Anki" if store.is_anki(s["perfil"]) else ""))
+    sm = sum(lexico.sin_marcar(w) for w in d.vocab["palabras"])
+    if sm:
+        out.append(f"Слов без темы: {sm}")
+    out += checks(ctx) if avisos is None else avisos
     return "\n".join(out)
+
+
+def _dinamico(ctx, abre: bool) -> tuple[str, str | None]:
+    """Состояние ученика и строка открытия; TutorError - не сбой, а строка про данные."""
+    try:
+        d = store.load(ctx)
+    except TutorError as e:
+        estado_txt = f"{e.line} (код {e.code})"
+        return estado_txt, estado_txt if abre else None
+    cur = curriculum.load(ctx.curriculum_path)
+    avisos = checks(ctx)
+    estado_txt, linea = compacto(ctx, d, cur, avisos), None
+    if abre:
+        anki_n, problema = None, None
+        if store.is_anki(d.state["perfil"]):
+            try:
+                anki_n = anki.poll_due(ctx, d, ctx.cfg.ANKI_HOOK_TIMEOUT_S)
+            except anki.AnkiError as e:  # сюда доходит только чужой профиль
+                problema = anki.linea(e, "")
+        linea = apertura(ctx, d, anki_n, problema, cur, avisos)
+        try:
+            nueva = novedades.linea(ctx)
+        except Exception as e:   # проверка обновления не должна ронять хук
+            log_failure(ctx.root, "estado", INTERNAL, e)
+            nueva = None
+        if nueva:
+            linea = nueva + "." + (" " + linea if linea else "")
+    return estado_txt, linea
+
+
+def _recortar(texto: str, cupo: int, minimo: int = 2) -> str:
+    """Режет по целым строкам: заголовок и строка про знакомство остаются при любом cupo."""
+    keep, usado = [], 0
+    for ln in texto.split("\n"):
+        if len(keep) >= minimo and usado + len(ln) + 1 > cupo:
+            break
+        keep.append(ln)
+        usado += len(ln) + 1
+    return "\n".join(keep)
 
 
 def hook(ctx, stdin_text: str) -> str:
@@ -239,33 +311,20 @@ def hook(ctx, stdin_text: str) -> str:
     rules = (ctx.plugin / "rules" / "tutor.md").read_text(encoding="utf-8")
     abre = source in ctx.cfg.APERTURA_SOURCES
     try:
-        d = store.load(ctx)
-    except TutorError as e:
-        estado_txt = f"{e.line} (код {e.code})"
-        linea = estado_txt if abre else None
-    else:
-        estado_txt, linea = compacto(ctx, d), None
-        if abre:
-            anki_n, problema = None, None
-            if d.state["perfil"].get("vocab_modo") == "anki":
-                try:
-                    anki_n = anki.poll_due(ctx, d, ctx.cfg.ANKI_HOOK_TIMEOUT_S)
-                except anki.AnkiError as e:  # сюда доходит только чужой профиль
-                    problema = anki.linea(e, "")
-            linea = apertura(ctx, d, anki_n, problema)
-            try:
-                nueva = novedades.linea(ctx)
-            except Exception:   # проверка обновления не должна ронять хук
-                nueva = None
-            if nueva:
-                linea = nueva + "." + (" " + linea if linea else "")
+        estado_txt, linea = _dinamico(ctx, abre)
+    except Exception as e:   # сессия не остается без правил: сбой в журнал, вместо состояния короткая строка
+        log_failure(ctx.root, "estado", INTERNAL, e)
+        estado_txt, linea = f"Состояние ученика недоступно (код {INTERNAL})", None
     canal = ctx.cfg.APERTURA_CANAL
+    if canal not in CANALES:
+        canal = "contexto"
+    en_contexto = bool(linea) and canal != "system"
+    orden = f"\n\nПервой фразой первого ответа скажи дословно: «{linea}»" if en_contexto else ""
     # бюджет контекста: режется состояние, правила и строка открытия остаются целыми
-    contexto = rules + "\n\n" + estado_txt[:max(0, ctx.cfg.CONTEXT_MAX - len(rules) - len(linea or "") - 100)]
-    if linea and canal in ("ambos", "contexto"):
-        contexto += "\n\nПервой фразой первого ответа скажи дословно: «" + linea + "»"
+    cupo = ctx.cfg.CONTEXT_MAX - len(rules) - 2 - len(orden)
+    contexto = rules + "\n\n" + _recortar(estado_txt, cupo) + orden
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": contexto}}
-    if linea and canal in ("ambos", "system"):
+    if linea and canal != "contexto":
         out["systemMessage"] = linea
     return json.dumps(out, ensure_ascii=False)
 
@@ -280,8 +339,9 @@ def cmd_estado(ctx, args, stdin):
 
 def _setup(sub):
     p = sub.add_parser("estado")
-    p.add_argument("--diag", action="store_true")
-    p.add_argument("--hook", action="store_true")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--diag", action="store_true")
+    g.add_argument("--hook", action="store_true")
     p.set_defaults(_func=cmd_estado, _stdin=lambda a: a.hook)
 
 

@@ -28,8 +28,21 @@ def test_broken_block_untouched(tmp_path):  # broken = "до\n<!-- espanol:begin
         bloque.ensure(p, BODY)
     assert p.read_text("utf-8") == broken
 def test_ensure_for(ctx, plugin_tpl, monkeypatch):
-    monkeypatch.setattr(ctx, "plugin", plugin_tpl / "nada")  # шаблона нет
-    assert bloque.ensure_for(ctx) is False and not (ctx.root / "CLAUDE.md").exists()
+    monkeypatch.setattr(ctx, "plugin", plugin_tpl / "nada")  # шаблона нет: сбой виден, а не молчаливый False
+    with pytest.raises(FileNotFoundError):
+        bloque.ensure_for(ctx)
+    assert not (ctx.root / "CLAUDE.md").exists()
     monkeypatch.setattr(ctx, "plugin", plugin_tpl)
     assert bloque.ensure_for(ctx) is True
     assert (ctx.root / "CLAUDE.md").read_text("utf-8") == blk(BODY) + "\n"  # файла не было
+
+
+def test_crlf_kept(tmp_path):
+    p = tmp_path / "CLAUDE.md"; p.write_bytes("до\r\nтекст\r\n".encode("utf-8"))
+    assert bloque.ensure(p, BODY) is True
+    assert p.read_bytes().decode("utf-8") == ("до\n" "текст\n\n" + blk(BODY) + "\n").replace("\n", "\r\n")
+def test_ensure_for_non_utf8_skipped_and_logged(ctx, plugin_tpl, monkeypatch, tdir):
+    monkeypatch.setattr(ctx, "plugin", plugin_tpl)
+    (ctx.root / "CLAUDE.md").write_bytes(b"\xff\xfe plain")
+    assert bloque.ensure_for(ctx) is False
+    assert "UnicodeDecodeError" in (tdir / ".tutor/log.txt").read_text()

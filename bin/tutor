@@ -6,27 +6,42 @@ for c in "$HOME/.local/bin/uv" /opt/homebrew/bin/uv "$(command -v uv 2>/dev/null
     if [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ]; then uv=$c; break; fi
 done
 if [ -z "$uv" ]; then
-    echo "Репетитор установлен не до конца: запусти «Обновить репетитора» в папке Espanol (код 12)"
+    echo "Репетитор установлен не до конца: запусти «Обновить репетитора» в папке занятий (код 12)"
     exit 12
 fi
 script="$root/scripts/tutor.py"
-"$uv" run --quiet --offline --script "$script" "$@" 2>/dev/null
+e=$(mktemp 2>/dev/null) || e=
+trap '[ -n "$e" ] && rm -f "$e"' EXIT
+# последняя строка stderr uv - в журнал папки ученика, если она есть; без папки писать некуда
+loguv() {
+    [ -n "$e" ] || return 0
+    d=${TUTOR_DIR:-$PWD}
+    while [ ! -d "$d/.tutor" ]; do
+        case $d in /|.) return 0 ;; esac   # относительный TUTOR_DIR сходится к «.»
+        d=$(dirname "$d")
+    done
+    l=$(tail -n 1 "$e" | cut -c1-200)
+    [ -n "$l" ] && printf '%s tutor %s uv: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$l" >>"$d/.tutor/log.txt" 2>/dev/null
+    return 0
+}
+"$uv" run --quiet --offline --script "$script" "$@" 2>"${e:-/dev/null}"
 rc=$?
 # 0 и 10-13 - коды самого скрипта, больше 128 - процесс убит сигналом
 case $rc in 0|10|11|12|13) exit $rc ;; esac
 # не «повтори»: resultado, error и vocab review при повторе записались бы дважды
-cortado() { echo "команда репетитора прервана, запись не подтверждена (код $1)"; exit "$1"; }
+cortado() { loguv "$1"; echo "команда репетитора прервана, запись не подтверждена (код $1)"; exit "$1"; }
 roto() {
+    loguv 12
     # сюда приходит и отсутствие сети, и сломанная установка: строка дает выход из обоих случаев
-    echo "репетитор не запустился: проверь интернет и повтори; не помогло - запусти «Обновить репетитора» в папке Espanol (код 12)"
+    echo "репетитор не запустился: проверь интернет и повтори; не помогло - запусти «Обновить репетитора» в папке занятий (код 12)"
     exit 12
 }
 [ "$rc" -gt 128 ] && cortado "$rc"
 # хук не ждет сети: при выходе без вывода он подставит rules/tutor.json
-[ "$1" = estado ] && [ "$2" = --hook ] && exit "$rc"
+[ "$1" = estado ] && [ "$2" = --hook ] && { loguv "$rc"; exit "$rc"; }
 # 1 и 2 - коды самого uv (промах кеша); скрипт после старта отдает только 0 и 10-13, прочее повтором не лечится
 case $rc in 1|2) ;; *) roto ;; esac
-UV_HTTP_TIMEOUT=5 "$uv" run --quiet --script "$script" "$@" 2>/dev/null
+UV_HTTP_TIMEOUT=5 "$uv" run --quiet --script "$script" "$@" 2>"${e:-/dev/null}"
 rc=$?
 case $rc in 0|10|11|12|13) exit $rc ;; esac
 [ "$rc" -gt 128 ] && cortado "$rc"

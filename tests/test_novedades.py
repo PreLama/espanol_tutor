@@ -1,11 +1,11 @@
-import dataclasses, json, pytest
-from datetime import datetime, timedelta, timezone
-from tutorlib import estado, novedades, store
+import dataclasses, importlib.util, json, pytest, time, urllib.request
+from datetime import datetime, timezone
+from tutorlib import estado, novedades
+from conftest import src
 from fakes import sembrar
 
 VER = "abc123def456"
 SHA_VIEJO, SHA_NUEVO = VER + "0" * 28, "f" * 40
-def src(s): return json.dumps({"hook_event_name": "SessionStart", "source": s})
 @pytest.fixture
 def instalado(ctx, tmp_path, tdir):   # плагин в кеше Claude, папка с marketplace от установщика
     p = tmp_path / "plugins/cache/espanol/espanol" / VER
@@ -42,8 +42,11 @@ def test_dev_y_fuente_rara_sin_red(ctx, instalado, tdir):
     (tdir / ".claude/settings.local.json").write_text(json.dumps({"extraKnownMarketplaces": {"espanol": {
         "source": {"repo": "a/b/../../x?y", "ref": "main"}}}}))
     assert novedades.linea(ctx, lambda *a: pytest.fail("сеть")) is None
+    for repo, ref in (("a/b..c", "main"), ("yo/fork", "../x"), ("я/fork", "main"), ("yo/fork", "ветка")):   # «..» и не-ASCII
+        (tdir / ".claude/settings.local.json").write_text(json.dumps({"extraKnownMarketplaces": {"espanol": {
+            "source": {"repo": repo, "ref": ref}}}}), encoding="utf-8")
+        assert novedades._fuente(ctx) is None
 def test_hook_lleva_el_aviso(instalado, monkeypatch):
-    monkeypatch.setattr(estado, "checks", lambda ctx: [])
     monkeypatch.setattr(novedades, "bajar_sha", lambda *a: SHA_NUEVO)
     sembrar(instalado, onboarding="listo")
     h = json.loads(estado.hook(instalado, src("startup")))["hookSpecificOutput"]["additionalContext"]
@@ -64,7 +67,52 @@ def test_version_rara_y_fallo_no_tumban(instalado, tmp_path, monkeypatch):
     instalado.plugin = rara
     assert novedades.linea(instalado, lambda *a: pytest.fail("сеть")) is None
     def boom(ctx): raise UnicodeDecodeError("utf-8", b"", 0, 1, "x")
-    monkeypatch.setattr(novedades, "linea", boom); monkeypatch.setattr(estado, "checks", lambda ctx: [])
+    monkeypatch.setattr(novedades, "linea", boom)
     instalado.plugin = tmp_path / "plugins/cache/espanol/espanol" / VER
     sembrar(instalado, onboarding="listo")
     assert "hookSpecificOutput" in json.loads(estado.hook(instalado, src("startup")))
+
+def test_fecha_del_futuro_es_vieja(instalado, tdir):   # сбой часов не должен останавливать проверки
+    (tdir / ".tutor" / novedades.ARCHIVO).write_text(json.dumps({"visto": VER, "sha": SHA_VIEJO, "t": "2030-01-01T00:00:00Z"}))
+    pedidos = []
+    def bajar(repo, ref, t): pedidos.append(1); return SHA_NUEVO
+    assert novedades.linea(instalado, bajar) == novedades.HAY and pedidos == [1]
+    assert cache(tdir)["t"] == "2026-12-11T10:00:00Z"
+def test_nota_por_cfg(instalado):
+    instalado.cfg = dataclasses.replace(instalado.cfg, NOTA_MAX=5)
+    assert novedades.nota_local(instalado) == "Новое"
+def test_en_cache(ctx, tmp_path):
+    ctx.plugin = tmp_path / "plugins/cache/espanol/espanol/1.0.0"
+    assert novedades.en_cache(ctx) and novedades._version(ctx) is None   # в кеше, но не каталог SHA
+    ctx.plugin = tmp_path / "dev"
+    assert not novedades.en_cache(ctx)
+
+class _Resp:   # ответ urlopen: контекстный менеджер с read(n)
+    def __init__(self, data): self.data = data
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self, n): return self.data[:n]
+@pytest.fixture
+def bajar_real(monkeypatch):   # conftest глушит novedades.bajar_sha; настоящая функция - из свежей копии модуля
+    spec = importlib.util.spec_from_file_location("novedades_real", novedades.__file__)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m.bajar_sha
+def test_bajar_sha_vale(bajar_real, monkeypatch):
+    vistos = []
+    def urlopen(req, timeout): vistos.append((req.full_url, req.get_header("Accept"), timeout)); return _Resp((SHA_NUEVO + "\n").encode())
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert bajar_real("yo/fork", "main", 1.5) == SHA_NUEVO
+    assert vistos == [("https://api.github.com/repos/yo/fork/commits/main", "application/vnd.github.sha", 1.5)]
+@pytest.mark.parametrize("cuerpo", [b"<html>captcha</html>", b"", b"F" * 40, (SHA_NUEVO + "ab").encode(), "я".encode() * 30])
+def test_bajar_sha_basura(bajar_real, monkeypatch, cuerpo):   # не 40 строчных hex: None; лишнее после 100 байт не читается
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout: _Resp(cuerpo))
+    assert bajar_real("yo/fork", "main", 1.5) is None
+def test_bajar_sha_lenta(bajar_real, monkeypatch):   # DNS не подчиняется timeout urllib: поток с join возвращает None вовремя
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout: time.sleep(1) or _Resp(SHA_NUEVO.encode()))
+    t0 = time.monotonic()
+    assert bajar_real("yo/fork", "main", 0.1) is None and time.monotonic() - t0 < 0.8
+@pytest.mark.parametrize("exc", [OSError("нет сети"), TimeoutError(), ValueError("x")])
+def test_bajar_sha_excepcion(bajar_real, monkeypatch, exc):
+    def urlopen(req, timeout): raise exc
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert bajar_real("yo/fork", "main", 1.5) is None

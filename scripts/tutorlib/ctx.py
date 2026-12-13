@@ -7,41 +7,47 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, TextIO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from tutorlib.errors import INSTALL, TutorError
+from tutorlib.codigos import DATA_DIR, INSTALL, TutorError
 
 
 @dataclass(frozen=True)
 class Config:
-    LOCK_WAIT_S: float
-    SNAPSHOT_EVERY_H: int
-    SNAPSHOT_KEEP: int
-    DAY_START_H: int
-    FIELD_MAX: int
-    RESUMEN_MAX: int
-    CLASE_MAX: int
-    SEARCH_LIMIT: int
-    PRACTICANDO_MIN: int
-    DOMINADO_LAST: int
-    DOMINADO_OK: int
-    DOMINADO_DAYS: int
-    DOMINADO_GAP_H: int
-    ROLLBACK_LAST: int
-    ROLLBACK_FAIL: int
-    LEVEL_MIN_CHECKED: int
-    LEVEL_UP_PCT: int
-    ERRORS_DAYS: int
-    OLD_TOPIC_DAYS: int
-    NEW_PER_DAY: int
-    SESSION_MAX: int
-    OPENING_CAP: int
-    ANKI_TIMEOUT_S: float
-    ANKI_HOOK_TIMEOUT_S: float
-    CONTEXT_MAX: int
-    LOG_TAIL: int
-    UPDATE_CHECK_H: int
-    UPDATE_TIMEOUT_S: float
-    APERTURA_CANAL: str
-    APERTURA_SOURCES: tuple[str, ...]
+    LOCK_WAIT_S: float = 5.0  # 5.2: окно повторов замка, с
+    SNAPSHOT_EVERY_H: int = 6  # 5.2: снимок, если самый свежий старше, ч
+    SNAPSHOT_KEEP: int = 10  # 5.2: сколько снимков хранить
+    DAY_START_H: int = 4  # 5.2: граница дня, ч
+    FIELD_MAX: int = 200  # 5.2, выбор билдера: лимит текстового поля
+    RESUMEN_MAX: int = 3000  # 5.2, выбор билдера: лимит resumen_md
+    CLASE_MAX: int = 9000  # 5.5: весь JSON clase, чтобы вызов был короче 10 000 символов
+    SEARCH_LIMIT: int = 5  # выбор билдера: кандидатов tema buscar
+    PRACTICANDO_MIN: int = 2  # 5.3
+    DOMINADO_LAST: int = 5  # 5.3
+    DOMINADO_OK: int = 4  # 5.3
+    DOMINADO_DAYS: int = 2  # 5.3
+    DOMINADO_GAP_H: int = 168  # аудит методики: между первым и последним верным блоком не меньше недели, иначе «уверенно» не проверяет забывание
+    ROLLBACK_LAST: int = 3  # 5.3
+    ROLLBACK_FAIL: int = 2  # 5.3
+    LEVEL_MIN_CHECKED: int = 10  # 5.3
+    LEVEL_UP_PCT: int = 70  # 5.3, выбор билдера: порог предложения повышения, %
+    ERRORS_DAYS: int = 14  # 5.4: «за 2 недели»
+    OLD_TOPIC_DAYS: int = 21  # 5.4, выбор билдера: «давняя тема»
+    NEW_PER_DAY: int = 10  # 5.6
+    SESSION_MAX: int = 15  # 5.6
+    OPENING_CAP: int = 10  # 6.2
+    ANKI_TIMEOUT_S: float = 3.0  # 5.6: «2-3 с»
+    ANKI_HOOK_TIMEOUT_S: float = 1.0  # 5.5: короче 2-3 с
+    CONTEXT_MAX: int = 8300  # 6.1: лимит хука около 10 000, правила выросли после аудита методики
+    LOG_TAIL: int = 20  # 5.5, выбор билдера: строк log.txt в --diag
+    UPDATE_CHECK_H: int = 24  # 7: как часто хук спрашивает GitHub о новой версии, ч
+    UPDATE_TIMEOUT_S: float = 1.5  # 7: ожидание GitHub в хуке, с; вместе с Anki меньше лимита хука 5 с
+    APERTURA_CANAL: str = "contexto"  # 6.2: опыт 9.3 (b) - systemMessage во вкладке Code не виден
+    APERTURA_SOURCES: tuple[str, ...] = ("startup", "resume")  # 5.5: опыт 9.3 (k) - вчерашний чат открывается с resume
+    REPETIDO_S: int = 60  # повторная оценка той же карточки с тем же исходом в это окно - дубль вызова, с
+    REPETIDO_MIN: int = 10  # тот же урок после границы дня в это окно - повтор, а не новый урок, мин
+    SIN_MARCAR_MAX: int = 30  # слов в одном выводе vocab sin_marcar
+    LAPSOS_DIFICIL: int = 3  # «Снова» после выученной карточки: столько раз и больше - слово трудное
+    NOTA_MAX: int = 200  # длина заметки о новой версии в хуке
+    ANKI_URL: str = "http://127.0.0.1:8765/"  # AnkiConnect; порт меняется в его настройках
 
 
 @dataclass
@@ -58,16 +64,19 @@ class Ctx:
 
     @property
     def tdir(self) -> Path:
-        return self.root / ".tutor"
+        return self.root / DATA_DIR
 
 
 def find_root(cwd: Path, env: Mapping[str, str]) -> Path:
     if env.get("TUTOR_DIR"):
-        return Path(env["TUTOR_DIR"])
+        root = Path(env["TUTOR_DIR"])
+        if not (root / DATA_DIR).is_dir():
+            raise TutorError(INSTALL, "нет папки репетитора: открой Claude в папке занятий")
+        return root
     for p in (cwd, *cwd.parents):
-        if (p / ".tutor").is_dir():
+        if (p / DATA_DIR).is_dir():
             return p
-    raise TutorError(INSTALL, "нет папки репетитора: открой Claude в папке Espanol")
+    raise TutorError(INSTALL, "нет папки репетитора: открой Claude в папке занятий")
 
 
 def _zone(name: str) -> tzinfo | None:
@@ -94,8 +103,8 @@ def local_tz(env: Mapping[str, str]) -> tzinfo:
 
 
 def make_ctx(cfg: Config, env: Mapping[str, str], cwd: Path) -> Ctx:
-    from tutorlib.anki import Anki, http_transport  # внутри функции: anki импортирует store, тот - cli
+    from tutorlib.anki import Anki, http_transport  # здесь: anki тянет http.client и ssl, нужные не каждой команде
     plugin = Path(__file__).resolve().parents[2]
     return Ctx(root=find_root(cwd, env), plugin=plugin, cfg=cfg,
-               clock=lambda: datetime.now(timezone.utc), tz=local_tz(env), anki=Anki(http_transport),
+               clock=lambda: datetime.now(timezone.utc), tz=local_tz(env), anki=Anki(http_transport, cfg.ANKI_URL),
                curriculum_path=plugin / "curriculum/temas.json", out=sys.stdout)

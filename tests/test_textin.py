@@ -1,6 +1,6 @@
 import re, unicodedata
 import pytest
-from tutorlib.textin import Invalid, dup_key, field, search_key, slug
+from tutorlib.textin import Invalid, completar, dup_key, field, ru_key, search_key, slug
 def nfd(s): return unicodedata.normalize("NFD", s)
 def test_field_accepts(cfg):
     assert field("  el billete ", "es", cfg.FIELD_MAX) == "el billete"
@@ -8,7 +8,7 @@ def test_field_accepts(cfg):
     assert field(nfd("á" * 200), "es", cfg.FIELD_MAX) == "á" * 200  # лимит считается после NFC
     assert field("línea 1\nlínea 2", "resumen_md", cfg.RESUMEN_MAX, multiline=True) == "línea 1\nlínea 2"
 @pytest.mark.parametrize("value, multiline", [
-    ("a\nb", False), ("a\ud83db", False), ("a\rb", True), ("a\tb", True), ("a\x00b", True), ("\x1b[31mrojo", False),
+    ("a\nb", False), ("a\ud83db", False), ("a\rb", True), ("a\tb", False), ("a\x00b", True), ("\x1b[31mrojo", False),
     ("a b", True), ("a b", True), ("", False), ("   ", False), (5, False), (None, False), (["x"], False), ("x" * 201, False),
 ])
 def test_field_rejects(cfg, value, multiline):
@@ -22,9 +22,10 @@ def test_search_key():
     assert search_key("  Pretérito   INDEFINIDO ") == "pretérito indefinido"
     assert search_key(nfd("Pretérito")) == search_key("pretérito")
 @pytest.mark.parametrize("es, expected", [
-    ("el agua (f.)", ("agua", "el")), ("pensar en", ("pensar en", None)), ("¿Qué tal?", ("qué tal", None)),
+    ("el agua (f.)", ("agua", "el")), ("un poco de", ("un poco de", None)), ("la casa blanca", ("la casa blanca", None)),
+    ("hola (pl.)", ("hola", None)), ("la casa (coll.)", ("casa", "la")), ("pensar en", ("pensar en", None)), ("¿Qué tal?", ("qué tal", None)),
     ("El Capital", ("capital", "el")), ("la capital", ("capital", "la")), ("unas gafas", ("gafas", "unas")),
-    ("el mapa (m.)", ("mapa", "el")), ("la", ("la", None)), ("el/la estudiante", ("estudiante", None)),
+    ("el mapa (m.)", ("mapa", "el")), ("banco (asiento)", ("banco asiento", None)), ("el banco (m/f)", ("banco", "el")), ("un poco", ("poco", "un")), ("la", ("la", None)), ("el/la estudiante", ("estudiante", None)),
 ])
 def test_dup_key(es, expected):
     assert dup_key(es) == expected
@@ -34,10 +35,23 @@ def test_dup_key_keeps_accents_and_nfc():
     with pytest.raises(Invalid): dup_key("(f.)")
 @pytest.mark.parametrize("es, s", [
     ("Pretérito pluscuamperfecto", "preterito_pluscuamperfecto"), ("¿Por qué / porque?", "por_que_porque"),
-    ("Señales de tráfico", "senales_de_trafico"), (nfd("Señales de tráfico"), "senales_de_trafico"),
+    ("Señales de tráfico", "senyales_de_trafico"), (nfd("Señales de tráfico"), "senyales_de_trafico"),
     ("pingüino", "pinguino"),
 ])
 def test_slug(es, s):
     assert slug(es) == s and slug(s) == s
 def test_slug_needs_latin():
     with pytest.raises(Invalid): slug("условные предложения")
+def test_field_multiline_tab_y_crlf():
+    assert field("a\tb\r\nc", "r", 50, multiline=True) == "a\tb\nc"
+def test_field_quita_formato_antes_de_nfc():
+    s = field("e\u200d\u0301", "es", 50)   # U+200D entre letra y acento
+    assert s == "\u00e9" and unicodedata.is_normalized("NFC", s)
+def test_ru_key_pliega_yo_solo_en_ruso():
+    assert ru_key("\u0415\u043b\u043a\u0430") == ru_key("\u0451\u043b\u043a\u0430")
+    assert search_key("\u0451") != search_key("\u0435")
+def test_slug_distingue_enie():
+    assert slug("año") != slug("ano") and slug("año") == "anyo"
+def test_completar_el_la():
+    assert completar("Vi a ___.", "el/la estudiante") == "Vi a estudiante."
+    assert completar("Vi a ___.", "el / la estudiante (m/f)") == "Vi a estudiante."

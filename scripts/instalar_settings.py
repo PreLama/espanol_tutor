@@ -12,8 +12,6 @@ from pathlib import Path
 from tutorlib import bloque, store
 
 ARCH = Path(__file__).resolve().parents[1]
-REPO_DEF = "PreLama/espanol_tutor"
-REF_DEF = "stable"
 PLUGIN_ID = "espanol@espanol"
 PERMISO = "Bash(tutor *)"
 AISLAR_SCOPES = ("user", "project", "synced")   # managed, session и local чужих папок не трогаем
@@ -59,7 +57,9 @@ def instalado(plugins: list[dict], carpeta: Path) -> bool:
 def _lista(f: Path) -> list[dict]:
     try:
         v = json.loads(Path(f).read_text(encoding="utf-8"))
-        if not isinstance(v, list) or not all(isinstance(p, dict) and "id" in p and "scope" in p for p in v):
+        if not isinstance(v, list) or not all(
+                isinstance(p, dict) and isinstance(p.get("id"), str) and isinstance(p.get("scope"), str)
+                and (p.get("projectPath") is None or isinstance(p["projectPath"], str)) for p in v):
             raise ValueError
         return v
     except (OSError, ValueError):
@@ -68,8 +68,8 @@ def _lista(f: Path) -> list[dict]:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="instalar_settings.py")
-    ap.add_argument("--repo", default=REPO_DEF)
-    ap.add_argument("--ref", default=REF_DEF)
+    ap.add_argument("--repo")
+    ap.add_argument("--ref")
     ap.add_argument("--aislar")
     ap.add_argument("--comprobar")
     ap.add_argument("carpeta", type=Path)
@@ -79,6 +79,8 @@ def main(argv: list[str]) -> int:
             return 0 if instalado(_lista(Path(a.comprobar)), a.carpeta) else 1
         except ValueError:
             return 2   # список не прочитан: это не «плагина нет»
+    if not (a.repo and a.ref):
+        ap.error("нужны --repo и --ref")
     path = a.carpeta / ".claude" / "settings.local.json"
     if path.is_symlink():
         path = path.resolve()   # запись идет в цель ссылки, ссылка остается
@@ -110,19 +112,25 @@ def main(argv: list[str]) -> int:
                 del s2["syncClaudeAiPlugins"]
         malo = a.carpeta / "CLAUDE.md"   # после разбора настроек: при отказе в папке ничего не изменено
         bloque.ensure(malo, (ARCH / "templates/claude_md_block.md").read_text(encoding="utf-8"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if plugins is not None:   # заметка раньше настроек: при сбое настроек запись об отключенном уже есть
+            malo = nota
+            store.write_atomic(nota, json.dumps(prev, ensure_ascii=False) + "\n")
+        malo = path
+        if s2 != s:
+            bak = path.with_name("settings.local.json.bak")
+            if path.exists() and not bak.exists():   # .bak - настройки до первой установки, повторы его не затирают
+                shutil.copyfile(path, bak)
+            store.write_atomic(path, json.dumps(s2, ensure_ascii=False, indent=2) + "\n")
+        if plugins is None:
+            malo = nota
+            nota.unlink(missing_ok=True)
     except ValueError:   # JSONDecodeError и UnicodeDecodeError - тоже ValueError
         print(f"6. файл {malo} поврежден, установка остановлена: покажи эту строку тому, кто ставил репетитора")
         return 1
-    if s2 != s:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        bak = path.with_name("settings.local.json.bak")
-        if path.exists() and not bak.exists():   # .bak - настройки до первой установки, повторы его не затирают
-            shutil.copyfile(path, bak)
-        store.write_atomic(path, json.dumps(s2, ensure_ascii=False, indent=2) + "\n")
-    if plugins is not None:
-        store.write_atomic(nota, json.dumps(prev, ensure_ascii=False) + "\n")
-    else:
-        nota.unlink(missing_ok=True)
+    except OSError:
+        print(f"6. не удалось прочитать или записать {malo}: проверь права на папку и запусти установку снова")
+        return 1
     return 0
 
 

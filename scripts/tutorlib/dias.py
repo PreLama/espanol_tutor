@@ -14,5 +14,9 @@ def local_day(ts: datetime, tz: tzinfo, start_hour: int) -> date:
     return (ts.astimezone(tz) - timedelta(hours=start_hour)).date()
 
 
+def now_iso(ctx) -> str:
+    return utc_iso(ctx.clock())
+
+
 def today(ctx) -> date:
     return local_day(ctx.clock(), ctx.tz, ctx.cfg.DAY_START_H)

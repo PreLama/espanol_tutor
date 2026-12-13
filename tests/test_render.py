@@ -5,8 +5,9 @@ import re
 
 import pytest
 
-from tutorlib import cli, render, store
-from tutorlib.errors import TutorError
+from conftest import arbol
+from tutorlib import render, store
+from tutorlib.codigos import TutorError
 
 EVIL = "<img src=x onerror=alert(1)>"
 
@@ -35,7 +36,7 @@ def test_files(ctx, cur_sint):
     assert voc.splitlines()[0] == render.WARNING and voc.index("- el andén - перрон") < voc.index("- el billete - билет")
     render.render_all(ctx, store.blank())
     assert (ctx.root / "progreso.md").read_text("utf-8").splitlines()[0] == render.WARNING
-    assert (ctx.root / "dashboard.html").read_text("utf-8").splitlines()[0] == f"<!-- {render.WARNING} -->"
+    assert (ctx.root / "dashboard.html").read_text("utf-8").splitlines()[:2] == ["<!DOCTYPE html>", f"<!-- {render.WARNING} -->"]
 def test_dashboard(ctx, cur_sint):
     html = render.dashboard_html(ctx, datos(), cur_sint)
     assert "Обновлено 11.12.2026 11:00" in html  # 10:00Z в Europe/Madrid
@@ -53,10 +54,10 @@ def test_dashboard(ctx, cur_sint):
     assert '<span class="k">Новых</span><span class="ru"></span><span class="v">2</span>' in html
     assert '<label for="tab-palabras">Словарь 2</label>' in html and html.index('id="p-progreso"') < html.index('id="mapa"')
     pal = html.split('<div id="p-palabras">')[1]
-    assert '<section id="palabras">' in pal and 'id="buscar"' in pal and 'id="nada" hidden' in pal
+    assert '<section id="palabras">' in pal and 'id="buscar"' in pal and 'id="nada" role="status" hidden' in pal and "<noscript>" in pal
     assert pal.index('<span lang="es">el andén</span>') < pal.index('<span lang="es">el billete</span>')
     d = datos(); d.vocab["palabras"][0]["ejemplos"] = ["Compré el ___ en la estación."]
-    assert 'билет<br><span lang="es">Compré el billete en la estación.</span>' in render.dashboard_html(ctx, d, cur_sint)
+    assert 'билет <br><span lang="es">Compré el billete en la estación.</span>' in render.dashboard_html(ctx, d, cur_sint)
     d.vocab["palabras"] = []
     vacio = render.dashboard_html(ctx, d, cur_sint)
     assert "Словарь 0" in vacio and "<script" not in vacio and "Слов пока нет" in vacio
@@ -76,7 +77,8 @@ def test_dashboard(ctx, cur_sint):
         assert all(u in vals for u in used), (prop, val)
         rest = re.sub(r"#[0-9a-f]{6}\b|var\(--[\w-]+\)", "", val.lower())
         assert "#" not in rest and set(re.findall(r"[a-z]+", rest)) <= {"px", "em", "solid", "none"}, (prop, val)
-    hls = lambda c: colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+    def hls(c):
+        return colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
     assert (colors := re.findall(r"#([0-9a-fA-F]{6})\b", html))
     assert all(hls(c)[2] < 0.25 or 0.08 < hls(c)[0] < 0.92 for c in colors), colors  # оттенок вне 330-30 градусов или почти серый
     nuevo = re.search(r"\.st-nuevo\s*\{[^}]*background(?:-color)?\s*:\s*var\((--[\w-]+)\)", css).group(1)
@@ -92,7 +94,8 @@ def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     d.errores = [{"t": "2026-11-01T10:00:00Z", "sub": "lexico", "tema": None, "clase_id": None},
                  {"t": "2026-12-10T10:00:00Z", "sub": "forma", "tema": "articulos", "clase_id": None},
                  {"t": "2026-12-10T10:00:00Z", "sub": "forma", "tema": "borrado", "clase_id": None}]
-    s["clases"] = [{"id": 1, "t": "2026-11-01T10:00:00Z", "temas": []}, {"id": 2, "t": "2026-12-10T10:00:00Z", "temas": []}]
+    s["clases"] = [{"id": 1, "t": "2026-11-01T10:00:00Z", "temas": ["presente"]}, {"id": 2, "t": "2026-12-10T10:00:00Z", "temas": ["articulos"]},
+                   {"id": 3, "t": "2026-12-11T10:00:00Z", "temas": []}]   # «запиши слово» без тем - не урок
     d.vocab["palabras"][0]["fsrs"] = {"due": "2026-12-12T10:00:00Z"}
     s["perfil"]["vocab_modo"] = "anki"
     html = render.dashboard_html(ctx, d, cur_sint)
@@ -103,12 +106,14 @@ def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     assert "Темы, где их больше" in errs and "articulos" in errs and "borrado" not in errs
     assert '<span class="k">Уроков за 14 дней</span><span class="ru"></span><span class="v">1</span>' in html
     assert "10.12.2026" in html and "в Anki" in html and "Новых" not in html
+    assert '<span class="k">Последний урок</span><span class="ru"></span><span class="v">10.12.2026</span>' in html
+    assert '<span class="k">Всего уроков</span><span class="ru"></span><span class="v">2</span>' in html
     for tid in ("presente", "articulos", "ser_estar"):
         s["temas"][tid]["res"] = [ok["res"][0]] * 10
     monkey = type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3})
     object.__setattr__(ctx, "cfg", monkey)
     html = render.dashboard_html(ctx, d, cur_sint)
-    assert '<progress max="100" value="100">' in html and "Можно переходить на A2" in html
+    assert '<progress max="100" value="100" aria-label=' in html and "Можно переходить на A2" in html
     assert "3 из 3 тем" in html and "около 3 из 3, ориентир" in html and "Грамматика и времена" in html   # счет, не процент
 def test_user_text_escaped(ctx, cur_sint):
     d = datos()
@@ -119,12 +124,12 @@ def test_user_text_escaped(ctx, cur_sint):
     assert "<img" not in html and html.count("&lt;img src=x onerror=alert(1)&gt;") >= 2
 def test_write_cycle_renders_and_writes_block(ctx, plugin_tpl, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", plugin_tpl)
-    assert store.write_cycle(ctx, lambda d: None)[1] == []
+    assert store.write_cycle(ctx, lambda _d: None)[1] == []
     assert all((ctx.root / n).is_file() for n in ("progreso.md", "vocabulario.md", "dashboard.html"))
     assert "Правило два." in (ctx.root / "CLAUDE.md").read_text("utf-8")
 def test_panel(ctx, run, monkeypatch):
     opened, held = [], []
-    def fake_render(ctx, d):  # замок взят: второй flock на lock не проходит
+    def fake_render(ctx, _d):  # замок взят: второй flock на lock не проходит
         with open(ctx.tdir / "lock") as f, pytest.raises(BlockingIOError):
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         held.append(True)
@@ -132,14 +137,64 @@ def test_panel(ctx, run, monkeypatch):
     monkeypatch.setattr(render, "abrir", lambda p: opened.append(p) or True)
     code, out = run("panel")
     assert code == 0 and out.strip() == "Панель открыта." and held == [True] and opened == [ctx.root / "dashboard.html"]
-def test_newer_major_changes_nothing(ctx, run, plugin_tpl, arbol, monkeypatch):
+def test_newer_major_changes_nothing(ctx, run, plugin_tpl, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", plugin_tpl)
-    monkeypatch.setattr(render, "abrir", lambda p: pytest.fail("abrir"))
+    monkeypatch.setattr(render, "abrir", lambda _p: pytest.fail("abrir"))
     (ctx.tdir / "state.json").write_text(json.dumps({"schema_version": "2.0", "perfil": {}}), "utf-8")
     (ctx.tdir / "lock").touch()
     (ctx.root / "CLAUDE.md").write_text("до\n<!-- espanol:begin sha256=" + "0" * 64 + " -->\nviejo\n<!-- espanol:end -->\n", "utf-8")
     (ctx.root / "progreso.md").write_text("viejo\n", "utf-8")
     before = arbol(ctx.root)
     with pytest.raises(TutorError) as e:
-        store.write_cycle(ctx, lambda d: None)
+        store.write_cycle(ctx, lambda _d: None)
     assert e.value.code == 12 and run("panel")[0] == 12 and arbol(ctx.root) == before
+
+
+def test_progreso_md_like_dashboard(ctx, cur_sint):
+    d = datos()
+    d.state["perfil"].update(objetivos=["vida", "dele"], nombre="Аня\n# x")
+    d.vocab["palabras"][0].update(ejemplos=["Compré el ___\n  en la estación."])
+    md = render.progreso_md(ctx, d, cur_sint)
+    assert "Цели: быт, DELE/SIELE" in md and "Имя: Аня # x" in md
+    assert "  Compré el billete en la estación." in render.vocabulario_md(d)
+
+
+def test_render_all_skips_unchanged_md_and_keeps_going(ctx, monkeypatch):
+    d = datos()
+    render.render_all(ctx, d)
+    md = ctx.root / "progreso.md"
+    old = md.stat().st_mtime_ns
+    render.render_all(ctx, d)
+    assert md.stat().st_mtime_ns == old   # не изменился: не переписывается
+    monkeypatch.setattr(render, "progreso_md", lambda *_a: 1 / 0)
+    (ctx.root / "dashboard.html").unlink()
+    with pytest.raises(ZeroDivisionError):
+        render.render_all(ctx, d)
+    assert (ctx.root / "dashboard.html").is_file()   # сбой первого файла не остановил остальные
+
+
+def test_abrir_without_opener(tmp_path, monkeypatch):
+    def boom(*_a, **_k):
+        raise FileNotFoundError("xdg-open")
+    monkeypatch.setattr(render.subprocess, "run", boom)
+    assert render.abrir(tmp_path / "x.html") is False
+
+
+def test_campo_and_search_hardening(ctx, cur_sint):
+    d = datos()
+    d.vocab["palabras"][0]["campo"] = '"><b>'
+    d.vocab["palabras"][1]["campo"] = [1]   # нехешируемое значение не роняет панель
+    html = render.dashboard_html(ctx, d, cur_sint)
+    assert "<b>" not in html and html.count('data-campo=""') == 2 and 'id="f-campo"' not in html
+    d.vocab["palabras"][1]["campo"] = 1
+    assert 'data-campo="1"' in render.dashboard_html(ctx, d, cur_sint)
+
+
+def test_umbral_without_stopiteration(ctx, cur_sint):
+    d = datos()
+    d.state["perfil"]["nivel"] = "A1"
+    ok = {"estado": "dominado", "bases": ["clase"], "res": [{"t": "2026-12-11T10:00:00Z", "r": "ok", "pl": False}] * 10}
+    for tid in ("presente", "articulos", "ser_estar"):
+        d.state["temas"][tid] = dict(ok)
+    object.__setattr__(ctx, "cfg", type(ctx.cfg)(**{**ctx.cfg.__dict__, "LEVEL_MIN_CHECKED": 3, "LEVEL_UP_PCT": 100}))
+    assert "Порог перехода" in render.dashboard_html(ctx, d, cur_sint)

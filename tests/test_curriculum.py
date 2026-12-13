@@ -26,7 +26,8 @@ def test_resolve(cur):
     assert curriculum.resolve({**cur, 'a': replace(old, reemplazo='a')}, 'a') is None   # цикл
 
 def test_buscar_alias_ru_nfd(cur):
-    b = lambda q: curriculum.buscar(cur, {}, q, 5)
+    def b(q):
+        return curriculum.buscar(cur, {}, q, 5)
     assert b('ser/estar') == ['ser_estar']
     assert b('pretérito perfecto simple') == ['indefinido']
     assert b(unicodedata.normalize('NFD', 'PRETÉRITO perfecto simple')) == ['indefinido']
@@ -44,3 +45,19 @@ def test_buscar_ranking_limit_deprecated(cur):
 def test_buscar_personal(cur):
     pers = {'p:mercado': {'es': 'En el mercado', 'ru': 'На рынке', 'nivel': 'A1', 't': '2026-12-11T10:00:00Z'}}
     assert curriculum.buscar(cur, pers, 'mercado', 5) == curriculum.buscar(cur, pers, 'рынке', 5) == ['p:mercado']
+
+def test_load_valida_tipo_nivel_y_quita_fuente(tmp_path):
+    base = {'id': 'x', 'es': 'x', 'ru': 'x', 'nivel': 'A1', 'tipo': 'tiempo', 'suma': 'x', 'fuente': 'x'}
+    for mal in ({'tipo': 'verbo'}, {'nivel': 'C1'}):
+        (tmp_path / 't.json').write_text(json.dumps([{**base, **mal}]), encoding='utf-8')
+        with pytest.raises(ValueError):
+            curriculum.load(tmp_path / 't.json')
+    (tmp_path / 't.json').write_text(json.dumps([base]), encoding='utf-8')
+    assert not hasattr(curriculum.load(tmp_path / 't.json')['x'], 'fuente')
+
+def test_canonical_vivos_y_resolve_tolerante(cur):
+    assert curriculum.canonical(cur, 'pasado_simple') == 'indefinido' and curriculum.canonical(cur, 'p:x') == 'p:x'
+    assert curriculum.canonical(cur, 'nope') == 'nope'
+    assert curriculum.resolve(cur, ' Presente ') == 'presente' and curriculum.resolve(cur, 'PASADO_SIMPLE') == 'indefinido'
+    assert 'pasado_simple' not in [t.id for t in curriculum.vivos(cur)]
+    assert {t.nivel for t in curriculum.vivos(cur, 'A2')} == {'A2'} and {t.tipo for t in curriculum.vivos(cur, tipo='tiempo')} == {'tiempo'}

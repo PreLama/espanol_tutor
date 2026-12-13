@@ -14,12 +14,14 @@ def test_listas():
     assert lexico.problemas({}, "p") == []                                       # без разметки слово принимается
     assert len(lexico.problemas({"campo": 22, "tags": ["Verbo", "verbo", "adjetivo"]}, "p")) == 3
     assert lexico.problemas({"campo": True}, "p")                                # bool - не номер темы
+    assert all(lexico.problemas({"campo": c}, "p") for c in (4.0, [1], {}, "4"))  # только настоящий int, без TypeError
+    assert lexico.mazo("Espanol", {"campo": 4.0}) == "Espanol" and lexico.sin_marcar({"campo": [1], "tags": []})
     assert lexico.sin_marcar({"campo": 4, "tags": ["sustantivo"]}) and not lexico.sin_marcar(
         {"campo": 4, "tags": ["sustantivo", "nivel_a1"]})
 
 
 def test_lapsos_chat_como_en_anki():
-    rep = lambda pid, r: {"palabra": pid, "r": r}
+    def rep(pid, r): return {"palabra": pid, "r": r}
     v = {"repasos": [rep(1, "fallo"), rep(1, "fallo"), rep(1, "ok"), rep(1, "fallo"), rep(1, "fallo"), rep(1, "fallo"),
                      rep(2, "ok"), rep(2, "fallo")]}
     assert lexico.lapsos_chat(v) == {1: 3, 2: 1}                                 # провалы до первого успеха не в счет
@@ -60,7 +62,7 @@ def test_anki_subcolumna_tags_y_lapsos(ctx, fake_anki, run):
                   {"es": "el nuevo", "campo": 5, "tags": ["sustantivo", "nivel_a2", "irregular"]}], **A)
     next(c for c in fake_anki.tarjetas if c["nota"] == n_viejo)["lapses"] = 4
     out = anki.send_pending(ctx)
-    assert out == ["в Anki отправлено слов: 1", "в Anki разложено по темам карточек: 1"]
+    assert out == ["в Anki отправлено слов: 1", "в Anki карточек перенесено в подколоды по темам: 1"]
     nuevo = fake_anki.notas[ps(ctx)["el nuevo"]["anki_id"]]
     assert nuevo["mazo"] == "Espanol::05 Alimentación" and nuevo["tags"] == ["tutor", "sustantivo", "nivel_a2", "irregular"]
     assert fake_anki.notas[n_viejo]["mazo"] == "Espanol::10 Vivienda" and fake_anki.notas[ajeno]["mazo"] == "Otra"
@@ -94,3 +96,10 @@ def test_anki_campos_siguen_al_diccionario(ctx, fake_anki, run):
     n = len(fake_anki.calls)
     assert run("anki", "actualizar")[0] == 0
     assert fake_anki.notas[nid]["fields"]["ru"] == "моя правка" and "updateNoteFields" not in fake_anki.acciones()[n:]
+
+
+def test_dificiles_umbral_configurable(ctx):
+    sembrar(ctx, ["el uno"])
+    d = store.load(ctx)
+    d.vocab["repasos"] = [{"palabra": 1, "r": "ok"}] + [{"palabra": 1, "r": "fallo"}] * 2
+    assert lexico.dificiles(d) == [] and [p["es"] for p in lexico.dificiles(d, ctx.cfg.LAPSOS_DIFICIL - 1)] == ["el uno"]

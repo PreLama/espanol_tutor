@@ -5,13 +5,12 @@ import json
 from datetime import date, timedelta
 
 from tutorlib import anki, cli, curriculum, dias, errores, lexico, store, temas, textin, vocab
-from tutorlib.errors import BAD_CALL, REFUSED, TutorError
+from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
 
 EJEMPLO = ('{"unidad": "5", "palabras": [{"es": "el billete", "ru": ["билет"], '
            '"ejemplo": "Compré el ___ en la estación."}], "errores": [{"sub": "concordancia"}]}')
 FORMA = "tutor clase --json '{...}' (апостроф внутри JSON - только ’, прямой рвет аргумент)"
-REPETIDO_MIN = 10
-TOP = ("resumen_md", "unidad", "temas", "palabras", "errores", "luego", "foto")
+TOP = ("resumen_md", "unidad", "temas", "palabras", "errores", "luego", "explicado", "foto")
 
 
 def parse(raw: str) -> dict:
@@ -47,8 +46,8 @@ class _Problems(list):
                 self.append(f"- {path}.{k}: неизвестное поле")
 
 
-def _tema_ok(d, cur, tid) -> bool:
-    return isinstance(tid, str) and (curriculum.resolve(cur, tid) is not None or tid in d.state["personales"])
+def _tema_ok(d, cur, tid, nuevos) -> bool:
+    return isinstance(tid, str) and (temas.resolve_id(d.state, cur, tid) is not None or tid in nuevos)
 
 
 def _no_tema(path, tid) -> str:
@@ -57,6 +56,7 @@ def _no_tema(path, tid) -> str:
 
 def validate(payload: dict, d, cur, cfg) -> list[str]:
     pr = _Problems()
+    nuevos = {}   # личные темы, создаваемые этим уроком: на них можно ссылаться в errores
     for k in ("resumen_md", "unidad"):  # пустое необязательное поле - то же, что его отсутствие
         if payload.get(k, 0) in (None, ""):
             del payload[k]
@@ -75,15 +75,15 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
             pr.append("- unidad: нужна строка или число")
     if "foto" in payload and not isinstance(payload["foto"], bool):
         pr.append("- foto: нужно true или false")
-    for k in ("temas", "palabras", "errores", "luego"):
+    for k in ("temas", "palabras", "errores", "luego", "explicado"):
         if k in payload and not isinstance(payload[k], list):
             pr.append(f"- {k}: нужен список")
             payload[k] = []
-    if not (payload.get("temas") or payload.get("palabras") or "unidad" in payload):
-        pr.append("- temas, palabras или unidad: нужен хотя бы один")
+    if not (payload.get("temas") or payload.get("palabras") or payload.get("explicado") or "unidad" in payload):
+        pr.append("- temas, palabras, explicado или unidad: нужен хотя бы один")
 
-    for i, t in enumerate(payload.get("temas", [])):
-        p = f"temas[{i}]"
+    for i in range(len(payload.get("temas", []))):
+        p, t = f"temas[{i}]", payload["temas"][i]
         if isinstance(t, str):
             t = payload["temas"][i] = {"id": t}
         if not isinstance(t, dict):
@@ -91,7 +91,7 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
             continue
         if "id" in t:
             pr.keys(t, ("id",), p)
-            if not _tema_ok(d, cur, t["id"]):
+            if not _tema_ok(d, cur, t["id"], nuevos):
                 pr.append(_no_tema(f"{p}.id", t["id"]))
             continue
         pr.keys(t, ("es", "nivel", "ru"), p)
@@ -99,7 +99,10 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
             pr.append(f"- {p}.es: нужен id или es с nivel")
         elif pr.field(t, "es", f"{p}.es", cfg):
             try:
-                textin.slug(t["es"])
+                pid, choque = temas.personal_id(d.state, t["es"])
+                prev = nuevos.setdefault(pid, t["es"])
+                if choque or textin.search_key(prev) != textin.search_key(t["es"]):
+                    pr.append(f"- {p}.es: слаг {pid} уже занят другим названием, дай другое")
             except textin.Invalid as e:
                 pr.append(f"- {p}.{e.msg}")
         if t.get("nivel") not in temas.LEVELS:
@@ -107,7 +110,8 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
         if t.get("ru") is not None:
             pr.field(t, "ru", f"{p}.ru", cfg)
 
-    prueba = copy.deepcopy(d.vocab)
+    prueba = {"palabras": [], "next_id": d.vocab["next_id"]}   # пробное слияние: только записи, куда слова могут слиться
+    idx = vocab.indice(d.vocab) if payload.get("palabras") else {}   # один проход по словарю на весь урок
     for i, w in enumerate(payload.get("palabras", [])):
         p, n = f"palabras[{i}]", len(pr)
         if not isinstance(w, dict):
@@ -142,6 +146,9 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
         pr.extend(lexico.problemas(w, p))
         if len(pr) == n:
             try:
+                for m in vocab.find(d.vocab, w["es"], idx):
+                    if not any(x["id"] == m["id"] for x in prueba["palabras"]):
+                        prueba["palabras"].append(copy.deepcopy(m))
                 vocab.add_or_merge(prueba, w, "", "", None)
             except textin.Invalid as e:
                 pr.append(f"- {p}.es: {e.msg}")
@@ -154,39 +161,44 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
         pr.keys(e, ("sub", "tema"), p)
         if e.get("sub") not in errores.SUBTIPOS:
             pr.append(f"- {p}.sub: подтипы {', '.join(errores.SUBTIPOS)}")
-        if e.get("tema") is not None and not _tema_ok(d, cur, e["tema"]):
+        if e.get("tema") is not None and not _tema_ok(d, cur, e["tema"], nuevos):
             pr.append(_no_tema(f"{p}.tema", e["tema"]))
 
     for i, tid in enumerate(payload.get("luego", [])):
         if not isinstance(tid, str) or curriculum.resolve(cur, tid) is None:
             pr.append(f"- luego[{i}]: в «на потом» - только темы справочника, найди id через tutor tema buscar")
+    for i, tid in enumerate(payload.get("explicado", [])):
+        if not isinstance(tid, str) or curriculum.resolve(cur, tid) is None:
+            pr.append(f"- explicado[{i}]: только темы справочника, найди id через tutor tema buscar")
     return list(pr)
 
 
-def _rid(cur, tid):
-    return curriculum.resolve(cur, tid) or tid  # личный id как есть
-
-
 def apply(d, payload: dict, cid: str, ctx) -> dict:
-    t, day = dias.utc_iso(ctx.clock()), dias.today(ctx)
+    t, day = dias.now_iso(ctx), dias.today(ctx)
     cur = curriculum.load(ctx.curriculum_path)
     state = d.state
     if "unidad" in payload:
         state["perfil"]["unidad"] = payload["unidad"]
     tids = []
     for x in payload.get("temas", []):
-        tid = _rid(cur, x["id"]) if "id" in x else temas.ensure_personal(state, x["es"], x.get("ru"), x["nivel"], t)
+        tid = curriculum.canonical(cur, x["id"]) if "id" in x else temas.ensure_personal(state, x["es"], x.get("ru"), x["nivel"], t)
         temas.on_clase(state, tid)
         if tid not in tids:
             tids.append(tid)
     before = d.vocab["next_id"]
     fuente = f"{'foto' if payload.get('foto') else 'clase'} {day.isoformat()}"
+    idx = vocab.indice(d.vocab)
     for w in payload.get("palabras", []):
-        vocab.add_or_merge(d.vocab, w, t, fuente, cid)
-    errs = payload.get("errores", [])
+        vocab.add_or_merge(d.vocab, w, t, fuente, cid, idx)
+    errs = [dict(e, tema=curriculum.canonical(cur, e["tema"])) if e.get("tema") else e for e in payload.get("errores", [])]
     if not any(e.get("clase_id") == cid for e in d.errores):
-        errores.add(d, [(e["sub"], _rid(cur, e["tema"]) if e.get("tema") else None) for e in errs], t, cid)
-    luego = [x for x in dict.fromkeys(_rid(cur, x) for x in payload.get("luego", [])) if x not in tids]
+        errores.add(d, [(e["sub"], e.get("tema")) for e in errs], t, cid)
+    # пометка только у новой темы: начатой или повторно объясненной она ничего не добавляет
+    explicado = [x for x in dict.fromkeys(curriculum.canonical(cur, x) for x in payload.get("explicado", []))
+                 if x not in tids and state["temas"].get(x, {}).get("estado", "nuevo") == "nuevo"]
+    for tid in explicado:
+        temas.on_clase(state, tid, "explicado")
+    luego = [x for x in dict.fromkeys(curriculum.canonical(cur, x) for x in payload.get("luego", [])) if x not in tids + explicado]
     for tid in luego:
         temas.luego_add(state, tid, t)
     state["clases"].append({"id": cid, "t": t, "temas": tids})
@@ -196,9 +208,9 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
     except UnicodeDecodeError:
         raise TutorError(REFUSED, f"файл clases/{path.name} не читается: переименуй его и повтори запись урока") from None
     if f"<!-- clase_id: {cid} -->" not in old:
-        d.extra[path] = old + block_md(payload, cid, t, tids, state)
+        d.extra[path] = old + block_md(dict(payload, errores=errs, luego=luego, explicado=explicado), cid, t, tids, state)
     return {"temas": len(tids), "palabras": len(payload.get("palabras", [])),
-            "nuevas": d.vocab["next_id"] - before, "errores": len(errs), "luego": len(luego)}
+            "nuevas": d.vocab["next_id"] - before, "errores": len(errs), "luego": len(luego), "explicado": len(explicado)}
 
 
 def block_md(payload: dict, cid: str, t: str, tids, state) -> str:
@@ -217,6 +229,8 @@ def block_md(payload: dict, cid: str, t: str, tids, state) -> str:
                                             for e in payload["errores"]))
     if payload.get("luego"):
         lines.append("На потом: " + ", ".join(payload["luego"]))
+    if payload.get("explicado"):
+        lines.append("Объяснено: " + ", ".join(payload["explicado"]))
     return "\n".join(lines) + "\n\n"
 
 
@@ -230,10 +244,12 @@ def _resumen(n: dict) -> str:
         parts.append(f"ошибки {n['errores']}")
     if n["luego"]:
         parts.append(f"на потом {n['luego']}")
+    if n["explicado"]:
+        parts.append(f"объяснено {n['explicado']}")
     return "урок записан" + (": " + ", ".join(parts) if parts else "")
 
 
-def cmd_clase(ctx, args, stdin):
+def cmd_clase(ctx, args, _stdin):
     raw = args.json or ""
     if not raw.strip():
         raise TutorError(BAD_CALL, "нужен JSON урока. Форма: " + FORMA)
@@ -246,7 +262,7 @@ def cmd_clase(ctx, args, stdin):
     cur = curriculum.load(ctx.curriculum_path)
     d = store.load(ctx)
     # тот же урок, повторенный через границу дня (03:59 и 04:01), - повтор, а не новый урок
-    if any(c["id"] == cid or (c["id"] == ayer and ahora - dias.parse_iso(c["t"]) < timedelta(minutes=REPETIDO_MIN))
+    if any(c["id"] == cid or (c["id"] == ayer and ahora - dias.parse_iso(c["t"]) < timedelta(minutes=ctx.cfg.REPETIDO_MIN))
            for c in d.state["clases"]):
         print("уже записано", file=ctx.out)
         return 0
@@ -258,7 +274,7 @@ def cmd_clase(ctx, args, stdin):
         raise TutorError(BAD_CALL, "урок не записан")
 
     def mutate(d):
-        temas.canon(d.state, cur)
+        temas.canon(d.state, cur, ctx.cfg, ctx.tz)
         if any(c["id"] == cid for c in d.state["clases"]):
             return {"ya": True}
         if validate(payload, d, cur, ctx.cfg):

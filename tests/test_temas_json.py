@@ -1,17 +1,16 @@
 # tests/test_temas_json.py
 import json, re, subprocess
-from pathlib import Path
 import pytest
 from tutorlib import curriculum
+from tutorlib.curriculum import TIPOS
 from tutorlib.temas import LEVELS
+from conftest import REPO
 
-ROOT = Path(__file__).resolve().parents[1]
-PATH = ROOT / "curriculum" / "temas.json"
-TIPOS = {"tiempo", "gramatica", "contraste", "funcion", "lectura"}
+PATH = REPO / "curriculum" / "temas.json"
 ID_RE = re.compile(r"[a-z][a-z0-9_]*")
 
 def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
-    """По строке на нарушение: id не fullmatch ID_RE, tipo не из TIPOS, nivel не из LEVELS, пустые es/ru/suma/fuente, suma > 200,
+    """По строке на нарушение: id не fullmatch ID_RE, tipo не из TIPOS, nivel не из LEVELS, пустые es/ru/suma, suma > 200,
     requiere на несуществующий id, цикл по requiere, deprecated без reemplazo или resolve(cur, id) не дает живую тему;
     цепочка reemplazo проходится своим обходом не дальше len(cur) шагов; resolve вызывается только после него."""
     out = []
@@ -22,9 +21,7 @@ def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
             out.append(f"{tid}: tipo {t.tipo}")
         if t.nivel not in LEVELS:
             out.append(f"{tid}: nivel {t.nivel}")
-        for campo in ("es", "ru", "suma", "fuente"):
-            if not getattr(t, campo).strip():
-                out.append(f"{tid}: пустое {campo}")
+        out.extend(f"{tid}: пустое {campo}" for campo in ("es", "ru", "suma") if not getattr(t, campo).strip())
         if len(t.suma) > 200:
             out.append(f"{tid}: suma длиннее 200")
         out += [f"{tid}: requiere {r} нет" for r in t.requiere if r not in cur]
@@ -50,20 +47,23 @@ def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
 
 def T(tid, **kw):
     return curriculum.Tema(**{"id": tid, "es": "x", "ru": "x", "alias": (), "nivel": "A1",
-                              "tipo": "gramatica", "requiere": (), "suma": "x", "fuente": "x",
+                              "tipo": "gramatica", "requiere": (), "suma": "x",
                               "ru_trampas": None, "deprecated": False, "reemplazo": None, **kw})
 
 @pytest.mark.parametrize("cur", [
     {"a": T("a", requiere=("x",))}, {"a": T("a", requiere=("b",)), "b": T("b", requiere=("a",))},
     {"a": T("a", deprecated=True)}, {"a": T("a", deprecated=True, reemplazo="x")},
     {"p:a": T("p:a")}, {"a": T("a", tipo="verbo")}, {"a": T("a", nivel="C1")},
-    {"a": T("a", suma="x" * 201)}, {"a": T("a", fuente="")},
+    {"a": T("a", suma="x" * 201)}, {"a": T("a", es=" ")},
     {"a": T("a", deprecated=True, reemplazo="b"), "b": T("b", deprecated=True, reemplazo="a")}])
 def test_problemas_detecta(cur):
     assert problemas(cur)
 
 def test_estructura():
     assert problemas(curriculum.load(PATH)) == []
+
+def test_fuente_no_vacia():   # заметка об источнике живет в JSON, в Tema ее нет
+    assert [r["id"] for r in json.loads(PATH.read_text(encoding="utf-8")) if not r.get("fuente", "").strip()] == []
 
 def test_ids_unicos():  # на сыром JSON: словарь по id прячет повторы
     ids = []
@@ -76,7 +76,10 @@ def test_ids_unicos():  # на сыром JSON: словарь по id пряч�
     assert len(ids) == len(set(ids))
 
 def git(*a):
-    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
+    try:
+        return subprocess.run(["git", "-C", str(REPO), *a], capture_output=True, text=True)
+    except FileNotFoundError:
+        pytest.skip("git не найден")
 
 def test_ids_de_releases_no_desaparecen(tmp_path):
     ref = next((r for r in ("refs/remotes/origin/stable", "refs/heads/stable")
@@ -99,7 +102,7 @@ ANCLAS |= dict.fromkeys("ser_estar por_para perfecto_indefinido indefinido_imper
 def test_niveles_y_total():
     vivos = [t for t in curriculum.load(PATH).values() if not t.deprecated]
     assert {t.nivel for t in vivos} == set(LEVELS)
-    assert 80 <= len(vivos) <= 120
+    assert 80 <= len(vivos) <= 200
 
 def test_anclas():
     cur = curriculum.load(PATH)

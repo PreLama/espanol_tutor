@@ -1,4 +1,5 @@
 from datetime import date
+import pytest
 from tutorlib import errores, store, temas
 
 T = '2026-12-11T10:00:00Z'
@@ -83,3 +84,6 @@ def test_por_tema_por_subtipo(ctx, cur):
     assert errores.por_tema(d, desde, ctx.tz, h) == {'pasado_simple': 1, 'indefinido': 1, 'saludar': 1}
     assert errores.por_tema(d, desde, ctx.tz, h, cur) == {'indefinido': 2, 'saludar': 1}
     assert errores.por_subtipo(d) == {'forma': 2, 'uso': 1, 'lexico': 1, 'regimen': 1, 'calco': 1}
+    assert errores.por_subtipo(d, desde, ctx.tz, h) == {'forma': 1, 'uso': 1, 'lexico': 1, 'calco': 1}
+    with pytest.raises(TypeError):   # день без пояса считался бы по системному
+        errores.por_subtipo(d, desde)

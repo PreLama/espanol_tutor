@@ -1,13 +1,20 @@
 import json
 import os
+import subprocess
 
 import pytest
 
+from conftest import arbol
+
 from tutorlib import curriculum, estado, store
+
+CHECKS = estado.checks   # conftest глушит checks во всех тестах; здесь нужен настоящий
+
 
 
 @pytest.fixture(autouse=True)
 def xcode(tmp_path, monkeypatch, cur_sint):
+    monkeypatch.setattr(estado, "checks", CHECKS)
     monkeypatch.setattr(curriculum, "load", lambda path: cur_sint)
     b = tmp_path / "bin"
     b.mkdir()
@@ -105,23 +112,56 @@ def test_checks_one_line_each(ctx, xcode):
     copias = "в папке репетитора есть копии от синхронизации (state 2.json): папку нельзя держать в iCloud или Dropbox, покажи это тому, кто ставил репетитора"
     assert estado.checks(ctx) == [copias]
     xcode(1)
-    assert estado.checks(ctx) == ["нет служебных инструментов macOS: запусти «Обновить репетитора» в папке Espanol", copias]
-def test_estado_reads_only(ctx, run, arbol, plugin_tpl, monkeypatch):
+    assert estado.checks(ctx) == ["нет служебных инструментов macOS: запусти «Обновить репетитора» в папке занятий", copias]
+def test_estado_reads_only(ctx, run, plugin_tpl, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", plugin_tpl)  # шаблон блока есть, но estado его не пишет
     (ctx.tdir / "state 2.json").write_text("{}", encoding="utf-8")
     before = arbol(ctx.root)
     code, out = run("estado")
     assert code == 0 and sum(l.startswith("aviso: ") for l in out.splitlines()) == 1
     assert arbol(ctx.root) == before  # ни данных, ни lock, ни log.txt, ни CLAUDE.md
-def test_estado_failure_not_logged(ctx, run, monkeypatch):
-    monkeypatch.setattr(estado, "plain", lambda ctx, d: 1 / 0)
-    assert run("estado")[0] == 13 and not (ctx.tdir / "log.txt").exists()
+def test_estado_failure_logged(ctx, run, monkeypatch):   # журнал пишет cli, текст исключения в него не попадает
+    monkeypatch.setattr(estado, "plain", lambda ctx, d: {}["секрет"])
+    assert run("estado")[0] == 13
+    log = (ctx.tdir / "log.txt").read_text(encoding="utf-8")
+    assert " estado 13 KeyError " in log and "секрет" not in log
+def test_checks_xcode_colgado_y_carpeta_ilegible(ctx, monkeypatch):
+    def cuelga(*a, **kw):
+        assert kw["timeout"] == 2
+        raise subprocess.TimeoutExpired("xcode-select", 2)
+    monkeypatch.setattr(estado.subprocess, "run", cuelga)
+    assert estado.checks(ctx) == [estado.CLT]
+    monkeypatch.setattr(estado.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0))
+    def boom(self): raise PermissionError
+    monkeypatch.setattr(type(ctx.tdir), "iterdir", boom)
+    assert estado.checks(ctx) == []
+def test_ultima_actividad_sin_fecha_y_con_zonas(ctx):
+    d = datos()
+    d.state["temas"]["presente"]["res"].append({"r": "ok", "pl": False})              # без t
+    d.state["temas"]["presente"]["res"].append({"t": "basura", "r": "ok", "pl": False})
+    d.state["clases"].append({"id": "c", "t": "2026-11-01T20:00:00+02:00", "temas": ["presente"]})   # 18:00Z: не позже 11-01T18:00Z
+    last = estado._ultima_actividad(d.state)
+    assert last["presente"].isoformat() == "2026-11-01T18:00:00+00:00"
+    store.write_cycle(ctx, lambda x: x.state.update(d.state))
+    assert "antiguas: presente" in estado.plain(ctx, d).splitlines()
+def test_diag_estado_ilegible_y_log_grande(ctx):
+    (ctx.tdir / "state.json").write_text("{не json", "utf-8")
+    assert "schema_version: не читается" in estado.diag(ctx).splitlines()
+    (ctx.tdir / "state.json").unlink()
+    (ctx.tdir / "state.json").mkdir()                                                  # OSError при чтении
+    assert "schema_version: не читается" in estado.diag(ctx).splitlines()
+    (ctx.tdir / "log.txt").mkdir()
+    assert estado.diag(ctx).splitlines()[-1] == "log.txt: пусто"
+    (ctx.tdir / "log.txt").rmdir()
+    log = [f"2026-12-11T10:00:00Z clase 13 KeyError clase.py:{i}" for i in range(5000)]   # ~250 КБ: больше читаемого хвоста
+    (ctx.tdir / "log.txt").write_text("\n".join(log) + "\n", "utf-8")
+    assert estado.diag(ctx).splitlines()[-20:] == log[-20:] and len(estado.diag(ctx).splitlines()) == 23
 def test_diag_plugin_name(ctx, tmp_path, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", tmp_path / ".claude/plugins/cache/espanol/espanol/0a1b2c3d4e5f")
     assert estado.diag(ctx).splitlines()[0] == "plugin: 0a1b2c3d4e5f"
     monkeypatch.setattr(ctx, "plugin", tmp_path / "Developer/espanol_tutor")
     assert estado.diag(ctx).splitlines()[0] == "plugin: dev"
-def test_diag_no_student_data(ctx, run, arbol):
+def test_diag_no_student_data(ctx, run):
     (ctx.tdir / "state.json").write_text(json.dumps({"schema_version": "2.0", "perfil": {"nombre": "Zoraida"}}), "utf-8")
     (ctx.tdir / "vocab.json").write_text(json.dumps({"palabras": [{"es": "el zapatófono"}]}, ensure_ascii=False), "utf-8")
     (ctx.root / "clases").mkdir()

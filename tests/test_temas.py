@@ -1,7 +1,8 @@
 import dataclasses
 from dataclasses import replace
 import pytest
-from tutorlib import store, temas
+from tutorlib.codigos import TutorError
+from tutorlib import curriculum, store, temas
 
 D10, D11 = '2026-12-10T10:00:00Z', '2026-12-11T10:00:00Z'
 NIGHT = '2026-12-11T02:30:00Z'          # 03:30 в Мадриде, до 04:00: еще 10-е
@@ -77,7 +78,7 @@ def test_nivel_info(cfg, cur):
     i = temas.nivel_info(s, alto, c2)
     assert i['pct'] == 75 and not i['sobre_umbral']                           # выше B2 уровня нет
 
-def test_personal_resolve_id_canon(cur):
+def test_personal_resolve_id_canon(cur, ctx):
     s = st()
     pid = temas.ensure_personal(s, 'En el mercado', 'На рынке', 'A1', D10)
     assert pid.startswith('p:') and temas.ensure_personal(s, 'en el mercado', None, 'A2', D11) == pid
@@ -88,7 +89,7 @@ def test_personal_resolve_id_canon(cur):
     s['temas']['indefinido'] = {'estado': 'visto', 'bases': ['inferido'], 'res': []}
     s['luego'] = [{'tema': 'pasado_simple', 't': D10}]
     s['clases'] = [{'id': 'c1', 't': D10, 'temas': ['pasado_simple']}]
-    temas.canon(s, cur)
+    temas.canon(s, cur, ctx.cfg, ctx.tz)
     assert s['temas'] == {'indefinido': {'estado': 'practicando', 'bases': ['clase', 'inferido'], 'res': [OK, OK]}}
     assert s['luego'][0]['tema'] == 'indefinido' and s['clases'][0]['temas'] == ['indefinido']
 def test_tema_buscar_lines(ctx, run):
@@ -126,3 +127,52 @@ def test_estados_deprecated_and_personal(cur_sint):
     state["personales"]["p:tapas"] = {"es": "tapas", "ru": "тапас", "nivel": "A1", "t": "2026-12-11T10:00:00Z"}
     e = temas.estados(state, cur)
     assert "viejo" not in e and e["presente"] == "practicando" and e["p:tapas"] == "nuevo" and len(e) == 8
+
+def test_canon_fusion_pierde_estado_sin_resultados(cur, ctx):   # recompute после слияния, повторы в clases и luego убраны
+    s = st()
+    s['temas']['pasado_simple'] = {'estado': 'dominado', 'bases': [], 'res': [dict(OK, r='fallo')] * 3}   # откат
+    s['temas']['indefinido'] = {'estado': 'visto', 'bases': ['clase'], 'res': [OK]}
+    s['luego'] = [{'tema': 'pasado_simple', 't': D10}, {'tema': 'indefinido', 't': D11}]
+    s['clases'] = [{'id': 'c1', 't': D10, 'temas': ['pasado_simple', 'indefinido']}]
+    temas.canon(s, cur, ctx.cfg, ctx.tz)
+    e = s['temas']['indefinido']
+    assert [x['r'] for x in e['res']] == ['fallo'] * 3 + ['ok'] and e['estado'] == 'practicando'   # max был dominado
+    assert [x['tema'] for x in s['luego']] == ['indefinido'] and s['clases'][0]['temas'] == ['indefinido']
+
+def test_lectura_por_id_viejo(cur):   # nivel_info, zona и _faltan читают запись под старым id
+    s = st('A2')
+    s['temas']['pasado_simple'] = {'estado': 'dominado', 'bases': [], 'res': [OK]}
+    assert temas.nivel_info(s, cur, replace(cfg_min(), LEVEL_MIN_CHECKED=1))['dom'] == 1
+    assert temas._estado(s, cur, 'indefinido') == 'dominado' and temas._estado(s, cur, 'pasado_simple') == 'dominado'
+    cur2 = {**cur, 'indefinido_irreg': replace(cur['indefinido_irreg'], requiere=('pasado_simple',))}
+    assert temas.zona(s, cur2, 'indefinido_irreg', 'A2') == (True, [])
+
+def cfg_min():
+    import tutor
+    return tutor.config()
+
+def test_nivel_info_umbral(cfg, cur):
+    i = temas.nivel_info(st('A2'), cur, cfg)
+    assert (i['total'], i['umbral']) == (4, 3) and temas.nivel_info(st(), cur, cfg)['umbral'] is None   # 3 из 4 = 75 > 70
+
+def test_zona_personal_y_choque_de_slug(cur):
+    s = st('A1')
+    pid = temas.ensure_personal(s, 'Los viajes', None, 'B1', D11)
+    assert temas.zona(s, cur, pid, 'A1') == (False, []) and temas.zona(s, cur, pid, 'B1') == (True, [])
+    assert temas.zona(s, cur, pid, None) == (False, [])   # без уровня - A1
+    with pytest.raises(TutorError):
+        temas.ensure_personal(s, 'Los víajes', None, 'A1', D11)
+    assert temas.ensure_personal(s, ' los  VIAJES', None, 'A1', D11) == pid
+
+
+def test_buscar_da_ru_trampas(run, ctx):
+    t = next(t for t in curriculum.load(ctx.curriculum_path).values() if t.ru_trampas)
+    assert t.ru_trampas in run("tema", "buscar", t.es)[1]
+
+
+def test_personal_id_con_slug_antiguo():   # id, записанный до «ñ -> ny», находится по названию
+    s = st()
+    s["personales"]["p:senales"] = {"es": "Señales", "ru": None, "nivel": "A2", "t": D10}
+    assert temas.personal_id(s, "señales") == ("p:senales", False)
+    assert temas.personal_id(s, "año") == ("p:anyo", False)
+

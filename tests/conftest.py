@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -102,9 +103,47 @@ def plugin_tpl(tmp_path):
     return p
 
 
-@pytest.fixture
-def arbol():
-    return lambda root: {str(p.relative_to(root)): p.read_bytes() for p in Path(root).rglob("*") if p.is_file()}
+SIN_LOG = ("log.txt", "lock")   # служебные файлы, которые команды-читатели могут создавать
+
+
+def arbol(root, ignore=()):   # байты всех файлов под root: снимок "до/после"
+    return {str(p.relative_to(root)): p.read_bytes() for p in Path(root).rglob("*")
+            if p.is_file() and p.name not in ignore}
+
+
+def src(s):   # stdin хука SessionStart
+    return json.dumps({"hook_event_name": "SessionStart", "source": s})
+
+
+def carpeta_grande(ctx, n_palabras=3000, n_errores=2000):
+    """Худший размер папки ученика; слова идут через vocab.add_or_merge, а не рукописной схемой."""
+    from tutorlib import curriculum, store, vocab
+    from tutorlib.perfil import OBJETIVOS
+    cfg, t0 = ctx.cfg, "2026-12-10T10:00:00Z"
+    d = store.blank()
+    largo = "я" * cfg.FIELD_MAX
+    d.state["perfil"].update(nombre=largo, escuela=largo, estudia=largo, trabajo=largo,
+                             objetivos=list(OBJETIVOS), nivel="B2", onboarding=None)
+    ids = list(curriculum.load(ctx.curriculum_path))
+    assert len(ids) >= 10   # лесенка: 10 результатов
+    for i, tid in enumerate(ids):
+        d.state["temas"][tid] = {"estado": "practicando", "bases": ["probado"],
+                                 "res": [{"t": t0, "r": "ok", "pl": i < 10}] * 5}
+    for i in range(50):
+        pid = f"p:pers{i}"
+        d.state["personales"][pid] = {"es": ("x" * cfg.FIELD_MAX)[:-len(str(i))] + str(i), "ru": None,
+                                      "nivel": "B2", "t": t0}
+        d.state["temas"][pid] = {"estado": "practicando", "bases": ["clase"], "res": []}
+    for i in range(n_palabras):
+        vocab.add_or_merge(d.vocab, {"es": f"la cosa{i}", "ru": ["перевод"]}, t0, "clase 2026-12-11", None)
+    d.errores += [{"t": t0, "sub": "uso", "tema": ids[i % len(ids)], "clase_id": None} for i in range(n_errores)]
+    store.commit(ctx, d)
+
+
+@pytest.fixture(autouse=True)
+def sin_checks(monkeypatch):   # estado.checks зовет настоящий xcode-select: машина без CLT не роняет тесты
+    from tutorlib import estado
+    monkeypatch.setattr(estado, "checks", lambda ctx: [])
 
 
 @pytest.fixture
@@ -113,4 +152,4 @@ def cur_sint():
     rows = [("presente", "A1", "tiempo"), ("articulos", "A1", "gramatica"), ("ser_estar", "A1", "contraste"),
             ("indefinido", "A2", "tiempo"), ("ir_a", "A2", "gramatica"), ("imperativo", "B1", "gramatica"),
             ("subj_imperf", "B2", "tiempo")]
-    return {i: Tema(id=i, es=i, ru=i, nivel=n, tipo=t, suma="x", fuente="test") for i, n, t in rows}
+    return {i: Tema(id=i, es=i, ru=i, nivel=n, tipo=t, suma="x") for i, n, t in rows}

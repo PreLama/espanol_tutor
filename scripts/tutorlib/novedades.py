@@ -4,6 +4,7 @@
 не может ничего сказать ученику до нажатия кнопки. «Что нового» после обновления берется из уже
 поставленного плагина.
 """
+import contextlib
 import json
 import re
 import threading
@@ -13,13 +14,12 @@ from datetime import timedelta
 from tutorlib import dias, store
 
 ARCHIVO = "actualizacion.json"
-HAY = "Вышло обновление репетитора: чтобы поставить, дважды щелкни «Обновить репетитора» в папке Espanol"
+HAY = "Вышло обновление репетитора: чтобы поставить, дважды щелкни «Обновить репетитора» в папке занятий"
 HECHO = "Репетитор обновлен"
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 VER_RE = re.compile(r"[0-9a-f]{12}")   # каталог версии - первые 12 знаков SHA (опыт 9.3)
-NOMBRE_RE = re.compile(r"[\w.-]+/[\w.-]+")
-REF_RE = re.compile(r"[\w./-]+")
-NOTA_MAX = 200
+NOMBRE_RE = re.compile(r"[\w.-]+/[\w.-]+", re.ASCII)
+REF_RE = re.compile(r"[\w./-]+", re.ASCII)
 
 
 def bajar_sha(repo: str, ref: str, timeout: float) -> str | None:
@@ -41,10 +41,14 @@ def bajar_sha(repo: str, ref: str, timeout: float) -> str | None:
     return res[0] if res and SHA_RE.fullmatch(res[0]) else None
 
 
+def en_cache(ctx) -> bool:
+    """Плагин лежит в кеше Claude; вне его (dev, --plugin-dir) версии нет."""
+    parts = ctx.plugin.parts
+    return any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
+
+
 def _version(ctx) -> str | None:
-    parts = ctx.plugin.parts   # как в diag: вне кеша плагинов (dev, --plugin-dir) версии нет
-    cached = any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
-    return ctx.plugin.name if cached and VER_RE.fullmatch(ctx.plugin.name) else None
+    return ctx.plugin.name if en_cache(ctx) and VER_RE.fullmatch(ctx.plugin.name) else None
 
 
 def _fuente(ctx) -> tuple[str, str] | None:
@@ -54,7 +58,8 @@ def _fuente(ctx) -> tuple[str, str] | None:
         repo, ref = src["repo"], src.get("ref", "stable")
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    if isinstance(repo, str) and isinstance(ref, str) and NOMBRE_RE.fullmatch(repo) and REF_RE.fullmatch(ref):
+    if (isinstance(repo, str) and isinstance(ref, str) and NOMBRE_RE.fullmatch(repo) and REF_RE.fullmatch(ref)
+            and ".." not in repo + ref):
         return repo, ref
     return None
 
@@ -70,7 +75,7 @@ def nota_local(ctx) -> str | None:
         return None
     cuerpo = [ln.strip().lstrip("-").strip() for ln in partes[0].splitlines()[1:]]
     nota = "; ".join(x.rstrip(".") for x in cuerpo if x).replace("«", "").replace("»", "")
-    return nota[:NOTA_MAX] or None
+    return nota[:ctx.cfg.NOTA_MAX] or None
 
 
 def linea(ctx, bajar=None) -> str | None:
@@ -94,7 +99,8 @@ def linea(ctx, bajar=None) -> str | None:
     c["visto"] = ver
     now = ctx.clock()
     try:
-        viejo = now - dias.parse_iso(c["t"]) >= timedelta(hours=ctx.cfg.UPDATE_CHECK_H)
+        paso = now - dias.parse_iso(c["t"])
+        viejo = paso < timedelta(0) or paso >= timedelta(hours=ctx.cfg.UPDATE_CHECK_H)   # дата из будущего (сбой часов) - тоже устарела
     except (KeyError, TypeError, ValueError):
         viejo = True
     fuente = _fuente(ctx)
@@ -107,8 +113,6 @@ def linea(ctx, bajar=None) -> str | None:
     if out is None and isinstance(sha, str) and SHA_RE.fullmatch(sha) and not sha.startswith(ver):
         out = HAY
     if c != c0:
-        try:
+        with contextlib.suppress(OSError):
             store.write_atomic(f, json.dumps(c, ensure_ascii=False) + "\n")
-        except OSError:
-            pass
     return out
