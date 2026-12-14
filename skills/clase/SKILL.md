@@ -54,7 +54,7 @@ tutor clase --json '{"formas": [{"inf": "tener", "tiempo": "indefinido", "person
 
 (справка по образцу explicar)
 
-10 заданий на ir и ser в indefinido: формы, выбор по смыслу и пара своих фраз - дать?
+10 заданий на ir и ser в indefinido: вставить формы - дать?
 
 > (фото конспекта)
 

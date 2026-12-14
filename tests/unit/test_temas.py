@@ -238,3 +238,9 @@ def test_canon_renombra_sin_fusion(cur, ctx):   # запись под стары
 def test_tema_buscar_texto_malo(run, ru_line):
     code, out = run('tema', 'buscar', '--', 'a' * 300)
     assert code == 10 and 'длиннее' in ru_line(out, 10)
+
+
+def test_dominado_serie_en_un_dia(add):   # серия блоков: три верных за занятие и один через неделю - еще не «уверенно»
+    s = st()
+    assert [add(s, 'presente', 'ok', t) for t in (D10, D10, D10, '2026-12-17T10:00:00Z')][-1] == 'practicando'
+    assert add(s, 'presente', 'ok', '2026-12-18T10:00:00Z') == 'dominado'   # третий день
