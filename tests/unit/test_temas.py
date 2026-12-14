@@ -113,6 +113,11 @@ def test_tema_buscar_lines(ctx, run):
         ' | ловушка: в русском одно прошедшее время, поэтому выбор между indefinido и imperfecto непривычен']
     assert run('tema', 'buscar', 'presente')[1].splitlines()[0] == (
         'presente | Presente de indicativo / Настоящее время | A1 | visto (clase) | было на уроке | в зоне | объем: x')
+    store.write_cycle(ctx, lambda d: temas.add_result(d.state, 'presente', 'ok', D11, True, ctx.cfg, ctx.tz))   # лесенка - не практика
+    assert 'практика была' not in run('tema', 'buscar', 'presente')[1]
+    store.write_cycle(ctx, lambda d: temas.add_result(d.state, 'presente', 'fallo', D11, False, ctx.cfg, ctx.tz))
+    assert run('tema', 'buscar', 'presente')[1].splitlines()[0].startswith(
+        'presente | Presente de indicativo / Настоящее время | A1 | practicando (clase, probado) | было на уроке | практика была | в зоне')
     line = run('tema', 'buscar', 'en', 'el', 'mercado')[1].splitlines()[0]
     assert line.startswith('p:') and line.endswith(' | En el mercado | A1 | nuevo | в зоне')
     code, out = run('tema', 'buscar', 'xyzzy')

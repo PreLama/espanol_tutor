@@ -228,6 +228,9 @@ def _linea(state, cur, tid, nivel) -> str:
     parts = [tid, nombre, tnivel, e["estado"] + (f" ({', '.join(e['bases'])})" if e["bases"] else "")]
     if "clase" in e["bases"]:
         parts.append("было на уроке")
+    # shortcut: вопрос о правиле без ответа на блок не оставляет следа и вернется в новом чате; нужен - отдельный флаг
+    if practicada(e):
+        parts.append("практика была")
     ok, faltan = zona(state, cur, tid, nivel)
     if ok:
         parts.append("в зоне" + (", нужны " + ", ".join(faltan) if faltan else ""))
