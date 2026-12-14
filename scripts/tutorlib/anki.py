@@ -25,6 +25,12 @@ FIELDS = ("es", "ru", "ejemplo", "fuente")
 TAG = "tutor"
 PREFIJO_UNIDAD = "unidad_"
 PLANTILLA = {"Name": "es-ru", "Front": "{{es}}", "Back": "{{FrontSide}}<hr id=answer>{{ru}}<br>{{ejemplo}}"}
+# формы глаголов (разбор 2026-12-14): первое поле - ключ, иначе fui ser и fui ir склеились бы как дубли
+MODEL_FORMA = "Espanol tutor verbo"
+FIELDS_FORMA = ("clave", "etiqueta", "frase", "forma", "nota", "fuente")
+PLANTILLA_FORMA = {"Name": "forma", "Front": "{{frase}}<br><br>{{etiqueta}}",
+                   "Back": "{{FrontSide}}<hr id=answer>{{forma}}<br>{{nota}}"}
+MODELOS = ((MODEL, FIELDS, PLANTILLA), (MODEL_FORMA, FIELDS_FORMA, PLANTILLA_FORMA))
 FALLOS_SEGUIDOS = 3   # столько слов подряд не нашлись поиском - остальные пропавшие не ищем: их заметки удалены
 OTRA_MIN = 2          # меньше двух слов пропажа ничего не говорит о коллекции
 FORMA_RARA = (TypeError, KeyError, AttributeError, ValueError, IndexError)   # ответ AnkiConnect не той формы
@@ -54,8 +60,9 @@ OTRA_COLECCION = ("в Anki нет ни одного твоего слова: п�
 def linea(e: AnkiError, cerrado: str) -> str:
     if e.kind == "cerrado":
         return cerrado
-    if e.kind == "accion" and e.detail == "campos":   # причина другая, действие тоже
-        return f"в Anki изменили тип заметок «{MODEL}»: верни ему поля {', '.join(FIELDS)} (код A4)"
+    if e.kind == "accion" and e.detail.startswith("campos"):   # причина другая, действие тоже
+        m, f = (MODEL_FORMA, FIELDS_FORMA) if e.detail == "campos_forma" else (MODEL, FIELDS)
+        return f"в Anki изменили тип заметок «{m}»: верни ему поля {', '.join(f)} (код A4)"
     return LINEAS[e.kind].format(perfil=e.detail) + f" (код A{KINDS.index(e.kind) + 1})"
 
 
@@ -165,18 +172,27 @@ def ensure_ready(ctx, d) -> set[str]:
     if _mazo(d) not in mazos:
         ctx.anki.call("createDeck", t, deck=_mazo(d))
         mazos.add(_mazo(d))
-    if MODEL not in ctx.anki.call("modelNames", t):
-        ctx.anki.call("createModel", t, modelName=MODEL, inOrderFields=list(FIELDS), cardTemplates=[PLANTILLA])
-    else:
-        nombres = ctx.anki.call("modelFieldNames", t, modelName=MODEL)
-        # первое поле Anki берет для проверки дублей: es должно остаться первым
-        if not set(FIELDS) <= set(nombres) or nombres[0] != FIELDS[0]:
-            raise AnkiError("accion", "campos")
+    tipos = ctx.anki.call("modelNames", t)
+    for modelo, fields, plantilla in MODELOS:
+        if modelo not in tipos:
+            ctx.anki.call("createModel", t, modelName=modelo, inOrderFields=list(fields), cardTemplates=[plantilla])
+        else:
+            nombres = ctx.anki.call("modelFieldNames", t, modelName=modelo)
+            # первое поле Anki берет для проверки дублей: es (clave) должно остаться первым
+            if not set(fields) <= set(nombres) or nombres[0] != fields[0]:
+                raise AnkiError("accion", "campos" if modelo == MODEL else "campos_forma")
     return mazos
+
+
+def modelo(p: dict) -> str:
+    return MODEL_FORMA if p.get("forma") else MODEL
 
 
 def campos(p: dict) -> dict[str, str]:
     e = html.escape
+    if f := p.get("forma"):
+        return {"clave": e(textin.clave_forma(f)), "etiqueta": e(p["ru"][0]), "frase": e(p["ejemplos"][0]), "forma": e(p["es"]),
+                "nota": e(f.get("nota") or ""), "fuente": e(p.get("fuente") or "")}
     return {"es": e(p["es"]), "ru": e(", ".join(p["ru"])),
             "ejemplo": e(textin.completar(p["ejemplos"][0], p["es"])) if p.get("ejemplos") else "", "fuente": e(p.get("fuente") or "")}
 
@@ -186,17 +202,24 @@ def termino(campo: str, valor: str) -> str:
     return f'"{campo}:{esc}"'
 
 
-def query_es(es: str) -> str:
-    return termino("note", MODEL) + " " + termino("es", html.escape(es))
+def _primero(p: dict) -> tuple[str, str]:
+    """Первое поле заметки и его значение: по нему Anki ищет дубли."""
+    return ("clave", textin.clave_forma(p["forma"])) if p.get("forma") else ("es", p["es"])
 
 
-def buscar_nota(ctx, es: str, mazo: str) -> int | None:
+def query_es(p: dict) -> str:
+    k, v = _primero(p)
+    return termino("note", modelo(p)) + " " + termino(k, html.escape(v))
+
+
+def buscar_nota(ctx, p: dict, mazo: str) -> int | None:
     t = ctx.cfg.ANKI_TIMEOUT_S
+    k, v = _primero(p)
     # сначала своя колода: одноименная заметка из чужой не привяжется; вся коллекция - для слов, отправленных до смены колоды
-    for query in (query_es(es) + " " + termino("deck", mazo), query_es(es)):
+    for query in (query_es(p) + " " + termino("deck", mazo), query_es(p)):
         ids = ctx.anki.call("findNotes", t, query=query) or []
         infos = ctx.anki.call("notesInfo", t, notes=ids) or [] if ids else []
-        hits = [i["noteId"] for i in infos if i and html.unescape(i["fields"]["es"]["value"]) == es]
+        hits = [i["noteId"] for i in infos if i and html.unescape((i["fields"].get(k) or {}).get("value", "")) == v]
         if hits:
             return min(hits)
     return None
@@ -256,13 +279,13 @@ def _enviar(ctx, d, mazos: set[str]) -> tuple[int, int]:
                 mazos.add(destino)
             quiere = campos(p)
             try:
-                nid = ctx.anki.call("addNote", t, note={"deckName": destino, "modelName": MODEL,
+                nid = ctx.anki.call("addNote", t, note={"deckName": destino, "modelName": modelo(p),
                                                         "fields": quiere, "tags": base + _tags(p)})
                 huella = _huella(quiere)   # правку ученика до первой сверки не затираем
             except AnkiError as e:
                 if "duplicate" not in e.detail:
                     raise
-                nid, huella = buscar_nota(ctx, p["es"], _mazo(d)), None
+                nid, huella = buscar_nota(ctx, p, _mazo(d)), None
                 if nid is None:
                     sin_nota += 1
                     hechos[p["id"]] = (None, True, None)   # больше не «ждет отправки»: иначе напоминание вечно
@@ -388,11 +411,11 @@ def repasar(ctx, reenviar: bool = False) -> str:
                 conocidas[p["anki_id"]] = info
                 continue
             # пропали подряд несколько слов: остальные не ищем, иначе три вызова Anki на каждое
-            nid = buscar_nota(ctx, p["es"], _mazo(d)) if fallos < FALLOS_SEGUIDOS else None
+            nid = buscar_nota(ctx, p, _mazo(d)) if fallos < FALLOS_SEGUIDOS else None
             fallos = 0 if nid else fallos + 1
             fixes[p["id"]] = (nid, nid is None)
         if (len(words) >= OTRA_MIN and len(fixes) == len(words) and all(b for _, b in fixes.values())
-                and not ctx.anki.call("findNotes", t, query=termino("note", MODEL))):
+                and not any(ctx.anki.call("findNotes", t, query=termino("note", m)) for m in (MODEL, MODEL_FORMA))):
             return OTRA_COLECCION  # пропало все и тип заметок пуст: это другая коллекция, а не удаление слов учеником
 
         def mutate(x):
@@ -453,7 +476,7 @@ def delete_note(ctx, note_id: int, es: str) -> str | None:
 
 def volver_a_builtin(vocab) -> None:
     for p in vocab["palabras"]:
-        p.update(fsrs=None, primer_repaso=None, dir="es_ru")
+        p.update(fsrs=None, primer_repaso=None, dir="ru_es" if p.get("forma") else "es_ru")
 
 
 def cmd_repasar(ctx, args, _stdin):

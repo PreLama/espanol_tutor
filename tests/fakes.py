@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from tutorlib import store, vocab
-from tutorlib.anki import FIELDS, MODEL, AnkiError, en_mazo
+from tutorlib.anki import FIELDS, FIELDS_FORMA, MODEL, MODEL_FORMA, AnkiError, en_mazo
 from conftest import REPO
 
 
@@ -23,7 +23,7 @@ class FakeAnki:
         self.cerrar_tras = None
         self.lock: Path | None = None
         self.mazos = {"Default", "Espanol"}
-        self.modelos = {MODEL: list(FIELDS)}
+        self.modelos = {MODEL: list(FIELDS), MODEL_FORMA: list(FIELDS_FORMA)}
         self.notas: dict[int, dict] = {}
         self.tarjetas: list[dict] = []
         self.errores: dict = {}
@@ -38,11 +38,11 @@ class FakeAnki:
     def params(self, accion) -> dict:
         return next(c["params"] for c, _ in reversed(self.calls) if c["action"] == accion)
 
-    def add_nota(self, fields, mazo="Espanol") -> int:
+    def add_nota(self, fields, mazo="Espanol", modelo=MODEL) -> int:
         nid = self._next
         self._next += 1
-        full = {f: "" for f in FIELDS} | dict(fields)
-        self.notas[nid] = {"modelo": MODEL, "mazo": mazo, "fields": full, "tags": []}
+        full = {f: "" for f in (FIELDS_FORMA if modelo == MODEL_FORMA else FIELDS)} | dict(fields)
+        self.notas[nid] = {"modelo": modelo, "mazo": mazo, "fields": full, "tags": []}
         self.tarjetas.append({"id": nid * 10, "nota": nid, "mazo": mazo, "due": False,
                               "suspended": False, "buried": False, "lapses": 0})
         return nid
@@ -58,8 +58,9 @@ class FakeAnki:
         for t in terms:
             if t.startswith("note:") and (n is None or n["modelo"] != t[5:]):
                 return False
-            if t.startswith("es:") and (n is None or n["fields"].get("es") != t[3:]):
-                return False
+            for k in ("es:", "clave:"):
+                if t.startswith(k) and (n is None or n["fields"].get(k[:-1]) != t[len(k):]):
+                    return False
         return True
 
     def _find_cards(self, query):
@@ -71,7 +72,7 @@ class FakeAnki:
             if ("is:due" in terms and not c["due"]) or ("-is:suspended" in terms and c["suspended"]) \
                     or ("-is:buried" in terms and c["buried"]):
                 continue
-            if not self._match_note(c.get("nota"), [t for t in terms if t.startswith(("note:", "es:"))]):
+            if not self._match_note(c.get("nota"), [t for t in terms if t.startswith(("note:", "es:", "clave:"))]):
                 continue
             out.append(c["id"])
         return sorted(out)
@@ -132,10 +133,11 @@ class FakeAnki:
             return list(self.modelos[p["modelName"]])
         if a == "addNote":
             n = p["note"]
-            if any(x["modelo"] == n["modelName"] and x["fields"].get("es") == n["fields"].get("es")
+            primero = self.modelos[n["modelName"]][0]   # Anki ищет дубли по первому полю типа
+            if any(x["modelo"] == n["modelName"] and x["fields"].get(primero) == n["fields"].get(primero)
                    for x in self.notas.values()):
                 raise ValueError("cannot create note because it is a duplicate")
-            nid = self.add_nota(n["fields"], n["deckName"])
+            nid = self.add_nota(n["fields"], n["deckName"], n["modelName"])
             self.notas[nid].update(modelo=n["modelName"], tags=list(n.get("tags", [])))
             if self.cerrar_tras is not None:
                 self.cerrar_tras -= 1

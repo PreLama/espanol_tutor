@@ -15,12 +15,75 @@ ANKI_REVIEW = "в режиме anki повтор в чате не записыв
 
 
 DEFINIDOS = ("el", "la", "los", "las")
+# формы глаголов (разбор 2026-12-14): время с русской подсказкой для метки карточки
+TIEMPOS = {"presente": "наст.", "indefinido": "прош. законч.", "imperfecto": "прош. незаконч.",
+           "futuro": "буд.", "condicional": "усл.", "subjuntivo": "сослаг. наст.",
+           "subjuntivo_imperfecto": "сослаг. прош.", "imperativo": "повел.",
+           "participio": "причастие", "gerundio": "герундий"}
+SIN_PERSONA = ("participio", "gerundio")
+PERSONAS = ("yo", "tú", "él", "nosotros", "vosotros", "ellos", "usted", "ustedes")
+ALIAS_PERSONA = {"tu": "tú", "el": "él", "ella": "él", "ellas": "ellos", "nosotras": "nosotros", "vosotras": "vosotros"}
+FORMA_CAMPOS = ("inf", "tiempo", "persona", "forma", "frase", "nota")
+INF_MAX = 40
+
+
+def etiqueta(f: dict) -> str:
+    t = f"{f['inf']} - {f['tiempo'].replace('_', ' ')} ({TIEMPOS[f['tiempo']]})"
+    return t + (f", {f['persona']}" if f.get("persona") else "")
+
+
+def problemas_forma(w: dict, path: str, max_len: int) -> list[str]:
+    """Проверка формы из clase; нормализует поля на месте."""
+    pr = [f"- {path}.{k}: неизвестное поле" for k in w if k not in FORMA_CAMPOS]
+    if w.get("nota", 0) in (None, ""):   # пустая заметка - то же, что ее отсутствие
+        w.pop("nota", None)
+    for k, lim in (("inf", INF_MAX), ("forma", INF_MAX), ("frase", max_len), ("nota", max_len)):
+        if k in w or k != "nota":
+            try:
+                w[k] = textin.field(w.get(k), f"{path}.{k}", lim)
+            except textin.Invalid as e:
+                pr.append(f"- {e.msg}")
+    if isinstance(w.get("frase"), str) and w["frase"].count("___") != 1:
+        pr.append(f"- {path}.frase: нужна фраза с одним ___ на месте формы")
+    if w.get("tiempo") not in TIEMPOS:
+        pr.append(f"- {path}.tiempo: допустимо {', '.join(TIEMPOS)}")
+    elif w["tiempo"] in SIN_PERSONA:
+        if w.get("persona") not in (None, ""):
+            pr.append(f"- {path}.persona: у {w['tiempo']} лица нет, поле убери")
+        w.pop("persona", None)
+    else:
+        if isinstance(w.get("persona"), str):
+            w["persona"] = ALIAS_PERSONA.get(w["persona"].strip().casefold(), w["persona"].strip().casefold())
+        if w.get("persona") not in PERSONAS:
+            pr.append(f"- {path}.persona: допустимо {', '.join(PERSONAS)}")
+    return pr
+
+
+def add_forma(vocab: dict, item: dict, t: str, fuente: str, clase_id: str | None) -> tuple[dict, bool]:
+    """Форма глагола - карточка словаря с пометкой forma; та же форма (ключ) добавляет фразу, а не карточку."""
+    f = {k: item[k] for k in ("inf", "tiempo", "persona", "nota") if item.get(k)}
+    k = textin.clave_forma(f)
+    p = next((x for x in vocab["palabras"] if x.get("forma") and textin.clave_forma(x["forma"]) == k), None)
+    if p is None:
+        p = {"id": vocab["next_id"], "es": item["forma"], "ru": [etiqueta(f)], "ejemplos": [item["frase"]],
+             "fuente": fuente, "tags": ["verbo"], "t": t, "clase_id": clase_id,
+             "fsrs": None, "dir": "ru_es", "primer_repaso": None, "anki_id": None, "anki_borrada": False, "forma": f}
+        vocab["palabras"].append(p)
+        vocab["next_id"] += 1
+        return p, True
+    p["es"] = item["forma"]   # исправленное написание
+    p["forma"]["nota"] = f.get("nota", p["forma"].get("nota"))
+    if item["frase"] not in p["ejemplos"]:   # новая фраза - против запоминания ответа по первым словам
+        p["ejemplos"].append(item["frase"])
+    return p, False
 
 
 def indice(vocab: dict) -> dict[str, list[dict]]:
-    """Слова по ключу дубликата: поиск без прохода по всему словарю на каждое слово."""
+    """Слова по ключу дубликата: поиск без прохода по всему словарю на каждое слово. Формы глаголов - не слова."""
     idx: dict[str, list[dict]] = {}
     for p in vocab["palabras"]:
+        if p.get("forma"):
+            continue
         idx.setdefault(textin.dup_key(p["es"])[0], []).append(p)
     return idx
 
@@ -89,8 +152,14 @@ def marcar(p: dict, campo: int | None, tags: list[str]) -> None:
     p["tags"] = list(dict.fromkeys(viejos + list(tags)))
 
 
+def buscar(vocab: dict, es: str) -> list[dict]:
+    """Слово, а если такого нет - форма глагола с тем же написанием."""
+    return find(vocab, es) or [p for p in vocab["palabras"]
+                               if p.get("forma") and textin.search_key(p["es"]) == textin.search_key(es)]
+
+
 def quitar(vocab: dict, es: str) -> dict:
-    m = find(vocab, es)
+    m = buscar(vocab, es)
     if not m:
         raise TutorError(REFUSED, "такого слова нет в словаре: " + es)
     if len(m) > 1:
@@ -118,6 +187,10 @@ def _split(d: store.Datos, ctx: Ctx) -> tuple[list[dict], list[dict], int]:
     ultimo = next((c["id"] for c in reversed(d.state["clases"]) if c["id"] in ids), None)
     nuevas.sort(key=lambda p: (p["clase_id"] != ultimo, -p["id"]))
     hoy = sum(p["primer_repaso"] == today.isoformat() for p in d.vocab["palabras"])
+    hoy_f = sum(p["primer_repaso"] == today.isoformat() and bool(p.get("forma")) for p in d.vocab["palabras"])
+    # формы первыми, но не больше своей квоты: их пул конечен, а слова идут потоком
+    nuevas = [p for p in nuevas if p.get("forma")][:max(0, ctx.cfg.NEW_FORMAS_PER_DAY - hoy_f)] + \
+             [p for p in nuevas if not p.get("forma")]
     return [x[2] for x in sorted(con_plazo, key=lambda x: x[:2])], nuevas, max(0, ctx.cfg.NEW_PER_DAY - hoy)
 
 
@@ -166,7 +239,7 @@ def review(d: store.Datos, pid: int, outcome: str, ctx: Ctx) -> str | None:
             now = max(now, card.last_review)  # часы Mac ушли назад: расписание не откатывается
     card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=now)
     p["fsrs"] = card.to_dict()
-    if outcome != "fallo":   # после провала то же направление: иначе узнавание маскирует провал в продуктивную сторону
+    if outcome != "fallo" and not p.get("forma"):   # после провала то же направление: иначе узнавание маскирует провал в продуктивную сторону; форма всегда RU→ES
         p["dir"] = "ru_es" if p["dir"] == "es_ru" else "es_ru"
     rating = RATING[outcome].name.lower()
     d.vocab["repasos"].append({"t": dias.utc_iso(now), "palabra": pid, "r": outcome, "rating": rating})
@@ -180,7 +253,8 @@ def cmd_due(ctx: Ctx, _args, _stdin):
     for r in d.vocab["repasos"]:
         fallos[r["palabra"]] = fallos[r["palabra"]] + 1 if r["r"] == "fallo" else 0
     cards = due(d, ctx)
-    lines += [f"{c['id']} | {'ES→RU' if c['dir'] == 'es_ru' else 'RU→ES'} | {c['pregunta']} | "
+    formas = {p["id"] for p in d.vocab["palabras"] if p.get("forma")}
+    lines += [f"{c['id']} | {'ФОРМА' if c['id'] in formas else 'ES→RU' if c['dir'] == 'es_ru' else 'RU→ES'} | {c['pregunta']} | "
               f"{c['respuesta']} | {c['ejemplo'] or '-'}"
               + (f" | провалов: {fallos[c['id']]}" if fallos[c["id"]] >= ctx.cfg.LAPSOS_DIFICIL else "")
               for c in cards]
@@ -206,7 +280,7 @@ def cmd_quitar(ctx: Ctx, args, _stdin):
     except textin.Invalid as e:
         raise TutorError(BAD_CALL, e.msg) from None
     def mutate(d):
-        m = find(d.vocab, es)
+        m = buscar(d.vocab, es)
         ult = store.ultimo_snap(ctx)
         # только слово моложе последнего снимка: иначе серия удалений вытеснила бы ротацией всю историю
         if len(m) == 1 and (ult is None or not m[0].get("t") or dias.parse_iso(m[0]["t"]) >= ult):

@@ -177,4 +177,4 @@ def test_m18_nota_de_la_baraja_propia_primero(ctx, fake_anki):
     from tutorlib import anki
     ajena, propia = fake_anki.add_nota({"es": "el tren"}, mazo="Otra"), fake_anki.add_nota({"es": "el tren"}, mazo="Espanol")
     sembrar(ctx, [], vocab_modo="anki")
-    assert anki.buscar_nota(ctx, "el tren", "Espanol") == propia and anki.buscar_nota(ctx, "el tren", "Nueva") == ajena
+    assert anki.buscar_nota(ctx, {"es": "el tren"}, "Espanol") == propia and anki.buscar_nota(ctx, {"es": "el tren"}, "Nueva") == ajena

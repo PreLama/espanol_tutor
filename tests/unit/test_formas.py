@@ -1,0 +1,120 @@
+"""Формы глаголов: запись через clase, повтор в чате, отправка в Anki (разбор 2026-12-14)."""
+import json
+
+import pytest
+
+from conftest import SIN_LOG, arbol
+from fakes import sembrar
+from tutorlib import anki, lexico, store
+
+TUV = {"inf": "tener", "tiempo": "indefinido", "persona": "ellos", "forma": "tuvieron",
+       "frase": "Ayer mis padres no ___ tiempo de cenar.", "nota": "tuv- как estuv-"}
+HECHO = {"inf": "hacer", "tiempo": "participio", "forma": "hecho", "frase": "¿Ya has ___ los deberes?"}
+A = {"vocab_modo": "anki", "anki_perfil": "Usuario 1"}
+
+
+def clase(run, *formas, **extra):
+    return run("clase", "--json", json.dumps({"formas": list(formas), **extra}, ensure_ascii=False))
+
+
+def formas(ctx):
+    return [p for p in store.load(ctx).vocab["palabras"] if p.get("forma")]
+
+
+def test_clase_registra_formas(run, ctx, tdir):
+    code, out = clase(run, TUV, HECHO)
+    assert code == 0 and out.splitlines()[0] == "урок записан: формы 2 (новых 2)"
+    t, h = formas(ctx)
+    assert (t["es"], t["ru"], t["ejemplos"], t["dir"], t["tags"]) == (
+        "tuvieron", ["tener - indefinido (прош. законч.), ellos"], [TUV["frase"]], "ru_es", ["verbo"])
+    assert t["forma"] == {"inf": "tener", "tiempo": "indefinido", "persona": "ellos", "nota": "tuv- как estuv-"}
+    assert h["ru"] == ["hacer - participio (причастие)"] and "persona" not in h["forma"]
+    md = next((tdir / "clases").iterdir()).read_text()
+    assert "Формы: tuvieron - tener - indefinido (прош. законч.), ellos; hecho - hacer - participio (причастие)" in md
+    assert not any(lexico.sin_marcar(p) for p in formas(ctx))   # формы не просятся в разметку
+
+
+def test_misma_forma_suma_frase_y_corrige(run, ctx):
+    clase(run, TUV)
+    code, out = clase(run, dict(TUV, frase="Mis tíos no ___ suerte.", persona="Ellos"))
+    assert code == 0 and "формы 1 (новых 0)" in out
+    [t] = formas(ctx)
+    assert t["ejemplos"] == [TUV["frase"], "Mis tíos no ___ suerte."]
+
+
+def test_homonimos_y_alias(run, ctx):   # di: decir, imperativo и dar, indefinido - две карточки
+    assert clase(run, {"inf": "decir", "tiempo": "imperativo", "persona": "tu", "forma": "di", "frase": "¡___ la verdad!"},
+                 {"inf": "dar", "tiempo": "indefinido", "persona": "yo", "forma": "di", "frase": "Ayer le ___ un regalo."})[0] == 0
+    assert [p["ru"][0] for p in formas(ctx)] == ["decir - imperativo (повел.), tú", "dar - indefinido (прош. законч.), yo"]
+
+
+@pytest.mark.parametrize("cambio,linea", [
+    ({"tiempo": "pasado"}, "- formas[0].tiempo: допустимо presente"),
+    ({"persona": "vos"}, "- formas[0].persona: допустимо yo"),
+    ({"frase": "Ayer no tuvieron tiempo."}, "- formas[0].frase: нужна фраза с одним ___"),
+    ({"extra": 1}, "- formas[0].extra: неизвестное поле"),
+    ({"forma": ""}, "- formas[0].forma: пусто")])
+def test_validacion(run, tdir, cambio, linea):
+    antes = arbol(tdir, SIN_LOG)
+    code, out = clase(run, dict(TUV, **cambio))
+    assert code == 10 and linea in out and arbol(tdir, SIN_LOG) == antes
+
+
+def test_validacion_participio_sin_persona_y_limites(run, ctx, cfg):
+    assert "- formas[0].persona: у participio лица нет" in clase(run, dict(HECHO, persona="yo"))[1]
+    assert "- formas[1]: та же форма указана дважды" in clase(run, TUV, dict(TUV, frase="Otra ___ vez."))[1]
+    muchas = [dict(TUV, persona=p) for p in ("yo", "tú", "él", "nosotros", "vosotros", "ellos", "usted")]
+    assert f"- formas: не больше {cfg.FORMAS_CLASE_MAX} за урок" in clase(run, *muchas)[1]
+    assert formas(ctx) == []
+
+
+def test_due_formas_primero_con_cuota_y_sin_giro(run, ctx, cfg, poner_palabras):
+    poner_palabras({"es": "el billete", "ru": ["билет"]})
+    clase(run, *[dict(TUV, persona=p, forma=f"f{p}") for p in ("yo", "tú", "él", "nosotros", "vosotros", "ellos")])
+    lineas = run("vocab", "due")[1].splitlines()
+    assert [ln.split(" | ")[1] for ln in lineas] == ["ФОРМА"] * cfg.NEW_FORMAS_PER_DAY + ["ES→RU"]
+    pid, _, pregunta, respuesta, ejemplo = lineas[0].split(" | ")
+    assert (pregunta, ejemplo) == ("tener - indefinido (прош. законч.), ellos", TUV["frase"])
+    assert run("vocab", "review", pid, "ok")[0] == 0
+    p = next(x for x in formas(ctx) if x["id"] == int(pid))
+    assert p["dir"] == "ru_es" and p["fsrs"]   # форма всегда спрашивает воспроизведение
+    for ln in lineas[1:cfg.NEW_FORMAS_PER_DAY]:
+        run("vocab", "review", ln.split(" | ")[0], "ok")
+    assert [ln.split(" | ")[1] for ln in run("vocab", "due")[1].splitlines()] == ["ES→RU"]   # квота форм на сегодня исчерпана
+
+
+def test_quitar_forma(run, ctx):
+    clase(run, TUV)
+    code, out = run("vocab", "quitar", "tuvieron")
+    assert (code, out.strip()) == (0, "удалено: tuvieron") and formas(ctx) == []
+
+
+def test_palabra_no_se_funde_con_forma(run, ctx, poner_palabras):
+    clase(run, HECHO)
+    poner_palabras({"es": "hecho", "ru": ["факт"]})
+    assert [(p["es"], bool(p.get("forma"))) for p in store.load(ctx).vocab["palabras"]] == [("hecho", True), ("hecho", False)]
+
+
+def test_anki_envia_forma_a_verbos(run, ctx, fake_anki):
+    sembrar(ctx, **A)
+    code, out = clase(run, TUV)
+    assert code == 0 and "в Anki отправлено слов: 1" in out
+    [n] = fake_anki.notas.values()
+    assert (n["modelo"], n["mazo"]) == (anki.MODEL_FORMA, "Espanol::" + lexico.MAZO_VERBOS)
+    assert n["fields"] == {"clave": "tener|indefinido|ellos", "etiqueta": "tener - indefinido (прош. законч.), ellos",
+                           "frase": TUV["frase"], "forma": "tuvieron", "nota": "tuv- как estuv-", "fuente": "clase 2026-12-11"}
+    clase(run, dict(TUV, frase="Mis tíos no ___ suerte."))   # новая фраза у той же формы - не новая заметка
+    assert len(fake_anki.notas) == 1
+
+
+def test_anki_duplicado_se_ata_por_clave(run, ctx, fake_anki):
+    nid = fake_anki.add_nota({"clave": "tener|indefinido|ellos", "forma": "tuvieron"}, "Espanol::Verbos", anki.MODEL_FORMA)
+    sembrar(ctx, **A)
+    clase(run, TUV)
+    assert formas(ctx)[0]["anki_id"] == nid and len(fake_anki.notas) == 1
+
+
+def test_volver_a_builtin_forma_sigue_ru_es(run, ctx):
+    clase(run, TUV)
+    store.write_cycle(ctx, lambda d: anki.volver_a_builtin(d.vocab))
+    assert formas(ctx)[0]["dir"] == "ru_es"

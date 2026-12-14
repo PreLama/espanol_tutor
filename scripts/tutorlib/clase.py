@@ -10,7 +10,7 @@ from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
 EJEMPLO = ('{"unidad": "5", "palabras": [{"es": "el billete", "ru": ["билет"], '
            '"ejemplo": "Compré el ___ en la estación."}], "errores": [{"sub": "concordancia"}]}')
 FORMA = "tutor clase --json '{...}' (апостроф внутри JSON - только ’, прямой рвет аргумент)"
-TOP = ("resumen_md", "unidad", "temas", "palabras", "errores", "luego", "explicado", "foto")
+TOP = ("resumen_md", "unidad", "temas", "palabras", "formas", "errores", "luego", "explicado", "foto")
 
 
 def parse(raw: str) -> dict:
@@ -75,12 +75,28 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
             pr.append("- unidad: нужна строка или число")
     if "foto" in payload and not isinstance(payload["foto"], bool):
         pr.append("- foto: нужно true или false")
-    for k in ("temas", "palabras", "errores", "luego", "explicado"):
+    for k in ("temas", "palabras", "formas", "errores", "luego", "explicado"):
         if k in payload and not isinstance(payload[k], list):
             pr.append(f"- {k}: нужен список")
             payload[k] = []
-    if not (payload.get("temas") or payload.get("palabras") or payload.get("explicado") or "unidad" in payload):
-        pr.append("- temas, palabras, explicado или unidad: нужен хотя бы один")
+    if not (payload.get("temas") or payload.get("palabras") or payload.get("formas") or payload.get("explicado")
+            or "unidad" in payload):
+        pr.append("- temas, palabras, formas, explicado или unidad: нужен хотя бы один")
+    if len(payload.get("formas", [])) > cfg.FORMAS_CLASE_MAX:
+        pr.append(f"- formas: не больше {cfg.FORMAS_CLASE_MAX} за урок")
+    claves = set()
+    for i, w in enumerate(payload.get("formas", [])):
+        p = f"formas[{i}]"
+        if not isinstance(w, dict):
+            pr.append(f"- {p}: нужен объект формы")
+            continue
+        n = len(pr)
+        pr.extend(vocab.problemas_forma(w, p, cfg.FIELD_MAX))
+        if len(pr) == n:
+            k = textin.clave_forma(w)
+            if k in claves:
+                pr.append(f"- {p}: та же форма указана дважды")
+            claves.add(k)
 
     for i in range(len(payload.get("temas", []))):
         p, t = f"temas[{i}]", payload["temas"][i]
@@ -186,12 +202,14 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
         if tid not in tids:
             tids.append(tid)
     before = d.vocab["next_id"]
-    hoy = sum(bool(p.get("t")) and dias.local_day(dias.parse_iso(p["t"]), ctx.tz, ctx.cfg.DAY_START_H) == day
+    hoy = sum(bool(p.get("t")) and not p.get("forma") and dias.local_day(dias.parse_iso(p["t"]), ctx.tz, ctx.cfg.DAY_START_H) == day
               for p in d.vocab["palabras"])
     fuente = f"{'foto' if payload.get('foto') else 'clase'} {day.isoformat()}"
     idx = vocab.indice(d.vocab)
     for w in payload.get("palabras", []):
         vocab.add_or_merge(d.vocab, w, t, fuente, cid, idx)
+    nuevas = d.vocab["next_id"] - before
+    formas_nuevas = sum(vocab.add_forma(d.vocab, w, t, fuente, cid)[1] for w in payload.get("formas", []))
     errs = [dict(e, tema=curriculum.canonical(cur, e["tema"])) if e.get("tema") else e for e in payload.get("errores", [])]
     if not any(e.get("clase_id") == cid for e in d.errores):
         errores.add(d, [(e["sub"], e.get("tema")) for e in errs], t, cid)
@@ -212,7 +230,8 @@ def apply(d, payload: dict, cid: str, ctx) -> dict:
     if f"<!-- clase_id: {cid} -->" not in old:
         d.extra[path] = old + block_md(dict(payload, errores=errs, luego=luego, explicado=explicado), cid, t, tids, state)
     return {"temas": len(tids), "palabras": len(payload.get("palabras", [])),
-            "nuevas": d.vocab["next_id"] - before, "hoy": hoy + d.vocab["next_id"] - before,
+            "nuevas": nuevas, "hoy": hoy + nuevas,
+            "formas": len(payload.get("formas", [])), "formas_nuevas": formas_nuevas,
             "errores": len(errs), "luego": len(luego), "explicado": len(explicado)}
 
 
@@ -227,6 +246,8 @@ def block_md(payload: dict, cid: str, t: str, tids, state) -> str:
         lines.append("Темы: " + ", ".join(pers[x]["es"] if x in pers else x for x in tids))
     if payload.get("palabras"):
         lines.append("Слова: " + "; ".join(f"{w['es']} - {', '.join(w['ru'])}" for w in payload["palabras"]))
+    if payload.get("formas"):
+        lines.append("Формы: " + "; ".join(f"{w['forma']} - {vocab.etiqueta(w)}" for w in payload["formas"]))
     if payload.get("errores"):
         lines.append("Ошибки: " + ", ".join(e["sub"] + (f" ({e['tema']})" if e.get("tema") else "")
                                             for e in payload["errores"]))
@@ -243,6 +264,8 @@ def _resumen(n: dict) -> str:
         parts.append(f"темы {n['temas']}")
     if n["palabras"]:
         parts.append(f"слова {n['palabras']} (новых {n['nuevas']})")
+    if n.get("formas"):
+        parts.append(f"формы {n['formas']} (новых {n['formas_nuevas']})")
     if n["errores"]:
         parts.append(f"ошибки {n['errores']}")
     if n["luego"]:
@@ -295,7 +318,7 @@ def cmd_clase(ctx, args, _stdin):
                 else f"в повтор они придут по {ctx.cfg.NEW_PER_DAY} в день")
         nota.append(f"новых слов за сегодня: {n['hoy']} - это много: за день мозг обычно не успевает "
                     f"столько обработать и закрепить в памяти; {como}")
-    print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx, siempre=bool(n["palabras"]))]), file=ctx.out)  # Anki - вне замка; слитое слово догоняет заметку
+    print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx, siempre=bool(n["palabras"] or n["formas"]))]), file=ctx.out)  # Anki - вне замка; слитое слово догоняет заметку
     return 0
 
 

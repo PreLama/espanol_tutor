@@ -40,6 +40,11 @@ def search_key(s: str) -> str:
     return " ".join(unicodedata.normalize("NFC", s.casefold()).split())
 
 
+def clave_forma(f: dict) -> str:
+    """Ключ формы глагола: инфинитив, время, лицо. di (decir, imperativo) и di (dar, indefinido) - разные карточки."""
+    return "|".join(search_key(x) for x in (f["inf"], f["tiempo"], f.get("persona") or "-"))
+
+
 def ru_key(s: str) -> str:
     """Ключ русского перевода: ё и е - одно и то же. Для испанских ключей не годится."""
     return search_key(s).replace("ё", "е")

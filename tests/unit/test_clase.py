@@ -32,7 +32,7 @@ def test_todo_o_nada(run, ctx, tdir):
     assert arbol(tdir, SIN_LOG) == {}
 @pytest.mark.parametrize("stdin,frag", [
     (None, "Форма: tutor clase --json '{...}' (апостроф внутри JSON - только ’"), ("{", "JSON урока не разобран"), ("[]", "JSON урока должен быть объектом"),
-    ('{"resumen_md": "hola"}', "- temas, palabras, explicado или unidad:"),
+    ('{"resumen_md": "hola"}', "- temas, palabras, formas, explicado или unidad:"),
     (json.dumps({"unidad": "5", "resumen_md": "a" * 9000}), "урок длиннее 9000 символов")])
 def test_rechazo_de_entrada(run, tdir, stdin, frag):
     code, out = run("clase", *(["--json", stdin] if stdin is not None else []))

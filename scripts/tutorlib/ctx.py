@@ -38,6 +38,8 @@ class Config:
     ERRORS_DAYS: int = 14  # 5.4: «за 2 недели»
     OLD_TOPIC_DAYS: int = 21  # 5.4, выбор билдера: «давняя тема»
     NEW_PER_DAY: int = 10  # 5.6
+    NEW_FORMAS_PER_DAY: int = 4  # разбор глаголов 2026-12-14: из NEW_PER_DAY не больше стольких форм глаголов в день
+    FORMAS_CLASE_MAX: int = 6  # форм за один вызов clase
     PALABRAS_DIA_AVISO: int = 25  # решение владельца 2026-12-13: больше стольких новых слов за день - предупреждение
     SESSION_MAX: int = 15  # 5.6
     OPENING_CAP: int = 10  # 6.2

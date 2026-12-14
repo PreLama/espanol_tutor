@@ -41,7 +41,12 @@ def nombre(campo: int) -> str:
     return f"{campo:02d} {CAMPOS[campo][0].replace(': ', ', ')}"
 
 
+MAZO_VERBOS = "Verbos"
+
+
 def mazo(base: str, p: dict) -> str:
+    if p.get("forma"):
+        return f"{base}::{MAZO_VERBOS}"
     return f"{base}::{nombre(p['campo'])}" if es_campo(p.get("campo")) else base
 
 
@@ -61,6 +66,8 @@ def problemas(w: dict, path: str) -> list[str]:
 
 
 def sin_marcar(p: dict) -> bool:
+    if p.get("forma"):   # у формы глагола темы и уровня нет: разметка ей не нужна
+        return False
     tags = p.get("tags") or []
     return not es_campo(p.get("campo")) or not any(t in CATEGORIAS for t in tags) or not any(t in NIVELES for t in tags)
 

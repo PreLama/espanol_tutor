@@ -156,15 +156,16 @@ def test_primer_envio_perfil_mazo_tipo(ctx, fake_anki):
     anki.ensure_ready(ctx, store.load(ctx))
     assert store.load(ctx).state["perfil"]["anki_perfil"] == "Usuario 1"
     assert fake_anki.params("createDeck") == {"deck": "Espanol"}
-    cm = fake_anki.params("createModel")
-    assert (cm["modelName"], cm["inOrderFields"], len(cm["cardTemplates"])) == (MODEL, list(FIELDS), 1)
+    cms = [c["params"] for c, _ in fake_anki.calls if c["action"] == "createModel"]
+    assert [(cm["modelName"], cm["inOrderFields"], len(cm["cardTemplates"])) for cm in cms] == \
+        [(MODEL, list(FIELDS), 1), (anki.MODEL_FORMA, list(anki.FIELDS_FORMA), 1)]
     n = len(fake_anki.calls)
     anki.ensure_ready(ctx, store.load(ctx))
     assert not {"createDeck", "createModel"} & set(fake_anki.acciones()[n:])
     assert {t for _, t in fake_anki.calls} == {ctx.cfg.ANKI_TIMEOUT_S}
 def test_tipo_existente_no_se_toca(ctx, fake_anki):
     sembrar(ctx, vocab_modo="anki", anki_perfil="Usuario 1")
-    fake_anki.modelos = {MODEL: [*FIELDS, "extra"]}
+    fake_anki.modelos = {MODEL: [*FIELDS, "extra"], anki.MODEL_FORMA: list(anki.FIELDS_FORMA)}
     anki.ensure_ready(ctx, store.load(ctx))
     assert set(fake_anki.acciones()) == {"requestPermission", "getActiveProfile",
                                          "deckNames", "modelNames", "modelFieldNames"}
@@ -191,12 +192,12 @@ def test_buscar_nota_sin_acierto_en_su_mazo(ctx, fake_anki, monkeypatch):
     parecida = fake_anki.add_nota({"es": "El tren"})    # Anki ищет без учета регистра, поле не совпадает
     propia = fake_anki.add_nota({"es": "el tren"})
     monkeypatch.setattr(fake_anki, "_find_notes", lambda q: [parecida] if "deck:" in q else [ajena, propia])
-    assert anki.buscar_nota(ctx, "el tren", "Espanol") == min(ajena, propia)   # в своей колоде точного нет: вся коллекция
+    assert anki.buscar_nota(ctx, {"es": "el tren"}, "Espanol") == min(ajena, propia)   # в своей колоде точного нет: вся коллекция
 def test_escape_campos_y_busqueda(ctx, fake_anki):
     es = "a<b & c_d:e"
     p = {"es": es, "ru": ["x", "y"], "ejemplos": ["Uso ___ aquí"], "fuente": "clase 2026-12-11"}
     assert anki.campos(p) == {"es": "a&lt;b &amp; c_d:e", "ru": "x, y",
                               "ejemplo": "Uso [a&lt;b &amp; c_d:e] aquí", "fuente": "clase 2026-12-11"}
-    assert anki.query_es(es) == r'"note:Espanol tutor" "es:a&lt;b &amp; c\_d\:e"'
+    assert anki.query_es({"es": es}) == r'"note:Espanol tutor" "es:a&lt;b &amp; c\_d\:e"'
     nid = fake_anki.add_nota({"es": "a&lt;b &amp; c_d:e"})
-    assert anki.buscar_nota(ctx, es, "Espanol") == nid
+    assert anki.buscar_nota(ctx, {"es": es}, "Espanol") == nid

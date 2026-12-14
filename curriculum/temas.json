@@ -455,7 +455,7 @@
     "nivel": "A2",
     "tipo": "tiempo",
     "requiere": [],
-    "suma": "Утвердительный приказ и просьба для tú, vosotros, usted, ustedes: habla, hablad, hable; неправильные di, haz, pon, sal.",
+    "suma": "Утвердительный приказ и просьба для tú, vosotros, usted, ustedes: habla, hablad, hable; неправильные tú: ten, haz, di, sal, pon, ven, ve, sé; usted - формы subjuntivo: haga, vaya.",
     "fuente": "Gramática A1-A2 9.3"
   },
   {
@@ -492,7 +492,7 @@
     "requiere": [
       "indefinido"
     ],
-    "suma": "Корни tuv-, hic-, estuv-, pud-, quis-; ser и ir совпадают; окончания без ударения.",
+    "suma": "Корни tuv-, hic-, estuv-, pud-, quis-, dij- (dijeron без i); ser и ir совпадают; окончания без ударения; -ir с чередованием в 3 лице: pidió, durmió; leyó, oyó; busqué, pagué.",
     "fuente": "Gramática A1-A2 9.1.3"
   },
   {
@@ -663,7 +663,7 @@
     "requiere": [
       "presente"
     ],
-    "suma": "Действие в процессе: estoy leyendo; образование герундия на -ando, -iendo.",
+    "suma": "Действие в процессе: estoy leyendo; герундий на -ando, -iendo; неправильные: pidiendo, durmiendo, diciendo, viniendo, pudiendo, yendo, leyendo.",
     "fuente": "Gramática A1-A2 9.4.2, 12.1"
   },
   {
