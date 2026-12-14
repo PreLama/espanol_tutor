@@ -157,8 +157,13 @@ if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.j
     "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
         && "$CLAUDE" plugin update "$PLUGIN" --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
     echo "5. плагин обновлен"
-    # что нового: первая запись NOVEDADES.md выпуска
-    [ -f "$A/NOVEDADES.md" ] && awk '/^## /{n++; if (n == 1) {print "что нового:"; next}} n == 1 && NF' "$A/NOVEDADES.md"
+    # что нового: записи NOVEDADES.md новее той, что ученик уже видел (хук хранит ее заголовок); без нее - первая
+    # shortcut: заголовок берется sed из JSON, заголовки без кавычек; при кавычках в заголовке будет одна запись
+    VISTO=$(sed -n 's/.*"nota": "\([^"]*\)".*/\1/p' "$CARPETA/.tutor/actualizacion.json" 2>/dev/null)
+    [ -n "$VISTO" ] && grep -qxF "## $VISTO" "$A/NOVEDADES.md" 2>/dev/null || VISTO=""
+    # LC_ALL=C: awk macOS сравнивает строки по локали, и в UTF-8 разные кириллические заголовки равны
+    [ -f "$A/NOVEDADES.md" ] && LC_ALL=C awk -v v="$VISTO" '/^## /{if (substr($0, 4) == v || (v == "" && n)) exit
+        if (!n++) print "что нового:"; next} n && NF' "$A/NOVEDADES.md"
 else
     "$CLAUDE" plugin marketplace add "$REPO#$REF" --scope local >>"$LOG" 2>&1 \
         && "$CLAUDE" plugin install "$PLUGIN" --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"

@@ -35,6 +35,10 @@ def test_tras_actualizar_dice_que_hay_de_nuevo(instalado, tdir):
                                                                   "t": "2026-12-11T09:00:00Z"}))
     assert novedades.linea(instalado, lambda *a: SHA_VIEJO) == "Репетитор обновлен: Новое одно; Второе"
     assert novedades.linea(instalado) is None and cache(tdir)["visto"] == VER
+def test_tras_saltar_versiones_dice_todas(instalado, tdir):   # пропущенные выпуски: все записи новее виденной, а не одна верхняя
+    (instalado.plugin / "NOVEDADES.md").write_text("# Что нового\n\n## C\n- Третье\n\n## B\n- Второе\n\n## A\n- Первое\n")
+    (tdir / ".tutor" / novedades.ARCHIVO).write_text(json.dumps({"visto": "000000000000", "nota": "A"}))
+    assert novedades.linea(instalado, lambda *a: None) == "Репетитор обновлен: Третье; Второе" and cache(tdir)["nota"] == "C"
 def test_dev_y_fuente_rara_sin_red(ctx, instalado, tdir):
     ctx.plugin = tdir   # не кеш плагинов: версии нет, ни сети, ни записи
     assert novedades.linea(ctx, lambda *a: pytest.fail("сеть")) is None and not (tdir / ".tutor" / novedades.ARCHIVO).exists()

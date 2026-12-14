@@ -130,6 +130,11 @@ def test_instalacion_y_repeticion(entorno):
     argvs = [a for a, _ in calls(log, "claude")]
     out = r.stdout.splitlines(); i = out.index("что нового:")                 # запись выпуска в Терминале при обновлении
     assert out[i - 1] == "5. плагин обновлен" and out[i + 1].startswith("- ") and "что нового:" not in correr(env, str(c)).stdout.split("5. плагин обновлен")[0]
+    secs = (REPO / "NOVEDADES.md").read_text(encoding="utf-8").split("\n## ")[1:]   # пропущены два выпуска: показаны обе записи
+    (c / ".tutor/actualizacion.json").write_text(json.dumps({"visto": "x", "nota": secs[2].split("\n")[0]}, ensure_ascii=False) + "\n")
+    out = correr(env, str(c)).stdout.split("что нового:\n")[1].splitlines()
+    puntos = [ln for s in secs[:2] for ln in s.splitlines() if ln.startswith("- ")]
+    assert out[:len(puntos)] == puntos and not out[len(puntos)].startswith("- ")
     assert argvs.count(INSTALL) == 1 and UPDATE in argvs and sum("https://astral.sh/uv/install.sh" in a for a, _ in calls(log, "curl")) == 1
 
 def test_falla_paso5_se_detiene(entorno):                                        # 9.3 (g): запасного пути нет

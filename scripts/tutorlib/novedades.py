@@ -64,16 +64,21 @@ def _fuente(ctx) -> tuple[str, str] | None:
     return None
 
 
-def nota_local(ctx) -> str | None:
-    """Первая запись NOVEDADES.md поставленной версии одной строкой."""
+def _secciones(ctx) -> list[tuple[str, list[str]]]:
+    """Записи NOVEDADES.md поставленной версии сверху вниз: (заголовок, строки)."""
     try:
         t = (ctx.plugin / "NOVEDADES.md").read_text(encoding="utf-8")
     except OSError:
-        return None
-    partes = t.split("\n## ")[1:2]
-    if not partes:
-        return None
-    cuerpo = [ln.strip().lstrip("-").strip() for ln in partes[0].splitlines()[1:]]
+        return []
+    return [(s.split("\n", 1)[0].strip(), s.splitlines()[1:]) for s in t.split("\n## ")[1:]]
+
+
+def nota_local(ctx, visto: str | None = None) -> str | None:
+    """Записи новее уже виденного заголовка одной строкой; без него (или он пропал) - первая запись."""
+    secs = _secciones(ctx)
+    cabs = [c for c, _ in secs]
+    n = cabs.index(visto) if visto in cabs else 1
+    cuerpo = [ln.strip().lstrip("-").strip() for _, lineas in secs[:n] for ln in lineas]
     nota = "; ".join(x.rstrip(".") for x in cuerpo if x).replace("«", "").replace("»", "")
     if len(nota) > ctx.cfg.NOTA_MAX:   # длинная запись режется по границе пункта, а не посреди слова
         nota = nota[:ctx.cfg.NOTA_MAX].rsplit("; ", 1)[0]
@@ -94,11 +99,14 @@ def linea(ctx, bajar=None) -> str | None:
     c0 = dict(c)
     out = None
     if c.get("visto") not in (None, ver):
-        nota = nota_local(ctx)
+        nota = nota_local(ctx, c.get("nota"))
         out = HECHO + (": " + nota if nota else "")
         c.pop("sha", None)   # SHA прошлой проверки сравнивался со старой версией: проверить заново
         c.pop("t", None)
     c["visto"] = ver
+    secs = _secciones(ctx)
+    if secs:   # верхняя запись этой версии: после следующего обновления покажутся все записи новее нее
+        c["nota"] = secs[0][0]
     now = ctx.clock()
     try:
         paso = now - dias.parse_iso(c["t"])

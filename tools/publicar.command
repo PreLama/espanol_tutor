@@ -44,7 +44,9 @@ echo "Коммиты:"
 echo "$NOVOE"
 echo
 echo "Запись для учеников:"
-awk '/^## /{n++} n==1' NOVEDADES.md
+# все записи новее верхней записи stable: в выпуск их может уйти несколько; LC_ALL=C - awk macOS сравнивает по локали
+TOP=$(git show origin/stable:NOVEDADES.md 2>/dev/null | grep -m1 '^## ')
+LC_ALL=C awk -v top="$TOP" '/^## /{if ($0 == top) exit; n++} n' NOVEDADES.md
 echo
 read -rp "Выпустить $(git rev-parse --short HEAD) в stable? Введи yes: " OK
 [ "$OK" = yes ] || stop "отменено"

@@ -55,7 +55,7 @@ class Config:
     REPETIDO_MIN: int = 10  # тот же урок после границы дня в это окно - повтор, а не новый урок, мин
     SIN_MARCAR_MAX: int = 30  # слов в одном выводе vocab sin_marcar
     LAPSOS_DIFICIL: int = 3  # «Снова» после выученной карточки: столько раз и больше - слово трудное
-    NOTA_MAX: int = 200  # длина заметки о новой версии в хуке
+    NOTA_MAX: int = 800  # длина заметки о новой версии в хуке: записи всех пропущенных выпусков
     ANKI_URL: str = "http://127.0.0.1:8765/"  # AnkiConnect; порт меняется в его настройках
     REPORTE_FORM: str = "https://docs.google.com/forms/d/e/1FAIpQLSdWR2wdmaVQTN-YDY0t8Yrl7xAgC9_A4uvM-ui6J64O1T_peA/viewform"  # отзывы: адрес Google Form до «?» (…/viewform); пусто - отзыв только сохраняется
     REPORTE_CAMPOS: tuple[str, ...] = ("757829380", "540209053", "964071853", "248450758")  # номера entry.N из ссылки предзаполнения: что, ожидал, режим, версия
