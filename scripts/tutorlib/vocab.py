@@ -53,7 +53,8 @@ def problemas_forma(w: dict, path: str, max_len: int) -> list[str]:
         w.pop("persona", None)
     else:
         if isinstance(w.get("persona"), str):
-            w["persona"] = ALIAS_PERSONA.get(w["persona"].strip().casefold(), w["persona"].strip().casefold())
+            k = textin.search_key(w["persona"])   # NFC: tú с отдельным знаком ударения - тоже tú
+            w["persona"] = ALIAS_PERSONA.get(k, k)
         if w.get("persona") not in PERSONAS:
             pr.append(f"- {path}.persona: допустимо {', '.join(PERSONAS)}")
     return pr
@@ -152,11 +153,24 @@ def marcar(p: dict, campo: int | None, tags: list[str]) -> None:
     p["tags"] = list(dict.fromkeys(viejos + list(tags)))
 
 
+def _nombres_forma(p: dict) -> list[str]:
+    """Как назвать форму в vocab quitar, от короткого к точному: di; di dar; veía ver yo; va ir indefinido él."""
+    f = p["forma"]
+    return [textin.search_key(" ".join(x for x in partes if x)) for partes in (
+        (p["es"],), (p["es"], f["inf"]), (p["es"], f["inf"], f.get("persona")),
+        (p["es"], f["inf"], f["tiempo"], f.get("persona")))]
+
+
 def buscar(vocab: dict, es: str) -> list[dict]:
-    """Слово, а если такого нет - форма глагола: по написанию или «форма инфинитив» (di decir) для омонимов."""
+    """Слово, а если такого нет - форма глагола по написанию или с уточнением для омонимов (_nombres_forma)."""
     k = textin.search_key(es)
-    return find(vocab, es) or [p for p in vocab["palabras"] if p.get("forma") and k in (
-        textin.search_key(p["es"]), textin.search_key(f"{p['es']} {p['forma']['inf']}"))]
+    return find(vocab, es) or [p for p in vocab["palabras"] if p.get("forma") and k in _nombres_forma(p)]
+
+
+def _unico(p: dict, m: list[dict]) -> str:
+    """Самое короткое имя формы, которое среди совпадений находит только ее."""
+    otros = [x for x in m if x is not p]
+    return next((n for n in _nombres_forma(p) if not any(n in _nombres_forma(x) for x in otros)), _nombres_forma(p)[-1])
 
 
 def quitar(vocab: dict, es: str) -> dict:
@@ -165,7 +179,7 @@ def quitar(vocab: dict, es: str) -> dict:
         raise TutorError(REFUSED, "такого слова нет в словаре: " + es)
     if len(m) > 1 and all(p.get("forma") for p in m):
         raise TutorError(REFUSED, "несколько форм подходят: " + ", ".join(f"{p['es']} ({p['ru'][0]})" for p in m)
-                         + f"; укажи форму с инфинитивом: {m[0]['es']} {m[0]['forma']['inf']}")
+                         + "; укажи одну так: " + ", ".join(_unico(p, m) for p in m))
     if len(m) > 1:
         raise TutorError(REFUSED, varias(m))
     vocab["palabras"].remove(m[0])
@@ -265,8 +279,9 @@ def cmd_due(ctx: Ctx, _args, _stdin):
     if not cards:
         lines.append("сейчас повторять нечего")
         _, nuevas, resto = _split(d, ctx)   # иначе «нечего» при исчерпанном лимите читается как «слов нет»
-        if not _anki(d) and len(nuevas) > resto:
-            lines.append(f"новых слов в очереди: {len(nuevas) - resto}, придут в следующие дни, по {ctx.cfg.NEW_PER_DAY} в день")
+        esperan = sum(p["fsrs"] is None for p in d.vocab["palabras"]) - min(len(nuevas), resto)   # и формы сверх своей квоты
+        if not _anki(d) and esperan > 0:
+            lines.append(f"новых слов в очереди: {esperan}, придут в следующие дни, по {ctx.cfg.NEW_PER_DAY} в день")
     print("\n".join(lines), file=ctx.out)
     return 0
 

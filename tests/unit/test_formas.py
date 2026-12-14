@@ -93,9 +93,39 @@ def test_quitar_homonimo_por_infinitivo(run, ctx):
     clase(run, {"inf": "decir", "tiempo": "imperativo", "persona": "tú", "forma": "di", "frase": "¡___ la verdad!"},
           {"inf": "dar", "tiempo": "indefinido", "persona": "yo", "forma": "di", "frase": "Ayer le ___ un regalo."})
     code, out = run("vocab", "quitar", "di")
-    assert code == 11 and "di (decir - imperativo (повел.), tú)" in out and "укажи форму с инфинитивом: di decir" in out
+    assert code == 11 and "di (decir - imperativo (повел.), tú)" in out and "укажи одну так: di decir, di dar" in out
     assert run("vocab", "quitar", "di", "dar")[0] == 0
     assert [p["forma"]["inf"] for p in formas(ctx)] == ["decir"]
+
+
+def test_quitar_homonimo_mismo_infinitivo(run, ctx):   # veía: ver, imperfecto, yo и él
+    clase(run, *[dict(TUV, inf="ver", tiempo="imperfecto", persona=p, forma="veía", frase=f"De niño {p} ___ dibujos.")
+                 for p in ("yo", "él")],
+          dict(TUV, inf="ir", tiempo="presente", persona="él", forma="va", frase="Ana ___ al cine."),
+          dict(TUV, inf="ir", tiempo="presente", persona="usted", forma="va", frase="¿Usted ___ al cine?"))
+    code, out = run("vocab", "quitar", "veía", "ver")
+    assert code == 11 and "укажи одну так: veía ver yo, veía ver él" in out
+    assert run("vocab", "quitar", "veía", "ver", "él")[0] == 0
+    assert "va ir él, va ir usted" in run("vocab", "quitar", "va")[1]
+    assert run("vocab", "quitar", "va", "ir", "presente", "usted")[0] == 0
+    assert [p["forma"]["persona"] for p in formas(ctx)] == ["yo", "él"]
+
+
+def test_persona_nfd_y_cola_de_formas(run, ctx, cfg):
+    assert clase(run, dict(TUV, persona="tu\u0301"))[0] == 0 and formas(ctx)[0]["forma"]["persona"] == "tú"
+    clase(run, *[dict(TUV, persona=p, forma=f"x{p}") for p in ("yo", "él", "nosotros", "vosotros", "ellos")])
+    for ln in run("vocab", "due")[1].splitlines():
+        run("vocab", "review", ln.split(" | ")[0], "ok")
+    assert run("vocab", "due")[1].splitlines() == [
+        "сейчас повторять нечего", f"новых слов в очереди: 2, придут в следующие дни, по {cfg.NEW_PER_DAY} в день"]
+
+
+def test_estado_dificiles_con_etiqueta(run, ctx):
+    from tutorlib import lexico
+    clase(run, TUV)
+    store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(anki_lapsos=5))
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
+    assert "dificiles: tuvieron (tener - indefinido (прош. законч.), ellos)" in run("estado")[1]
 
 
 def test_tiempo_no_texto(run):

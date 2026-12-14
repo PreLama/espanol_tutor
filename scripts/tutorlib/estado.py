@@ -108,7 +108,7 @@ def plain(ctx, d, avisos=None) -> str:
         rows.append(("repasar", "anki"))
     else:
         rows.append(("repasar", str(min(vocab.count_due(d, ctx), ctx.cfg.OPENING_CAP))))
-    rows.append(("dificiles", _v([w["es"] for w in lexico.dificiles(d, ctx.cfg.LAPSOS_DIFICIL)][:10])))
+    rows.append(("dificiles", _v([f"{w['es']} ({w['ru'][0]})" if w.get("forma") else w["es"] for w in lexico.dificiles(d, ctx.cfg.LAPSOS_DIFICIL)][:10])))
     rows.append(("sin_marcar", str(sum(lexico.sin_marcar(w) for w in d.vocab["palabras"]))))
     ultima = next((c["temas"] for c in reversed(s["clases"]) if c.get("temas")), [])
     rows.append(("ultima_clase", _v([f"{t}={est.get(t, 'nuevo')}" for t in ultima])))
