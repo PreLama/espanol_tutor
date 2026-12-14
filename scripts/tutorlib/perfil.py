@@ -40,7 +40,7 @@ FIELDS: dict[str, Callable[[str], object]] = {
     "objetivos": _objetivos, "trabajo": _text,
     "nivel": _one_of(*temas.LEVELS), "espanol": _one_of("ru", "mixto", "es"),
     "vocab_modo": _one_of("builtin", "anki"), "anki_mazo": _text, "anki_perfil": _text,
-    "onboarding": _one_of("listo"),
+    "onboarding": _one_of("listo", "repetir"),
 }
 
 
@@ -76,6 +76,8 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
     temas.canon(state, cur, ctx.cfg, ctx.tz)
     vals = _parse(pairs, ctx.cfg)
     p = state["perfil"]
+    if vals.get("onboarding") == "repetir":
+        return [repetir(state, cur, vals)]
     if "onboarding" in vals and not (vals.get("nivel") or vals.get("nivel_curso") or p.get("nivel")):
         raise TutorError(BAD_CALL, "onboarding=listo только с уровнем: perfil set nivel=A2 onboarding=listo")
     antes = p.get("onboarding") == "listo"
@@ -128,6 +130,8 @@ def onboarding(state) -> str:
 
 def anketa_faltan(state) -> list[str]:
     p = state["perfil"]
+    if p.get("onboarding") == "repetir":   # повтор лесенки: анкета уже была
+        return []
     out = [k for k in ANKETA if p.get(k) in (None, [])]
     if "trabajo" in (p.get("objetivos") or []) and not p.get("trabajo"):
         out.append("trabajo")
@@ -135,9 +139,33 @@ def anketa_faltan(state) -> list[str]:
 
 
 def placement(state, cur) -> list[tuple[str, str, bool]]:
-    rows = [(r["t"], tid, r["r"] == "ok") for tid, e in state["temas"].items() if tid in cur
-            for r in e.get("res", []) if r.get("pl")]
-    return [(tid, cur[tid].nivel, ok) for _, tid, ok in sorted(rows, key=lambda x: x[0])]
+    return [(r["tema"], r["nivel"], r["ok"]) for r in lesenka_filas(state, cur)]
+
+
+# методика лесенки: поднимается, когда проверка уровня меняется так, что старый итог не годится;
+# ученик с итогом прошлой версии может пройти лесенку заново (perfil set onboarding=repetir)
+LESENKA_V = 2
+
+
+def version(r: dict) -> int:
+    """Версия методики строки лесенки или рассказа: v1 - строки без текста задания, v2 - блоки до пометки версии."""
+    return r.get("v") or (2 if "q" in r or "texto" in r else 1)
+
+
+def repetir_posible(state, cur) -> bool:
+    """Знакомство закрыто, лесенка проходилась по прошлой методике, а по нынешней не закончена."""
+    viejas = any(r.get("pl") and version(r) < LESENKA_V for e in state["temas"].values() for r in e.get("res", []))
+    return state["perfil"].get("onboarding") == "listo" and viejas and lesenka(state, cur)["sig"] is not None
+
+
+def repetir(state, cur, vals) -> str:
+    if len(vals) > 1:
+        raise TutorError(BAD_CALL, "onboarding=repetir - отдельным вызовом: perfil set onboarding=repetir")
+    if not repetir_posible(state, cur):
+        raise TutorError(REFUSED, "проверка уровня проходится заново только после смены методики проверки; "
+                                  "уровень меняется через ajustes: вниз сразу, вверх - по nivel_subir")
+    state["perfil"]["onboarding"] = "repetir"
+    return "проверка уровня открыта заново, анкета не нужна; " + lesenka_texto(lesenka(state, cur))
 
 
 BLOQUE = 5          # заданий одного уровня в блоке лесенки
@@ -158,9 +186,9 @@ def _grupo(cur, tid) -> set[str]:
 
 
 def lesenka_filas(state, cur) -> list[dict]:
-    """Задания лесенки по порядку. Записи без текста задания - старой схемы (до блоков), они не в счет."""
+    """Задания лесенки по порядку. Записи прошлой методики (version) не в счет."""
     rows = [{**r, "tema": tid, "nivel": cur[tid].nivel, "ok": r["r"] == "ok"}
-            for tid, e in state["temas"].items() if tid in cur for r in e.get("res", []) if r.get("pl") and "q" in r]
+            for tid, e in state["temas"].items() if tid in cur for r in e.get("res", []) if r.get("pl") and version(r) == LESENKA_V]
     return sorted(rows, key=lambda r: r.get("n", 0))
 
 
@@ -194,6 +222,7 @@ def lesenka(state, cur) -> dict:
         i = L.index(b["nivel"]) + (1 if b["pasa"] else -1)
         sig = L[i] if 0 <= i < len(L) and L[i] not in hechos else None
     escrito = state["perfil"].get("escrito")
+    escrito = escrito if escrito and version(escrito) == LESENKA_V else None   # рассказ прошлой методики не в счет
     pasa, decidio = {lv: b["pasa"] for lv, b in hechos.items()}, set()
     for lv, b in hechos.items():
         arriba = L[L.index(lv) + 1] if lv != L[-1] else None
@@ -263,7 +292,7 @@ def cmd_escrito(ctx, args, _stdin):
         ls = lesenka(d.state, cur)
         if p.get("onboarding") == "listo" or not ls["rows"] or ls["sig"] or ls["escrito"]:
             raise TutorError(BAD_CALL, "рассказ записывается один раз, после законченной лесенки и до конца знакомства")
-        p["escrito"] = {"t": dias.now_iso(ctx), "nivel": args.nivel, "texto": texto}
+        p["escrito"] = {"t": dias.now_iso(ctx), "nivel": args.nivel, "texto": texto, "v": LESENKA_V}
         return lesenka_texto(lesenka(d.state, cur))
 
     line, marks = store.write_cycle(ctx, mutate)

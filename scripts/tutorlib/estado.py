@@ -77,6 +77,7 @@ def _base(ctx, d, cur, ob, est_d) -> list[tuple[str, str]]:
     s, p = d.state, d.state["perfil"]
     rows = [(k, _v(p.get(k))) for k in PERFIL_KEYS]
     rows.append(("onboarding", ob))
+    rows.append(("lesenka_repetir", "si" if perfil.repetir_posible(s, cur) else "-"))
     if p.get("nivel"):
         info = temas.nivel_info(s, cur, ctx.cfg, ctx.clock(), ctx.tz)
         rows += [("nivel_texto", temas.nivel_texto(info)), ("nivel_subir", "si" if info["sobre_umbral"] else "no")]
@@ -250,7 +251,8 @@ def compacto(ctx, d, cur=None, avisos=None) -> str:
     if ob == "pendiente":
         out.append("Знакомство не начато: на первую же реплику ученика, какой бы она ни была, запусти скилл espanol:empezar")
     elif ob == "parcial":
-        parts = ["Знакомство не закончено"]
+        parts = ["Проверка уровня заново, по новой методике" if s["perfil"].get("onboarding") == "repetir"
+                 else "Знакомство не закончено"]
         faltan = perfil.anketa_faltan(s)
         if faltan:
             parts.append("не заполнено: " + ", ".join(faltan))

@@ -49,6 +49,7 @@ vocab_modo: builtin
 objetivos: vida, dele
 trabajo: -
 onboarding: listo
+lesenka_repetir: -
 nivel_texto: в работе: B1
 nivel_subir: no
 nivel_dias: 0 из 80
@@ -93,8 +94,8 @@ def test_plain_sin_nivel(ctx, monkeypatch):
 def test_plain_onboarding(ctx):  # d = store.blank(); perfil nivel_curso и nivel "A2"; лесенка (pl=True): presente ok в 09:00, indefinido fallo в 09:05
     d = store.blank()
     d.state["perfil"].update(nivel_curso="A2", nivel="A2")
-    d.state["temas"]["presente"] = {"estado": "visto", "bases": ["probado"], "res": [{"t": "2026-12-11T09:00:00Z", "r": "ok", "pl": True}]}
-    d.state["temas"]["indefinido"] = {"estado": "nuevo", "bases": [], "res": [{"t": "2026-12-11T09:05:00Z", "r": "fallo", "pl": True}]}
+    d.state["temas"]["presente"] = {"estado": "visto", "bases": ["probado"], "res": [{"t": "2026-12-11T09:00:00Z", "r": "ok", "pl": True, "q": "x", "n": 1}]}
+    d.state["temas"]["indefinido"] = {"estado": "nuevo", "bases": [], "res": [{"t": "2026-12-11T09:05:00Z", "r": "fallo", "pl": True, "q": "x", "n": 2}]}
     out = estado.plain(ctx, d).splitlines()
     assert "onboarding: parcial" in out and "placement: presente A1 ok, indefinido A2 fallo" in out
     assert any(l.startswith("anketa_faltan: ") and "nombre" in l for l in out)

@@ -63,6 +63,7 @@ def cmd_resultado(ctx, args, _stdin):
             except textin.Invalid as e:
                 raise TutorError(BAD_CALL, e.msg) from None
             extra["n"] = len(perfil.lesenka_filas(d.state, cur)) + 1
+            extra["v"] = perfil.LESENKA_V
         temas.canon(d.state, cur, ctx.cfg, ctx.tz)
         t = dias.now_iso(ctx)
         estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz, extra)

@@ -32,7 +32,7 @@ def test_onboarding_anketa_placement(ctx, cur):
     assert perfil.onboarding(d.state) == 'parcial'
     assert perfil.anketa_faltan(d.state) == ['nombre', 'genero', 'escuela', 'nivel_curso', 'estudia', 'trabajo']
     d2 = store.blank()
-    d2.state['temas']['presente'] = {'estado': 'visto', 'bases': ['probado'], 'res': [{'t': T, 'r': 'ok', 'pl': True}]}
+    d2.state['temas']['presente'] = {'estado': 'visto', 'bases': ['probado'], 'res': [{'t': T, 'r': 'ok', 'pl': True, 'q': 'x'}]}
     assert perfil.onboarding(d2.state) == 'parcial'
     assert perfil.placement(d2.state, cur) == [('presente', 'A1', True)]
     d3 = store.blank()
@@ -251,7 +251,7 @@ def test_placement_en_resultado_y_tras_listo(ctx, run):
     for tid in ('presente', 'ser_estar', 'saludar'):
         code, out = run('resultado', tid, 'ok', '--placement', *I)
     assert code == 0 and 'задание 4, блок уровня A1 (4 из 5)' in out
-    assert S(ctx)['temas']['presente']['res'][-1] | {'t': 0} == {'t': 0, 'r': 'ok', 'pl': True, 'q': I[1], 'k': 'es', 'a': 'es', 'n': 1}
+    assert S(ctx)['temas']['presente']['res'][-1] | {'t': 0} == {'t': 0, 'r': 'ok', 'pl': True, 'q': I[1], 'k': 'es', 'a': 'es', 'n': 1, 'v': perfil.LESENKA_V}
     assert run('resultado', 'presente', 'fallo', '--placement', *I)[0] == 10     # presente уже был
     assert 'lesenka: лесенка: задание 4, блок уровня A1 (4 из 5)' in run('estado')[1]
     assert run('escrito', 'A1', '--texto', 'Hola.')[0] == 10                      # лесенка не закончена
@@ -289,3 +289,48 @@ def test_escrito(ctx, run, cur_real, monkeypatch):
     assert code == 0 and 'рассказ: A2; итог: B1' in out and '(спорный, решил рассказ)' in out
     assert S(ctx)['perfil']['escrito']['texto'] == 'El sábado fui al mercado y compré pan.'
     assert run('escrito', 'B1', '--texto', 'Otra vez.')[0] == 10                  # один раз
+
+
+def test_repetir_tras_cambio_de_metodica(ctx, run, cur_real, monkeypatch):   # повтор лесенки - только после смены методики
+    from tutorlib import curriculum
+    monkeypatch.setattr(curriculum, 'load', lambda *_: cur_real)
+    run('perfil', 'set', 'nombre=Ana', 'nivel_curso=A2')
+    for _ in range(5):
+        run('resultado', perfil.lesenka(S(ctx), cur_real)['libres'][0], 'ok', '--placement', *I)
+    run('perfil', 'set', 'nivel=A2', 'onboarding=listo')
+    run('resultado', 'presente', 'ok')                                            # блок практики
+    code, out = run('perfil', 'set', 'onboarding=repetir')
+    assert code == 11 and 'методики' in out                                       # методика та же - отказ
+    assert 'lesenka_repetir: -' in run('estado')[1]
+    monkeypatch.setattr(perfil, 'LESENKA_V', perfil.LESENKA_V + 1)               # методика сменилась
+    assert 'lesenka_repetir: si' in run('estado')[1]
+    assert run('perfil', 'set', 'onboarding=repetir', 'nivel=B1')[0] == 10
+    code, out = run('perfil', 'set', 'onboarding=repetir')
+    assert code == 0 and 'задание 1, блок уровня A2' in out                       # старые строки не в счет
+    p = S(ctx)['perfil']
+    assert perfil.onboarding(S(ctx)) == 'parcial' and perfil.anketa_faltan(S(ctx)) == [] and p['nivel'] == 'A2'
+    for r in ('ok',) * 5 + ('ok',) * 5:                                           # A2 и B1 сданы
+        code, out = run('resultado', perfil.lesenka(S(ctx), cur_real)['libres'][0], r, '--placement', *I)
+        assert code == 0, out
+    for r in ('fallo',) * 5:
+        code, out = run('resultado', perfil.lesenka(S(ctx), cur_real)['libres'][0], r, '--placement', *I)
+    assert 'итог: B2 (A2 сдан 5 из 5, B1 сдан 5 из 5, B2 не сдан 0 из 5)' in out   # итог - уровень работы
+    assert run('escrito', 'B1', '--texto', 'Hola.')[0] == 0
+    assert run('perfil', 'set', 'nivel=B2', 'onboarding=listo')[0] == 0          # итог новой лесенки - мимо шлюза
+    assert S(ctx)['perfil']['nivel'] == 'B2' and 'lesenka_repetir: -' in run('estado')[1]
+    assert run('perfil', 'set', 'onboarding=repetir')[0] == 11                   # второй раз по той же методике - нет
+
+
+def test_repetir_abandonado(ctx, run, cur_real, monkeypatch):   # брошенный повтор: закрыть можно, уровень прежний, продолжить можно
+    from tutorlib import curriculum
+    monkeypatch.setattr(curriculum, 'load', lambda *_: cur_real)
+    run('perfil', 'set', 'nivel_curso=A2')
+    run('resultado', perfil.lesenka(S(ctx), cur_real)['libres'][0], 'ok', '--placement', *I)
+    run('perfil', 'set', 'nivel=A2', 'onboarding=listo')
+    monkeypatch.setattr(perfil, 'LESENKA_V', perfil.LESENKA_V + 1)
+    run('perfil', 'set', 'onboarding=repetir')
+    run('resultado', perfil.lesenka(S(ctx), cur_real)['libres'][0], 'ok', '--placement', *I)
+    assert run('perfil', 'set', 'onboarding=listo')[0] == 0
+    assert S(ctx)['perfil']['nivel'] == 'A2' and 'lesenka_repetir: si' in run('estado')[1]
+    code, out = run('perfil', 'set', 'onboarding=repetir')
+    assert code == 0 and 'задание 2' in out
