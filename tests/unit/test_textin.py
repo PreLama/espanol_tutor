@@ -1,6 +1,6 @@
 import re, unicodedata
 import pytest
-from tutorlib.textin import Invalid, completar, dup_key, field, ru_key, search_key, slug
+from tutorlib.textin import Invalid, completar, dup_key, hueco, field, ru_key, search_key, slug
 def nfd(s): return unicodedata.normalize("NFD", s)
 def test_field_accepts(cfg):
     assert field("  el billete ", "es", cfg.FIELD_MAX) == "el billete"
@@ -55,3 +55,11 @@ def test_slug_distingue_enie():
 def test_completar_el_la():
     assert completar("Vi a ___.", "el/la estudiante") == "Vi a estudiante."
     assert completar("Vi a ___.", "el / la estudiante (m/f)") == "Vi a estudiante."
+
+
+def test_completar_forma_en_llaves():
+    assert completar("En mi empresa yo {llevo las redes sociales}.", "llevar las redes sociales") == \
+        "En mi empresa yo llevo las redes sociales."
+    assert completar("{Llevo} dos años estudiando español.", "llevar + tiempo + gerundio") == \
+        "Llevo dos años estudiando español."
+    assert hueco("{Llevo} dos años estudiando español.") == "___ dos años estudiando español."

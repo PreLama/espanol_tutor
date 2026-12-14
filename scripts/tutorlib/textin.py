@@ -10,6 +10,7 @@ _MARCAS = re.compile(r"\(\s*(?:[mf]\.?(?:\s*/\s*[mf]\.?)?|(?:pl|sing|coll?|fam|v
 _ART_PAR = re.compile(rf"\b(?:{_ART})\s*/\s*(?:{_ART})\b")
 _ART_PAR_INICIO = re.compile(rf"(?:{_ART})\s*/\s*(?:{_ART})\s+", re.IGNORECASE)
 _NO_LATIN = re.compile(r"[^a-z0-9]+")
+_FORMA = re.compile(r"\{([^{}]+)\}")   # пропуск с формой из примера: yo {llevo las redes sociales}
 
 
 class Invalid(Exception):
@@ -65,15 +66,33 @@ def dup_key(es: str) -> tuple[str, str | None]:
     return " ".join(words), art
 
 
+def con_forma(ejemplo: str) -> bool:
+    """Новый пример: ровно одна форма в {} и без ___ (у ___ форму пришлось бы угадывать)."""
+    return len(_FORMA.findall(ejemplo)) == 1 and "___" not in ejemplo
+
+
+def forma_en(ejemplo: str) -> str | None:
+    """Что стоит в пропуске примера; у старого примера с ___ - None."""
+    m = _FORMA.search(ejemplo)
+    return " ".join(m[1].split()) if m else None
+
+
+def hueco(ejemplo: str) -> str:
+    """Пример с пропуском: форма в {} становится ___."""
+    return _FORMA.sub("___", ejemplo)
+
+
 def completar(ejemplo: str, es: str) -> str:
-    """Пример целиком: ___ заменяется словом (аудит методики, vocab-2)."""
+    """Пример целиком: ___ заменяется словом (аудит методики, vocab-2), {форма} - самой формой."""
+    if _FORMA.search(ejemplo):
+        return _FORMA.sub(lambda m: " ".join(m[1].split()), ejemplo)
     s = _PARENS.sub("", es).strip()
     if m := _ART_PAR_INICIO.match(s):   # el/la estudiante: артикль уже в примере
         return ejemplo.replace("___", " ".join(s[m.end():].split()))
     w = s.split()
     if len(w) > 1 and w[0].casefold() in ARTICLES:   # артикль уже стоит в примере: Compré el ___
         return ejemplo.replace("___", " ".join(w[1:]))
-    # без артикля это часто глагол: в примере могла быть личная форма, поэтому словарная форма в скобках
+    # старый пример глагола без формы в {}: личную форму не угадать, поэтому словарная форма в скобках
     return ejemplo.replace("___", f"[{' '.join(w)}]")
 
 

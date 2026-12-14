@@ -8,7 +8,7 @@ from tutorlib import anki, cli, curriculum, dias, errores, lexico, store, temas,
 from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
 
 EJEMPLO = ('{"unidad": "5", "palabras": [{"es": "el billete", "ru": ["билет"], '
-           '"ejemplo": "Compré el ___ en la estación."}], "errores": [{"sub": "concordancia"}]}')
+           '"ejemplo": "Compré el {billete} en la estación."}], "errores": [{"sub": "concordancia"}]}')
 FORMA = "tutor clase --json '{...}' (апостроф внутри JSON - только ’, прямой рвет аргумент)"
 TOP = ("resumen_md", "unidad", "temas", "palabras", "formas", "errores", "luego", "explicado", "foto")
 
@@ -151,8 +151,8 @@ def validate(payload: dict, d, cur, cfg) -> list[str]:
         else:
             for j in range(len(w["ru"])):
                 pr.field(w["ru"], j, f"{p}.ru", cfg)
-        if "ejemplo" in w and pr.field(w, "ejemplo", f"{p}.ejemplo", cfg) and "___" not in w["ejemplo"]:
-            del w["ejemplo"]  # пример без пропуска не нужен карточке, урок из-за него не отвергается
+        if "ejemplo" in w and pr.field(w, "ejemplo", f"{p}.ejemplo", cfg) and not textin.con_forma(w["ejemplo"]):
+            del w["ejemplo"]  # пример без формы в {} не нужен карточке, урок из-за него не отвергается
         if "tags" in w:
             if not isinstance(w["tags"], list):
                 pr.append(f"- {p}.tags: нужен список строк")
@@ -293,7 +293,7 @@ def cmd_clase(ctx, args, _stdin):
         print("уже записано", file=ctx.out)
         return 0
     sin_hueco = [w["es"] for w in payload.get("palabras") or [] if isinstance(w, dict) and isinstance(w.get("es"), str)
-                 and isinstance(w.get("ejemplo"), str) and w["ejemplo"].strip() and "___" not in w["ejemplo"]]
+                 and isinstance(w.get("ejemplo"), str) and w["ejemplo"].strip() and not textin.con_forma(w["ejemplo"])]
     problems = validate(payload, d, cur, ctx.cfg)
     if problems:
         print("\n".join([*problems, "пример: " + EJEMPLO]), file=ctx.out)
@@ -311,7 +311,7 @@ def cmd_clase(ctx, args, _stdin):
     if n.get("ya"):
         print("уже записано", file=ctx.out)
         return 0
-    nota = ["пример без ___ не сохранен: " + ", ".join(sin_hueco)] if sin_hueco else []
+    nota = ["пример без формы в {} не сохранен: " + ", ".join(sin_hueco)] if sin_hueco else []
     lim = ctx.cfg.PALABRAS_DIA_AVISO
     if n["hoy"] - n["nuevas"] <= lim < n["hoy"]:   # один раз за день: на пересечении порога, а не на каждом слове после
         como = (f"учи их в Anki по частям, не больше {lim} в день" if store.is_anki(d.state["perfil"])

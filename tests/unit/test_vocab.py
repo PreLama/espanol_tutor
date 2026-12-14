@@ -99,6 +99,17 @@ def test_completar():
     assert textin.completar("Compré el ___ en la estación.", "el billete") == "Compré el billete en la estación."
     assert textin.completar("Bebo ___ fría.", "el agua (f.)") == "Bebo agua fría."
     assert textin.completar("¿Vas a ___ el tren?", "coger") == "¿Vas a [coger] el tren?"
+def test_forma_en_llaves():
+    v = {"palabras": [], "next_id": 1}
+    w = {"es": "llevar las redes sociales", "ru": ["вести соцсети"], "ejemplo": "En mi empresa yo ___."}
+    vocab.add_or_merge(v, w, "t", "f", None)
+    p = vocab.add_or_merge(v, {**w, "ejemplo": "En mi empresa yo {llevo las redes sociales}."}, "t", "f", None)
+    assert p["ejemplos"] == ["En mi empresa yo {llevo las redes sociales}."]  # старый пример без формы уточнен, не задвоен
+    assert vocab._tarjeta(p)["ejemplo"] == "En mi empresa yo llevo las redes sociales."
+    r = vocab._tarjeta({**p, "dir": "ru_es"})
+    assert (r["ejemplo"], r["respuesta"]) == ("En mi empresa yo ___.", "llevar las redes sociales (во фразе: llevo las redes sociales)")
+    b = {"id": 2, "dir": "ru_es", "es": "el billete", "ru": ["билет"], "ejemplos": ["Compré el {billete}."]}
+    assert (vocab._tarjeta(b)["ejemplo"], vocab._tarjeta(b)["respuesta"]) == ("Compré el ___.", "el billete")
 def test_ejemplos_por_turno():
     p = {"id": 1, "dir": "ru_es", "es": "el billete", "ru": ["билет"], "ejemplos": ["A ___.", "B ___."]}
     assert [vocab._tarjeta(p, n)["ejemplo"] for n in range(3)] == ["A ___.", "B ___.", "A ___."]

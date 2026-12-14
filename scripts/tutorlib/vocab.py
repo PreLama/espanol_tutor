@@ -136,8 +136,11 @@ def add_or_merge(vocab: dict, item: dict, t: str, fuente: str, clase_id: str | N
         if textin.ru_key(r) not in have:
             have.add(textin.ru_key(r))
             p["ru"].append(r)
-    if item.get("ejemplo") and item["ejemplo"] not in p["ejemplos"]:
-        p["ejemplos"].append(item["ejemplo"])
+    if (ej := item.get("ejemplo")) and ej not in p["ejemplos"]:
+        if (h := textin.hueco(ej)) in p["ejemplos"]:   # тот же пример, теперь с формой в {}: старый уточняется
+            p["ejemplos"][p["ejemplos"].index(h)] = ej
+        else:
+            p["ejemplos"].append(ej)
     marcar(p, item.get("campo"), item.get("tags") or [])
     if p["fsrs"] is None:
         p["clase_id"] = clase_id
@@ -217,8 +220,10 @@ def _tarjeta(p: dict, n: int = 0) -> dict:
     pregunta, respuesta = (es, ru) if p["dir"] == "es_ru" else (ru, es)
     # примеры по очереди, чтобы слово не запоминалось одной фразой; при es_ru слово уже в вопросе - пример целиком
     ej = p["ejemplos"][n % len(p["ejemplos"])] if p["ejemplos"] else ""
+    if p["dir"] == "ru_es" and (f := textin.forma_en(ej)) and f.casefold() not in es.casefold():
+        respuesta += f" (во фразе: {f})"   # в пропуск ученик пишет форму из фразы, а не словарную
     return {"id": p["id"], "dir": p["dir"], "pregunta": pregunta, "respuesta": respuesta,
-            "ejemplo": textin.completar(ej, es) if ej and p["dir"] == "es_ru" else ej}
+            "ejemplo": textin.completar(ej, es) if ej and p["dir"] == "es_ru" else textin.hueco(ej)}
 
 
 def due(d: store.Datos, ctx: Ctx) -> list[dict]:

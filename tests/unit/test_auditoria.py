@@ -164,7 +164,7 @@ def test_m11_limite_del_dia_y_ejemplo_sin_hueco(ctx, run):
     from datetime import datetime, timezone
     ctx.clock = lambda: datetime(2026, 12, 11, 2, 59, tzinfo=timezone.utc)       # 03:59 в Мадриде
     code, out = clase(run, {"palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el billete."}]})
-    assert code == 0 and "пример без ___ не сохранен: el billete" in out
+    assert code == 0 and "пример без формы в {} не сохранен: el billete" in out
     ctx.clock = lambda: datetime(2026, 12, 11, 3, 1, tzinfo=timezone.utc)        # 04:01, уже другой день
     assert clase(run, {"palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el billete."}]}) == (0, "уже записано\n")
     assert len(store.load(ctx).state["clases"]) == 1

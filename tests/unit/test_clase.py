@@ -16,7 +16,7 @@ def T(ctx): return [t.id for t in curriculum.load(ctx.curriculum_path).values() 
 def P(ctx, **kw):
     a = T(ctx)[0]
     return {"unidad": "5", "temas": [{"id": a}], "errores": [{"sub": "concordancia", "tema": a}],
-            "palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}], **kw}
+            "palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el {billete} en la estación."}], **kw}
 def clase(run, p): return run("clase", "--json", json.dumps(p, ensure_ascii=False))
 def test_todo_o_nada(run, ctx, tdir):
     mal = P(ctx, temas=[{"id": "no-existe"}], errores=[{"sub": "mal"}], luego=["p:colores"],
@@ -27,7 +27,7 @@ def test_todo_o_nada(run, ctx, tdir):
     for k in ("- temas[0].id:", "- errores[0].sub:", "- palabras[0].es:", "- palabras[1].ru:",
               "- luego[0]:", "пример: {"):
         assert any(l.startswith(k) for l in lines), k
-    assert not any(l.startswith("- palabras[1].ejemplo") for l in lines)  # пример без ___ не ошибка (шаг 3)
+    assert not any(l.startswith("- palabras[1].ejemplo") for l in lines)  # пример без формы в {} не ошибка (шаг 3)
     assert not any(l.startswith("- resumen_md") for l in lines)  # перевод строки разрешен только там
     assert arbol(tdir, SIN_LOG) == {}
 @pytest.mark.parametrize("stdin,frag", [
@@ -73,7 +73,7 @@ def test_segundo_bloque_fusion_y_tema_personal(run, ctx, tdir):
     color = {"es": "Los colores", "nivel": "A1"}
     clase(run, P(ctx, resumen_md="uno", temas=[color]))
     code, out = clase(run, {"resumen_md": "dos", "temas": [dict(color, es="los colores")], "palabras": [
-        {"es": "billete", "ru": ["билет", "проездной"], "ejemplo": "El ___ cuesta dos euros."}]})
+        {"es": "billete", "ru": ["билет", "проездной"], "ejemplo": "El {billete} cuesta dos euros."}]})
     assert (code, out.splitlines()[0]) == (0, "урок записан: темы 1, слова 1 (новых 0)")
     md = (tdir / "clases/2026-12-11.md").read_text()
     assert md.count("<!-- clase_id: ") == 2 and md.index("uno") < md.index("dos")
@@ -105,8 +105,8 @@ def test_clase_forma_comun_de_modelo(run, ctx, tdir):  # temas строками 
     assert (code, out.splitlines()[0]) == (0, "урок записан: темы 2, слова 1 (новых 1)")
     assert [(st["temas"][t]["estado"], "clase" in st["temas"][t]["bases"]) for t in (a, b)] == [("visto", True)] * 2
     assert leer(tdir)["palabras"][0]["ru"] == ["билет"]
-def test_clase_ejemplo_sin_hueco(run, tdir):  # пример без ___ отбрасывается без ошибки (выбор билдера)
-    code, out = clase(run, {"palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el billete."}]})
+def test_clase_ejemplo_sin_hueco(run, tdir):  # пример без формы в {} отбрасывается без ошибки (выбор билдера)
+    code, out = clase(run, {"palabras": [{"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___."}]})
     assert (code, out.splitlines()[0]) == (0, "урок записан: слова 1 (новых 1)")
     [w] = leer(tdir)["palabras"]
     assert w["es"] == "el billete" and w["ejemplos"] == []
