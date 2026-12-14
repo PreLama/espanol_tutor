@@ -182,6 +182,11 @@ def _campo(w) -> int | None:
     return c if type(c) is int and c in lexico.CAMPOS else None
 
 
+def _ejemplo(ej: str, p: dict) -> str:
+    # у формы глагола в пропуске стоит сама форма, а не словарная форма в скобках
+    return ej.replace("___", p["es"]) if p.get("forma") else textin.completar(ej, p["es"])
+
+
 def _orden(d) -> list[dict]:
     return sorted(d.vocab["palabras"], key=lambda p: textin.dup_key(p["es"])[0])
 
@@ -241,7 +246,7 @@ def vocabulario_md(d, pal=None) -> str:
     out = [WARNING, "", "# Словарь"]
     for p in pal or _orden(d):
         out.append(f"- {_md(p['es'])} - {_md(', '.join(p['ru']))}")
-        out += [f"  {_md(textin.completar(e, p['es']))}" for e in p.get("ejemplos", [])]
+        out += [f"  {_md(_ejemplo(e, p))}" for e in p.get("ejemplos", [])]
     if len(out) == 3:
         out.append("пока пусто")
     return "\n".join(out) + "\n"
@@ -579,7 +584,7 @@ def _tab_palabras(v: _Vista, pal) -> list[str]:
         lista = []
         for w in pal:
             ej = w.get("ejemplos") or []
-            ej = f' <br><span lang="es">{e(textin.completar(ej[0], w["es"]))}</span>' if ej else ""
+            ej = f' <br><span lang="es">{e(_ejemplo(ej[0], w))}</span>' if ej else ""
             tw = [t for t in w.get("tags") or [] if t in lexico.CERRADAS]
             val = ('<span class="chip">трудное</span> ' if w["id"] in dif else "") + \
                   (f'<span class="tags">{e(" ".join(tw))}</span>' if tw else "")

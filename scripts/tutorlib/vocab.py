@@ -45,7 +45,7 @@ def problemas_forma(w: dict, path: str, max_len: int) -> list[str]:
                 pr.append(f"- {e.msg}")
     if isinstance(w.get("frase"), str) and w["frase"].count("___") != 1:
         pr.append(f"- {path}.frase: нужна фраза с одним ___ на месте формы")
-    if w.get("tiempo") not in TIEMPOS:
+    if not isinstance(w.get("tiempo"), str) or w["tiempo"] not in TIEMPOS:
         pr.append(f"- {path}.tiempo: допустимо {', '.join(TIEMPOS)}")
     elif w["tiempo"] in SIN_PERSONA:
         if w.get("persona") not in (None, ""):
@@ -153,15 +153,19 @@ def marcar(p: dict, campo: int | None, tags: list[str]) -> None:
 
 
 def buscar(vocab: dict, es: str) -> list[dict]:
-    """Слово, а если такого нет - форма глагола с тем же написанием."""
-    return find(vocab, es) or [p for p in vocab["palabras"]
-                               if p.get("forma") and textin.search_key(p["es"]) == textin.search_key(es)]
+    """Слово, а если такого нет - форма глагола: по написанию или «форма инфинитив» (di decir) для омонимов."""
+    k = textin.search_key(es)
+    return find(vocab, es) or [p for p in vocab["palabras"] if p.get("forma") and k in (
+        textin.search_key(p["es"]), textin.search_key(f"{p['es']} {p['forma']['inf']}"))]
 
 
 def quitar(vocab: dict, es: str) -> dict:
     m = buscar(vocab, es)
     if not m:
         raise TutorError(REFUSED, "такого слова нет в словаре: " + es)
+    if len(m) > 1 and all(p.get("forma") for p in m):
+        raise TutorError(REFUSED, "несколько форм подходят: " + ", ".join(f"{p['es']} ({p['ru'][0]})" for p in m)
+                         + f"; укажи форму с инфинитивом: {m[0]['es']} {m[0]['forma']['inf']}")
     if len(m) > 1:
         raise TutorError(REFUSED, varias(m))
     vocab["palabras"].remove(m[0])

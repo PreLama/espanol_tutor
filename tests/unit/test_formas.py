@@ -89,6 +89,26 @@ def test_quitar_forma(run, ctx):
     assert (code, out.strip()) == (0, "удалено: tuvieron") and formas(ctx) == []
 
 
+def test_quitar_homonimo_por_infinitivo(run, ctx):
+    clase(run, {"inf": "decir", "tiempo": "imperativo", "persona": "tú", "forma": "di", "frase": "¡___ la verdad!"},
+          {"inf": "dar", "tiempo": "indefinido", "persona": "yo", "forma": "di", "frase": "Ayer le ___ un regalo."})
+    code, out = run("vocab", "quitar", "di")
+    assert code == 11 and "di (decir - imperativo (повел.), tú)" in out and "укажи форму с инфинитивом: di decir" in out
+    assert run("vocab", "quitar", "di", "dar")[0] == 0
+    assert [p["forma"]["inf"] for p in formas(ctx)] == ["decir"]
+
+
+def test_tiempo_no_texto(run):
+    code, out = clase(run, dict(TUV, tiempo=["indefinido"]))
+    assert code == 10 and "- formas[0].tiempo: допустимо presente" in out
+
+
+def test_panel_muestra_forma_sin_corchetes(run, ctx):
+    from tutorlib import render
+    clase(run, TUV)
+    assert "Ayer mis padres no tuvieron tiempo de cenar." in render.vocabulario_md(store.load(ctx))
+
+
 def test_palabra_no_se_funde_con_forma(run, ctx, poner_palabras):
     clase(run, HECHO)
     poner_palabras({"es": "hecho", "ru": ["факт"]})
