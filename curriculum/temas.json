@@ -25,9 +25,9 @@
     "nivel": "A1",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "el, la, los, las и un, una, unos, unas; al и del; новое - un, известное - el; обобщение - el: me gusta el café; без артикля: soy médico, hay agua, tengo amigos.",
+    "suma": "el, la, los, las и un, una, unos, unas; al и del; новое - un, известное или единственное - el; «вообще»: подлежащее и после глаголов отношения gustar, encantar, odiar, preferir - el (el chocolate es dulce, me gusta el café, odio el pescado), а то, что едят, пьют, покупают, имеют, без количества - без артикля (como carne, bebo leche, hay agua, tengo amigos); конкретный продукт - el (como el chocolate de Inés); профессия после ser без артикля (soy médico), с оценкой - un (es un médico excelente).",
     "fuente": "Gramática A1-A2 3.1-3.2",
-    "ru_trampas": "в русском артиклей нет: артикль пропускают или ставят наугад; новое - un, известное или единственное - el; профессия после ser без артикля: soy profesor, не *soy un profesor (но es un profesor excelente)"
+    "ru_trampas": "в русском артиклей нет: артикль пропускают или ставят наугад; новое - un, известное или единственное - el; профессия после ser без артикля: soy profesor, не *soy un profesor (но es un profesor excelente); «вообще» не всегда с el: el у подлежащего и после глаголов отношения (gustar, encantar, odiar, preferir), а после comer, beber, comprar, tener, hay продукт без артикля - las tortugas no comen chocolate, не *no comen el chocolate"
   },
   {
     "id": "genero_numero",
@@ -184,7 +184,7 @@
     "requiere": [
       "presente"
     ],
-    "suma": "llamarse, levantarse, ducharse: me, te, se, nos, os, se перед глаголом.",
+    "suma": "llamarse, levantarse, ducharse: me, te, se, nos, os, se перед спрягаемым глаголом: me levanto; с инфинитивом можно слитно: voy a ducharme.",
     "fuente": "Gramática A1-A2 7.1.4"
   },
   {
@@ -201,9 +201,9 @@
     "requiere": [
       "presente"
     ],
-    "suma": "ser - кто или что это, происхождение, профессия, характер; estar - где и в каком состоянии.",
+    "suma": "ser - кто или что это, происхождение, профессия, характер; estar - где находится и в каком состоянии; где проходит событие - ser: la fiesta es en mi casa.",
     "fuente": "Gramática A1-A2 12.1, 12.2.1",
-    "ru_trampas": "в русском настоящем связки нет, а в испанском выбор обязателен; состояние - estar: estoy cansado"
+    "ru_trampas": "в русском настоящем связки нет, а в испанском выбор обязателен; состояние - estar: estoy cansado; «где» не всегда estar: человек и предмет - está en casa, событие - es en casa"
   },
   {
     "id": "coordinacion",
@@ -291,7 +291,7 @@
     "requiere": [],
     "suma": "Куда - a, где - en, откуда и чей - de, с кем - con; слияние al и del: voy al cine, vengo del trabajo.",
     "fuente": "Nociones generales A1-A2 3; Gramática A1-A2 3.1",
-    "ru_trampas": "«в» при движении - a, при месте - en: voy a Madrid, estoy en Madrid"
+    "ru_trampas": "«в» при движении обычно a, при месте - en: voy a Madrid, estoy en Madrid; но entrar en: entro en casa"
   },
   {
     "id": "saludar_presentarse",
@@ -529,7 +529,7 @@
     ],
     "suma": "indefinido двигает рассказ (событие), imperfecto описывает фон и привычку. Маркер сам не решает: siempre vivió allí hasta 2010 - законченный отрезок.",
     "fuente": "Gramática A1-A2 9.1.2-9.1.3",
-    "ru_trampas": "русский вид глагола времени однозначно не определяет, выбор по маркерам: siempre, mientras (imperfecto); de repente, ayer (indefinido)"
+    "ru_trampas": "русский вид глагола времени однозначно не определяет; маркеры только подсказывают: siempre, mientras чаще с imperfecto, de repente, ayer - с indefinido, но ayer hacía frío - фон; решает, событие это или фон"
   },
   {
     "id": "por_para",
@@ -596,7 +596,7 @@
     ],
     "suma": "После утвердительного приказа, инфинитива и герундия местоимение пишется слитно: cómpralo, dale el libro; voy a escribirle или le voy a escribir; está escuchándola.",
     "fuente": "Gramática A1-A2 9.3, 7.1.2-7.1.3, 9.4.2",
-    "ru_trampas": "по-русски местоимение стоит отдельно и до глагола: «купи его» - cómpralo одним словом, не *lo compra"
+    "ru_trampas": "по-русски местоимение пишется отдельно, а в испанском обычно стоит перед глаголом: «купи его» - cómpralo одним словом, не *lo compra"
   },
   {
     "id": "pronombres_dos",
@@ -769,7 +769,7 @@
     "nivel": "A2",
     "tipo": "gramatica",
     "requiere": [],
-    "suma": "antes de y después de + инфинитив; cuando + indicativo о привычном и прошлом.",
+    "suma": "antes de и después de + инфинитив; cuando + indicativo о привычном и прошлом.",
     "fuente": "Gramática A1-A2 15.3.1"
   },
   {
@@ -819,7 +819,7 @@
     "requiere": [
       "preposiciones"
     ],
-    "suma": "Прямое дополнение-человек вводится через a: veo a María, но veo la tele; с tener обычно без a: tengo dos hermanos.",
+    "suma": "Прямое дополнение - конкретный человек или питомец - вводится через a: veo a María, espero a mi perro, но veo la tele; неопределенный человек - без a: busco camarero; с tener обычно без a: tengo dos hermanos.",
     "fuente": "Gramática A1-A2 12.2.2",
     "ru_trampas": "в русском предлога нет: «вижу Марию» - veo a María"
   },
@@ -1233,7 +1233,7 @@
     "requiere": [
       "relativo_que"
     ],
-    "suma": "quien для человека: la amiga con quien vivo; donde для места: el barrio donde trabajo. El que, la que, lo que с предлогом - тема relativos_el_que (B2).",
+    "suma": "quien - о человеке после предлога: la amiga con quien vivo; без предлога - que: la amiga que vive aquí; donde для места: el barrio donde trabajo. El que, la que, lo que с предлогом - тема relativos_el_que (B2).",
     "fuente": "Gramática B1-B2 7.2, 8.8"
   },
   {
@@ -1828,7 +1828,7 @@
     "requiere": [
       "ser_estar"
     ],
-    "suma": "ponerse - временная перемена: se puso rojo; quedarse - результат: se quedó sordo; hacerse - по воле: se hizo médico; volverse - резкая: se volvió loco.",
+    "suma": "ponerse - временная перемена: se puso rojo; quedarse - результат: se quedó sordo; hacerse - по воле: se hizo médico; volverse - стойкая перемена характера: se volvió loco, se volvió desconfiado.",
     "fuente": "Gramática B1-B2 12.1",
     "ru_trampas": "по-русски везде «стать»; в испанском глагол зависит от характера перемены"
   },

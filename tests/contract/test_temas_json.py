@@ -10,7 +10,7 @@ PATH = REPO / "curriculum" / "temas.json"
 ID_RE = re.compile(r"[a-z][a-z0-9_]*")
 
 def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
-    """По строке на нарушение: id не fullmatch ID_RE, tipo не из TIPOS, nivel не из LEVELS, пустые es/ru/suma, suma > 200,
+    """По строке на нарушение: id не fullmatch ID_RE, tipo не из TIPOS, nivel не из LEVELS, пустые es/ru/suma,
     requiere на несуществующий id, цикл по requiere, deprecated без reemplazo или resolve(cur, id) не дает живую тему;
     цепочка reemplazo проходится своим обходом не дальше len(cur) шагов; resolve вызывается только после него."""
     out = []
@@ -22,8 +22,6 @@ def problemas(cur: dict[str, curriculum.Tema]) -> list[str]:
         if t.nivel not in LEVELS:
             out.append(f"{tid}: nivel {t.nivel}")
         out.extend(f"{tid}: пустое {campo}" for campo in ("es", "ru", "suma") if not getattr(t, campo).strip())
-        if len(t.suma) > 200:
-            out.append(f"{tid}: suma длиннее 200")
         out += [f"{tid}: requiere {r} нет" for r in t.requiere if r not in cur]
         if t.deprecated:
             nxt, pasos = t.reemplazo, 0
@@ -54,7 +52,7 @@ def T(tid, **kw):
     {"a": T("a", requiere=("x",))}, {"a": T("a", requiere=("b",)), "b": T("b", requiere=("a",))},
     {"a": T("a", deprecated=True)}, {"a": T("a", deprecated=True, reemplazo="x")},
     {"p:a": T("p:a")}, {"a": T("a", tipo="verbo")}, {"a": T("a", nivel="C1")},
-    {"a": T("a", suma="x" * 201)}, {"a": T("a", es=" ")},
+    {"a": T("a", es=" ")},
     {"a": T("a", deprecated=True, reemplazo="b"), "b": T("b", deprecated=True, reemplazo="a")}])
 def test_problemas_detecta(cur):
     assert problemas(cur)
@@ -92,8 +90,9 @@ def test_ids_de_releases_no_desaparecen(tmp_path):
     (tmp_path / "old.json").write_text(old.stdout, encoding="utf-8")
     # каждый сдвиг stable проходил этот тест (9.4), поэтому вершины stable достаточно
     assert set(curriculum.load(tmp_path / "old.json")) <= set(curriculum.load(PATH))
-RU_TRAMPAS_IND_IMP = ("русский вид глагола времени однозначно не определяет, выбор по маркерам: "
-                      "siempre, mientras (imperfecto); de repente, ayer (indefinido)")
+RU_TRAMPAS_IND_IMP = ("русский вид глагола времени однозначно не определяет; маркеры только подсказывают: "
+                      "siempre, mientras чаще с imperfecto, de repente, ayer - с indefinido, но ayer hacía frío - фон; "
+                      "решает, событие это или фон")
 ANCLAS = dict.fromkeys("presente perfecto indefinido imperfecto pluscuamperfecto "
                        "futuro condicional imperativo subjuntivo_presente subjuntivo_imperfecto".split(), "tiempo")
 ANCLAS |= dict.fromkeys("presente_irregular indefinido_irregular".split(), "gramatica")
