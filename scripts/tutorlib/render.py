@@ -459,9 +459,20 @@ def _tab_hoy(v: _Vista) -> list[str]:
     corte = hoy - timedelta(days=ndias)
     clases = [c for c in s["clases"] if c.get("temas")]   # «запиши слово» и «юнит 5» - не уроки
     ult = _dia(ctx, clases[-1]["t"]).strftime("%d.%m.%Y") if clases else "-"
+    # блок упражнений и вопросы к тексту - один resultado; задания лесенки (pl) - проверка уровня, не практика
+    bloques = {False: [], True: []}
+    for tid, e in s["temas"].items():
+        lectura = tid in v.cur and v.cur[tid].tipo == "lectura"
+        bloques[lectura] += [r for r in e.get("res") or [] if not r.get("pl")]
+    filas = []
+    for lectura, nombre in ((False, "Блоков упражнений"), (True, "Текстов")):
+        res = bloques[lectura]
+        recientes = [r for r in res if _desde(ctx, r["t"], corte)]
+        filas += [(f"{nombre} за {ndias} дней", f'зачтено {sum(r["r"] == "ok" for r in recientes)}' if recientes else "",
+                   len(recientes)), (f"{nombre} всего", "", len(res))]
     out += ['<section id="clases"><h2>Занятия</h2>', *_rows([
         (f"Уроков за {ndias} дней", "", sum(_desde(ctx, c["t"], corte) for c in clases)),
-        ("Всего уроков", "", len(clases)), ("Последний урок", "", ult),
+        ("Всего уроков", "", len(clases)), ("Последний урок", "", ult), *filas,
         (f"Повторений слов за {ndias} дней", "", sum(_desde(ctx, r["t"], corte) for r in v.d.vocab["repasos"]))]),
         "</section>"]
     return out

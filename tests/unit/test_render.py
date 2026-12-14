@@ -257,3 +257,20 @@ def test_hoy_serie_y_elogio(ctx, cur_sint):
 
 def test_q_como_js():
     assert render._q("Ser/estar: ¿qué?") == "ser estar que" and render._q("Ёжик_Á") == "ежик a"
+
+
+def test_clases_bloques_y_textos(ctx, cur_sint):
+    from tutorlib.curriculum import Tema
+    cur = {**cur_sint, "lectura_a2": Tema(id="lectura_a2", es="lectura", ru="чтение", nivel="A2", tipo="lectura", suma="x")}
+    d = datos()
+    r = lambda t, x, pl=False: {"t": t, "r": x, "pl": pl}
+    d.state["temas"]["indefinido"]["res"] = [r("2026-11-01T10:00:00Z", "ok"), r("2026-12-10T10:00:00Z", "ok"),
+                                             r("2026-12-11T10:00:00Z", "fallo"), r("2026-12-11T09:00:00Z", "ok", True)]
+    d.state["temas"]["lectura_a2"] = {"estado": "visto", "bases": [], "res": [r("2026-12-10T10:00:00Z", "pista")]}
+    clases = render.dashboard_html(ctx, d, cur).split('<section id="clases">')[1].split("</section>")[0]
+    row = '<span class="k">{}</span><span class="ru">{}</span><span class="v">{}</span>'
+    assert row.format("Блоков упражнений за 14 дней", "зачтено 1", 2) in clases   # лесенка (pl) не в счет
+    assert row.format("Блоков упражнений всего", "", 3) in clases
+    assert row.format("Текстов за 14 дней", "зачтено 0", 1) in clases and row.format("Текстов всего", "", 1) in clases
+    vacio = render.dashboard_html(ctx, store.blank(), cur)
+    assert row.format("Текстов за 14 дней", "", 0) in vacio
