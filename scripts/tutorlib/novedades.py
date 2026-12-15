@@ -42,9 +42,13 @@ def bajar_sha(repo: str, ref: str, timeout: float) -> str | None:
 
 
 def en_cache(ctx) -> bool:
-    """Плагин лежит в кеше Claude; вне его (dev, --plugin-dir) версии нет."""
+    """Плагин лежит в кеше Claude или в папке версий для Codex; вне их (dev, --plugin-dir) версии нет."""
     parts = ctx.plugin.parts
-    return any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
+    return en_codex(ctx) or any(parts[i:i + 2] == ("plugins", "cache") for i in range(len(parts)))
+
+
+def en_codex(ctx) -> bool:   # ~/.local/share/espanol/<версия>, кладет instalar_codex.py
+    return ctx.plugin.parts[-3:-1] == ("share", "espanol")
 
 
 def _version(ctx) -> str | None:

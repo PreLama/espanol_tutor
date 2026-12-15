@@ -84,12 +84,12 @@ def find_root(cwd: Path, env: Mapping[str, str]) -> Path:
     if env.get("TUTOR_DIR"):
         root = Path(env["TUTOR_DIR"])
         if not (root / DATA_DIR).is_dir():
-            raise TutorError(INSTALL, "нет папки репетитора: открой Claude в папке занятий")
+            raise TutorError(INSTALL, "нет папки репетитора: открой Claude или Codex в папке занятий")
         return root
     for p in (cwd, *cwd.parents):
         if (p / DATA_DIR).is_dir():
             return p
-    raise TutorError(INSTALL, "нет папки репетитора: открой Claude в папке занятий")
+    raise TutorError(INSTALL, "нет папки репетитора: открой Claude или Codex в папке занятий")
 
 
 def _zone(name: str) -> tzinfo | None:

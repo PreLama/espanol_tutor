@@ -11,6 +11,7 @@ from tutorlib.codigos import INTERNAL, TutorError, log_failure, log_path
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
 CLT = "нет служебных инструментов macOS: запусти «Обновить репетитора» в папке занятий"
 CANALES = ("ambos", "contexto", "system")   # куда попадает строка открытия
+ORDEN = "\n\nПервой фразой первого ответа скажи дословно: «{}»"
 SIN_FECHA = datetime.min.replace(tzinfo=timezone.utc)
 COPIAS = ("в папке репетитора есть копии от синхронизации ({}): папку нельзя держать в iCloud или Dropbox, "
           "покажи это тому, кто ставил репетитора")
@@ -138,7 +139,8 @@ def plain(ctx, d, avisos=None) -> str:
 def checks(ctx) -> list[str]:
     out = []
     try:   # хук ограничен по времени: зависший xcode-select не должен съесть его целиком
-        if sys.platform == "darwin" and subprocess.run(["xcode-select", "-p"], capture_output=True, timeout=2).returncode != 0:
+        # git нужен плагину Claude; в Codex обновление ставит кнопка без git
+        if sys.platform == "darwin" and not novedades.en_codex(ctx) and subprocess.run(["xcode-select", "-p"], capture_output=True, timeout=2).returncode != 0:
             out.append(CLT)
     except (OSError, subprocess.TimeoutExpired):
         out.append(CLT)
@@ -315,6 +317,20 @@ def _recortar(texto: str, cupo: int, minimo: int = 2) -> str:
     return "\n".join(keep)
 
 
+def _dinamico_seguro(ctx, abre: bool) -> tuple[str, str | None]:
+    try:
+        return _dinamico(ctx, abre)
+    except Exception as e:   # сессия не остается без правил: сбой в журнал, вместо состояния короткая строка
+        log_failure(ctx.root, "estado", INTERNAL, e)
+        return f"Состояние ученика недоступно (код {INTERNAL})", None
+
+
+def apertura_chat(ctx) -> str:
+    """Начало чата в Codex: то же, что дает хук Claude, но без правил - они лежат в AGENTS.md."""
+    estado_txt, linea = _dinamico_seguro(ctx, True)
+    return estado_txt + (ORDEN.format(linea) if linea else "")
+
+
 def hook(ctx, stdin_text: str) -> str:
     try:
         source = json.loads(stdin_text).get("source")
@@ -322,16 +338,12 @@ def hook(ctx, stdin_text: str) -> str:
         source = None
     rules = (ctx.plugin / "rules" / "tutor.md").read_text(encoding="utf-8")
     abre = source in ctx.cfg.APERTURA_SOURCES
-    try:
-        estado_txt, linea = _dinamico(ctx, abre)
-    except Exception as e:   # сессия не остается без правил: сбой в журнал, вместо состояния короткая строка
-        log_failure(ctx.root, "estado", INTERNAL, e)
-        estado_txt, linea = f"Состояние ученика недоступно (код {INTERNAL})", None
+    estado_txt, linea = _dinamico_seguro(ctx, abre)
     canal = ctx.cfg.APERTURA_CANAL
     if canal not in CANALES:
         canal = "contexto"
     en_contexto = bool(linea) and canal != "system"
-    orden = f"\n\nПервой фразой первого ответа скажи дословно: «{linea}»" if en_contexto else ""
+    orden = ORDEN.format(linea) if en_contexto else ""
     if orden and source == "resume":   # приложение поднимает чат заново и посреди урока: строка не должна рвать задание
         orden = (f"\n\nЧат продолжен. Если твой последний ответ в нем ждет ответа ученика (задание, пункт лесенки, вопрос), "
                  f"строку открытия не говори; иначе первой фразой первого ответа скажи дословно: «{linea}»")
@@ -347,6 +359,8 @@ def hook(ctx, stdin_text: str) -> str:
 def cmd_estado(ctx, args, stdin):
     if args.hook:
         print(hook(ctx, stdin or ""), file=ctx.out)
+    elif args.apertura:
+        print(apertura_chat(ctx), file=ctx.out)
     else:
         print(diag(ctx) if args.diag else plain(ctx, store.load(ctx)), file=ctx.out)
     return 0
@@ -357,6 +371,7 @@ def _setup(sub):
     g = p.add_mutually_exclusive_group()
     g.add_argument("--diag", action="store_true")
     g.add_argument("--hook", action="store_true")
+    g.add_argument("--apertura", action="store_true")
     p.set_defaults(_func=cmd_estado, _stdin=lambda a: a.hook)
 
 

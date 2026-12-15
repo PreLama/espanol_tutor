@@ -17,6 +17,9 @@ def main():
     # JSON estado --hook не зависит от локали процесса; сырой байт argv (суррогат) не должен ронять печать
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # clase/resultado по stdin: тоже не по локали
+    if sys.argv[1:] == ["mcp"]:
+        from tutorlib import mcp
+        return mcp.servir()
     try:
         from tutorlib import cli
         cfg = config()

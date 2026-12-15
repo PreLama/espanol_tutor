@@ -51,13 +51,18 @@ hay_claude() {
     fi
     [ -d "${CLAUDE_APP:-/Applications/Claude.app}" ] || [ -d "$HOME/Applications/Claude.app" ]
 }
-hay_claude || fallo "0. нет приложения Claude: поставь его с https://claude.com/download и запусти снова"
-py() { "$UV" run --quiet --no-project --python 3.12 "$A/scripts/instalar_settings.py" "$@"; }
+CON_CLAUDE="" CON_CODEX=""
+hay_claude && CON_CLAUDE=1
+[ -d "${CODEX_HOME:-$HOME/.codex}" ] && CON_CODEX=1   # папку создает первый запуск Codex
+[ -n "$CON_CLAUDE$CON_CODEX" ] || fallo "0. нет приложения Claude: поставь его с https://claude.com/download и запусти снова; если занимаешься в Codex, открой его один раз и запусти снова"
+pyrun() { local s="$1"; shift; "$UV" run --quiet --no-project --python 3.12 "$A/scripts/$s" "$@"; }
+py() { pyrun instalar_settings.py "$@"; }
 
 # установщики uv и Claude для Windows - скрипты PowerShell
 pshell() { MSYS2_ARG_CONV_EXCL="*" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $1"; }
 
-# 1. Command Line Tools; в Windows git уже поставил instalar.ps1
+# 1. Command Line Tools; в Windows git уже поставил instalar.ps1. Шаги 1, 3, 5 и 9 нужны только плагину Claude
+if [ -n "$CON_CLAUDE" ]; then
 if [ -z "$WIN" ] && ! xcode-select -p >/dev/null 2>&1; then
     echo "1. macOS поставит служебные инструменты, 5-15 минут"
     xcode-select --install >>"$LOG" 2>&1
@@ -72,6 +77,7 @@ fi
 # xcode-select отвечает и тогда, когда git не запускается: не принята лицензия Xcode
 git --version >>"$LOG" 2>&1 || { causa; fallo "1. не запускается git: если стоит Xcode, открой его один раз и прими лицензию, потом запусти установку снова"; }
 echo "1. служебные инструменты на месте"
+fi
 
 # 2. uv, Python 3.12 и кеш зависимостей tutor.py: первый вызов tutor пройдет без сети
 ok_uv=1
@@ -92,6 +98,7 @@ fi
 [ "$ok_uv" = 1 ] || { causa; fallo "2. не удалось подготовить uv и Python: проверь интернет и запусти снова"; }
 echo "2. uv и Python 3.12 готовы"
 
+if [ -n "$CON_CLAUDE" ]; then
 # 3. CLI claude (9.3 f: CLI приложения лежит в версионном каталоге, его не ищем)
 # старый CLI (2.1.47 и раньше) не знает marketplace add --scope, а на старой macOS не запускается вовсе: годность проверяет --help
 sirve() { [ -n "$1" ] && [ -x "$1" ] && "$1" plugin marketplace add --help 2>>"$LOG" </dev/null | grep -q -e --scope; }
@@ -114,6 +121,7 @@ if [ -z "$CLAUDE" ]; then
     fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
 fi
 echo "3. приложение Claude на месте"
+fi
 
 # 4. Папка ученика: окно macOS; без графики - вопрос в Терминале
 sincronizada() {
@@ -148,7 +156,7 @@ ventana_carpeta() {
     osascript -e 'POSIX path of (choose folder with prompt "Выбери папку для занятий испанским или создай новую кнопкой «Новая папка»" default location (path to home folder))'
 }
 preguntar_carpeta() {
-    printf "Где хранить занятия? Перетащи сюда папку из Finder или напиши ее имя и нажми Enter (просто Enter - папка Espanol в домашней папке): "
+    printf "Где хранить занятия? Перетащи сюда папку или напиши ее имя и нажми Enter (просто Enter - папка Espanol в домашней папке): "
     { read -r CARPETA </dev/tty; } 2>/dev/null || CARPETA=""
     echo
     CARPETA="${CARPETA//\"/}"   # Windows берет перетащенный путь в кавычки
@@ -210,10 +218,7 @@ cd "$CARPETA" || fallo "5. нет доступа к папке $CARPETA"
 NO_PLUGIN="5. плагин не поставился: запусти установку снова, а если не помогло - пришли эти строки тому, кто дал тебе репетитора (подробности: $LOG)"
 # репозиторий открытый: ключи SSH не нужны, а медленной сети мало двух минут по умолчанию
 export CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1 CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=300000
-if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.json" "$CARPETA"; then
-    "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
-        && "$CLAUDE" plugin update "$PLUGIN" --scope local >>"$LOG" 2>&1 || { causa; fallo "$NO_PLUGIN"; }
-    echo "5. плагин обновлен"
+novedades() {
     # что нового: записи NOVEDADES.md новее той, что ученик уже видел (хук хранит ее заголовок); без нее - первая
     # shortcut: заголовок берется sed из JSON, заголовки без кавычек; при кавычках в заголовке будет одна запись
     VISTO=$(sed -n 's/.*"nota": "\([^"]*\)".*/\1/p' "$CARPETA/.tutor/actualizacion.json" 2>/dev/null)
@@ -221,6 +226,14 @@ if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.j
     # LC_ALL=C: awk macOS сравнивает строки по локали, и в UTF-8 разные кириллические заголовки равны
     [ -f "$A/NOVEDADES.md" ] && LC_ALL=C awk -v v="$VISTO" '/^## /{if (substr($0, 4) == v || (v == "" && n)) exit
         if (!n++) print "что нового:"; next} n && NF' "$A/NOVEDADES.md"
+}
+if [ -z "$CON_CLAUDE" ]; then
+    [ ! -f "$CARPETA/.codex/config.toml" ] || novedades
+elif "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.json" "$CARPETA"; then
+    "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
+        && "$CLAUDE" plugin update "$PLUGIN" --scope local >>"$LOG" 2>&1 || { causa; fallo "$NO_PLUGIN"; }
+    echo "5. плагин обновлен"
+    novedades
 else
     "$CLAUDE" plugin marketplace add "$REPO#$REF" --scope local >>"$LOG" 2>&1 \
         && "$CLAUDE" plugin install "$PLUGIN" --scope local >>"$LOG" 2>&1 || { causa; fallo "$NO_PLUGIN"; }
@@ -229,7 +242,7 @@ fi
 
 # 6. Блок CLAUDE.md и настройки папки (autoUpdate выключен, разрешение, изоляция)
 set --
-if [ -n "$AISLAR" ]; then
+if [ -n "$AISLAR" ] && [ -n "$CON_CLAUDE" ]; then
     if "$CLAUDE" plugin list --json >"$T/p.json" 2>>"$LOG"; then
         set -- --aislar "$T/p.json"
     else
@@ -238,6 +251,10 @@ if [ -n "$AISLAR" ]; then
 fi
 py --repo "$REPO" --ref "$REF" "$@" "$CARPETA" || exit 1
 echo "6. настройки папки записаны"
+if [ -n "$CON_CODEX" ]; then
+    pyrun instalar_codex.py --tgz "$T/a.tgz" --src "$A" --uv "$UV" "$CARPETA" || exit 1
+    echo "6. Codex подключен: открой в нем эту папку, разреши доверять ей и напиши hola"
+fi
 
 # данные ученика не создаются и не мигрируют: это делает первая запись в сессии
 
@@ -261,6 +278,7 @@ mkdir -p "$M" && rm -f "$M/Установка и обновление.html" "$M/
 echo "8. памятки в папке Памятки"
 
 # 9. Итог
+if [ -n "$CON_CLAUDE" ]; then
 NO_VISTO="9. не смог проверить установку: покажи это тому, кто ставил репетитора (подробности: $LOG)"
 "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" || fallo "$NO_VISTO"
 rc=0
@@ -270,5 +288,6 @@ case $rc in
     1) fallo "$NO_PLUGIN" ;;
     *) fallo "$NO_VISTO" ;;
 esac
+fi
 rm -f "$LOG"
 echo "готово"

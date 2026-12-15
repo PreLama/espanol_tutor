@@ -57,7 +57,7 @@ def test_estado_exception_logged(run, monkeypatch, tdir):  # estado без _stdi
 def test_no_folder_is_12(cfg, prueba, tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path); monkeypatch.delenv("TUTOR_DIR", raising=False)
     assert cli.main(["prueba", "x"], cfg) == 12
-    assert capsys.readouterr().out == "нет папки репетитора: открой Claude в папке занятий (код 12)\n"
+    assert capsys.readouterr().out == "нет папки репетитора: открой Claude или Codex в папке занятий (код 12)\n"
 @pytest.mark.parametrize("broken, code", [(None, 10), ("import modulo_que_no_existe\n", 13), ("def (\n", 13)])
 def test_tutor_py_import_failure(tmp_path, broken, code):  # без uv: интерпретатор тестов
     shutil.copytree(REPO / "scripts", tmp_path / "scripts", ignore=shutil.ignore_patterns("__pycache__"))

@@ -5,6 +5,8 @@ import pytest
 from conftest import REPO
 
 
+SHA = "0123456789ab" + "c" * 28   # коммит архива: git archive пишет его в заголовок
+
 # --- подставное окружение: curl, xcode-select, claude, uv пишут вызовы в fake/calls.jsonl ---
 LOGGER = """import json, os, sys
 def log(cmd):
@@ -83,7 +85,7 @@ a = sys.argv[1:]
 if a == ["python", "install", "3.12"]:
     sys.exit(0)
 py = next(i for i, x in enumerate(a) if x.endswith(".py"))
-if a[py].endswith("/tutor.py"):
+if a[py].endswith("/tutor.py") and a[-1] != "mcp":
     sys.exit(12)
 os.execv({exe!r}, [{exe!r}, *a[py:]])
 """
@@ -98,8 +100,8 @@ def entorno(tmp_path):
     for d in (home, binp, fake, t, tmp_path / "Claude.app"):
         d.mkdir()
     log = fake / "calls.jsonl"
-    with tarfile.open(fake / "a.tgz", "w:gz") as tar:
-        for d in ("scripts", "templates", "guias", "NOVEDADES.md"):
+    with tarfile.open(fake / "a.tgz", "w:gz", format=tarfile.PAX_FORMAT, pax_headers={"comment": SHA}) as tar:
+        for d in ("scripts", "templates", "guias", "NOVEDADES.md", "rules", "skills", "curriculum"):
             tar.add(REPO / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
     kw = dict(log=str(log), fake=str(fake), instalar=str(REPO / "instalar.sh"), exe=sys.executable, viejo="/viejo/")
     _fake(binp / "curl", CURL, **kw)
@@ -210,6 +212,28 @@ def test_macos_vieja_y_git_roto(entorno, tmp_path):
     assert r.returncode == 1 and "dyld: Symbol not found" in r.stdout and r.stdout.splitlines()[-1].startswith("3. не поставилась")
     (b / "git").write_text("#!/bin/sh\necho 'license agreements' >&2\nexit 69\n"); (b / "git").chmod(0o755)
     r = correr(env, str(c)); assert r.returncode == 1 and "лицензию" in r.stdout.splitlines()[-1]
+
+def test_solo_codex(entorno, tmp_path):
+    import tomllib
+    env, c, log = entorno; h = Path(env["HOME"]); (h / ".codex").mkdir()
+    env = dict(env, CLAUDE_APP=str(tmp_path / "nada"), FAKE_SIN_CLT="1")          # ни Claude, ни служебных инструментов
+    c.mkdir(); (c / "AGENTS.md").write_text("Мое правило.\n"); (c / ".codex").mkdir(); (c / ".codex/config.toml").write_text('model = "x"\n')
+    r = correr(env, str(c)); assert r.returncode == 0 and r.stdout.splitlines()[-1] == "готово", r.stdout + r.stderr
+    assert calls(log, "claude") == [] and "что нового:" in r.stdout                # config.toml был до установки
+    t = tomllib.loads((c / ".codex/config.toml").read_text()); s = t["mcp_servers"]["espanol"]
+    assert t["model"] == "x" and s["cwd"] == str(c.resolve()) and s["args"][-1] == "mcp" and f"/share/espanol/{SHA[:12]}/scripts/tutor.py" in s["args"][-2]
+    a = (c / "AGENTS.md").read_text(); assert a.startswith("Мое правило.") and "# Правила репетитора" in a and "tutor estado --apertura" in a
+    assert len(a.encode()) < 32 * 1024                                             # предел AGENTS.md в Codex
+    assert sorted(os.listdir(c / ".agents/skills/espanol")) == sorted(os.listdir(REPO / "skills"))
+    antes = [(c / f).read_bytes() for f in ("AGENTS.md", ".codex/config.toml")]
+    (c / ".agents/skills/espanol/vieja").mkdir()                                   # скилл, убранный из новой версии
+    assert correr(env, str(c)).returncode == 0 and not (c / ".agents/skills/espanol/vieja").exists()
+    assert [(c / f).read_bytes() for f in ("AGENTS.md", ".codex/config.toml")] == antes
+
+def test_claude_y_codex(entorno):
+    env, c, log = entorno; (Path(env["HOME"]) / ".codex").mkdir()
+    r = correr(env, str(c)); assert r.returncode == 0 and "5. плагин поставлен" in r.stdout and "6. Codex подключен" in r.stdout
+    assert (c / ".codex/config.toml").exists() and (INSTALL, c.resolve()) in calls(log, "claude")
 
 @pytest.fixture
 def windows(entorno, tmp_path):

@@ -6,7 +6,7 @@
 |---|---|---|
 | `unit/` | модули `scripts/tutorlib` в процессе: контекст `ctx`, поддельный Anki из `fakes.py` | ~6 с |
 | `shell/` | `bin/tutor`, хук SessionStart и `tutor.py` отдельным процессом с поддельным `uv` | ~18 с |
-| `install/` | `instalar.sh` и `instalar_settings.py` с поддельными `claude`, `uv`, `curl` | ~18 с |
+| `install/` | `instalar.sh`, `instalar_settings.py` и `instalar_codex.py` с поддельными `claude`, `uv`, `curl`; Windows - имитация Git Bash | ~18 с |
 | `contract/` | тексты и данные репозитория: правила, скиллы, памятки, README, учебный план, манифест, типографика | ~6 с |
 
 Общие фикстуры - в `conftest.py`, поддельный AnkiConnect - в `fakes.py`, учебный план для тестов - в `fixtures/temas_min.json`. Папка `tests` есть в `pythonpath` (`pytest.ini`), поэтому `from conftest import ...` и `from fakes import ...` работают из любой подпапки.

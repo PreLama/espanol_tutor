@@ -22,7 +22,7 @@ def test_find_root(tdir, tmp_path):
     nested = tdir / "clases" / "a"; nested.mkdir(parents=True)
     assert find_root(nested, {}) == tdir and find_root(Path("/"), {"TUTOR_DIR": str(tdir)}) == tdir
     with pytest.raises(TutorError) as e: find_root(tmp_path, {})
-    assert (e.value.code, e.value.line) == (12, "нет папки репетитора: открой Claude в папке занятий")
+    assert (e.value.code, e.value.line) == (12, "нет папки репетитора: открой Claude или Codex в папке занятий")
     with pytest.raises(TutorError) as e: find_root(tdir, {"TUTOR_DIR": str(tmp_path / "nada")})  # TUTOR_DIR без .tutor
     assert e.value.code == 12
 def test_make_ctx_and_tz(tdir, cfg):
