@@ -41,6 +41,8 @@ def merge(s: dict, repo: str, ref: str, plugins: list[dict] | None) -> dict:
         allow.append(PERMISO)
     # подсказка следующей реплики в поле ввода часто и есть ответ на задание; выбор ученика, если он есть, не трогаем
     s.setdefault("promptSuggestionEnabled", False)
+    if sys.platform == "win32":   # tutor - команда Git Bash: в инструменте PowerShell ее нет и разрешение Bash(...) не действует
+        _dict(s, "env").setdefault("CLAUDE_CODE_USE_POWERSHELL_TOOL", "0")
     deny = s["permissions"].setdefault("deny", [])
     if not isinstance(deny, list):
         raise ValueError("deny")

@@ -211,6 +211,47 @@ def test_macos_vieja_y_git_roto(entorno, tmp_path):
     (b / "git").write_text("#!/bin/sh\necho 'license agreements' >&2\nexit 69\n"); (b / "git").chmod(0o755)
     r = correr(env, str(c)); assert r.returncode == 1 and "лицензию" in r.stdout.splitlines()[-1]
 
+@pytest.fixture
+def windows(entorno, tmp_path):
+    """Git Bash: uname, cygpath, powershell.exe и .exe-имена; сама Windows здесь не проверяется."""
+    env, c, log = entorno; b, fake = tmp_path / "bin", tmp_path / "fake"
+    (b / "claude").unlink(); (b / "xcode-select").unlink(); (b / "osascript").unlink()
+    (Path(env["HOME"]) / "AppData/Packages/Claude_pzs8sxrjxfjjc").mkdir(parents=True)
+    (b / "uname").write_text("#!/bin/sh\necho MINGW64_NT-10.0-26200\n")
+    (b / "cygpath").write_text("#!/bin/sh\nprintf '%s\\n' \"$2\" | sed 's#^C:##' | tr '\\\\' /\n")
+    _fake(b / "powershell.exe", """
+log("powershell")
+c, h = sys.argv[-1], os.environ["HOME"] + "/.local/bin/"
+os.makedirs(h, exist_ok=True)
+import shutil
+if "astral.sh/uv/install.ps1" in c: shutil.copy({fake!r} + "/uv", h + "uv.exe")
+elif "claude.ai/install.ps1" in c: shutil.copy({fake!r} + "/claude", h + "claude.exe")
+elif "FolderBrowserDialog" in c:
+    if "FAKE_CARPETA" not in os.environ: sys.stderr.write("-128\\n"); sys.exit(1)
+    print(os.environ["FAKE_CARPETA"] + "\\r")
+elif "MessageBox" in c: print(os.environ.get("FAKE_BOTON", "Yes") + "\\r")
+else: sys.exit(1)
+""", log=str(log), fake=str(fake))
+    for f in ("uname", "cygpath"): (b / f).chmod(0o755)
+    return dict(env, LOCALAPPDATA="C:" + env["HOME"].replace("/", "\\") + "\\AppData"), c, log
+
+def test_windows_instala_y_boton(windows):
+    env, c, log = windows; ruta = "C:" + str(c).replace("/", "\\")
+    r = correr(env, ruta); assert r.returncode == 0 and r.stdout.splitlines()[-1] == "готово", r.stdout + r.stderr
+    t = (c / "Обновить репетитора.cmd").read_bytes(); assert t.isascii() and b"__" not in t and b"PreLama/espanol_tutor/stable/instalar.ps1" in t
+    assert not (c / "Обновить репетитора.command").exists() and (INSTALL, c.resolve()) in calls(log, "claude")
+    assert correr(env, ruta).returncode == 0 and (UPDATE, c.resolve()) in calls(log, "claude")
+
+def test_windows_ventana(windows):
+    env, _, _ = windows; h = Path(env["HOME"]); w = lambda p: "C:" + str(p).replace("/", "\\")
+    (h / "Mis clases").mkdir(); r = correr(dict(env, FAKE_CARPETA=w(h / "Mis clases")))
+    assert r.returncode == 0 and (h / "Mis clases/.tutor").is_dir()
+    assert "не выбрана" in correr(env).stdout.splitlines()[-1]
+    r = correr(dict(env, FAKE_CARPETA=w(h))); assert r.returncode == 0 and (h / "Espanol/.tutor").is_dir()   # «Да» - создать Espanol
+    assert "синхронизации" in correr(env, w(h / "OneDrive - Escuela/Esp")).stdout or "раздвоиться" in correr(env, w(h / "OneDrive/Esp")).stdout
+    shutil.rmtree(h / "AppData"); shutil.rmtree(h / ".claude", ignore_errors=True)
+    r = correr(env, w(h / "X")); assert r.returncode == 1 and "нет приложения Claude" in r.stdout
+
 def test_datos_intactos(entorno):                                                # перенос на новый Mac
     env, c, _ = entorno; (c / ".tutor").mkdir(parents=True); (c / ".tutor/state.json").write_text('{"schema_version": "1.0"}')
     assert correr(env, str(c)).returncode == 0 and os.listdir(c / ".tutor") == ["state.json"]

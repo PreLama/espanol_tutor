@@ -1,14 +1,16 @@
 """Книги ученика: libros/catalogo.json, постраничные тексты и учебник школы в профиле.
 
 Каталог - данные ученика: книга выбирается только из каталога, путь к тексту не выходит из libros/.
-Файлы читаются средствами macOS без зависимостей (uv работает офлайн): PDF - PDFKit через osascript,
-EPUB - zipfile, DOCX, DOC, RTF, ODT, HTML и TXT - textutil. «Страница» не-PDF - раздел EPUB или кусок текста.
+На Mac файлы читаются средствами системы без зависимостей: PDF - PDFKit через osascript, DOCX, DOC, RTF, ODT,
+HTML и TXT - textutil. На остальных системах PDF - pypdfium2 (ставится там вместе с fsrs), DOCX, ODT, HTML и TXT -
+стандартная библиотека, RTF и DOC не читаются. EPUB везде - zipfile. «Страница» не-PDF - раздел EPUB или кусок текста.
 Формат каталога - docs/propietario.md, раздел «Библиотека».
 """
 import json
 import posixpath
 import re
 import subprocess
+import sys
 import unicodedata
 import zipfile
 from urllib.parse import unquote
@@ -136,8 +138,34 @@ def _unidades(lib: dict) -> list[dict]:
     return [x for x in u if isinstance(x, dict)] if isinstance(u, list) else []
 
 
+def _no_abre(path) -> TutorError:
+    return TutorError(BAD_CALL, f"PDF {Path(path).name} не открылся: файл поврежден или защищен паролем")
+
+
+def _pdfium(modo: str, path: Path, *resto) -> list[int]:
+    """То же, что JXA, вне macOS."""
+    import pypdfium2   # здесь: на Mac его нет
+    try:
+        with pypdfium2.PdfDocument(path) as d:
+            n = len(d)
+            if modo == "imagen":
+                k, dest = resto
+                if not 1 <= k <= n:
+                    raise TutorError(BAD_CALL, f"такой страницы нет: в PDF {n} страниц")
+                d[k - 1].render(scale=1400 / max(d[k - 1].get_size())).to_pil().save(dest)
+                return [n]
+            textos = [p.get_textpage().get_text_bounded().replace("\r\n", "\n") for p in d]
+    except pypdfium2.PdfiumError:
+        raise _no_abre(path) from None
+    if modo == "texto":
+        Path(resto[0]).write_text("\f".join(textos), encoding="utf-8", newline="")
+    return [n, sum(len(t.strip()) for t in textos)]
+
+
 def _osa(*args) -> list[int]:
     """Числа ответа JXA после OK; PDF не открылся - строка ученику, а не сбой."""
+    if sys.platform != "darwin":
+        return _pdfium(*args)
     try:
         r = subprocess.run(["osascript", "-l", "JavaScript", "-e", JXA, *map(str, args)],
                            capture_output=True, text=True, timeout=OSA_S)
@@ -147,7 +175,7 @@ def _osa(*args) -> list[int]:
     if out[:1] == ["PAGES"]:
         raise TutorError(BAD_CALL, f"такой страницы нет: в PDF {out[1]} страниц")
     if r.returncode != 0 or out[:1] != ["OK"]:
-        raise TutorError(BAD_CALL, f"PDF {Path(args[1]).name} не открылся: файл поврежден или защищен паролем")
+        raise _no_abre(args[1])
     return [int(x) for x in out[1:]]
 
 
@@ -170,7 +198,7 @@ def _pdfs(base: Path) -> list[str]:
     if not base.is_dir():
         return []
     # NFC: имя из Finder бывает в NFD, а поле JSON нормализует textin; APFS находит файл в обеих формах
-    return sorted(unicodedata.normalize("NFC", str(p.relative_to(base))) for p in base.rglob("*") if p.suffix.lower() in FORMATOS and p.is_file()
+    return sorted(unicodedata.normalize("NFC", p.relative_to(base).as_posix()) for p in base.rglob("*") if p.suffix.lower() in FORMATOS and p.is_file()
                   and not any(x.startswith(("_", ".")) for x in p.relative_to(base).parts))
 
 
@@ -242,11 +270,34 @@ def _epub(path: Path) -> list[str]:
         return out
 
 
+def _sin_textutil(path: Path) -> str:
+    """Текст DOCX, ODT, HTML и TXT вне macOS."""
+    ext = path.suffix.lower()
+    if ext in (".docx", ".odt"):
+        with zipfile.ZipFile(path) as z:
+            raiz = ElementTree.fromstring(z.read("word/document.xml" if ext == ".docx" else "content.xml"))
+        return "\n".join("".join(p.itertext()) for p in raiz.iter() if p.tag.rsplit("}", 1)[-1] in ("p", "h"))
+    if ext in (".doc", ".rtf"):
+        raise TutorError(BAD_CALL, f"файл {path.name}: DOC и RTF читаются только на Mac, сохрани книгу как PDF или DOCX")
+    datos = path.read_bytes()
+    try:
+        t = datos.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        t = datos.decode("cp1252", "replace")   # старый испанский текст из Windows
+    if ext == ".txt":
+        return t
+    h = _Html()
+    h.feed(t)
+    return "".join(h.partes)
+
+
 def _textos(path: Path) -> list[str]:
     """«Страницы» не-PDF. Файл не открылся - строка ученику."""
     try:
         if path.suffix.lower() == ".epub":
             return _epub(path)
+        if sys.platform != "darwin":
+            return _trozos(_sin_textutil(path))
         r = subprocess.run(["textutil", "-convert", "txt", "-stdout", str(path)], capture_output=True, timeout=OSA_S)
         if r.returncode != 0:
             raise ValueError
@@ -389,7 +440,7 @@ def cmd_nuevos(ctx, _args, _stdin):
     nuevos = [r for r in todos if r not in rutas]
     if not todos:
         abierta = render.abrir(base)
-        print(("Папка libros открыта в Finder" if abierta else f"Папка для книг: {base}") +
+        print(("Папка libros открыта" if abierta else f"Папка для книг: {base}") +
               ": положи туда учебник (PDF, EPUB, DOCX и другие) и скажи «готово».", file=ctx.out)
         return 0
     if not nuevos:

@@ -7,9 +7,10 @@ echo "sudo не нужен"
 # имена с префиксом: чужие REPO и REF из окружения ученика не меняют источник
 REPO="${ESPANOL_REPO:-PreLama/espanol_tutor}"
 REF="${ESPANOL_REF:-stable}"
-CLAUDE_APP="${CLAUDE_APP:-/Applications/Claude.app}"
-[ -d "$CLAUDE_APP" ] || { [ -d "$HOME/Applications/Claude.app" ] && CLAUDE_APP="$HOME/Applications/Claude.app"; }
-UV="$HOME/.local/bin/uv"
+# Windows: этот же файл запускает instalar.ps1 в Git Bash
+WIN=""
+case "$(uname -s)" in MINGW*|MSYS*) WIN=1; export PYTHONUTF8=1 ;; esac
+UV="$HOME/.local/bin/uv${WIN:+.exe}"
 PLUGIN="espanol@espanol"
 CASA="$(cd "$HOME" && pwd -P)"
 
@@ -24,7 +25,7 @@ done
 
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-LOG=$(mktemp -t espanol-instalar)
+LOG=$(mktemp "${TMPDIR:-/tmp}/espanol-instalar.XXXXXXXX")   # не mktemp -t: в Git Bash он понимает шаблон иначе
 
 fallo() { echo "$1"; exit 1; }
 # последние строки журнала на экран: путь к файлу сам по себе ученику ничего не объясняет
@@ -39,11 +40,25 @@ for d in "$T/src"/*; do [ -d "$d" ] && A="$d"; done
 [ -n "$A" ] || fallo "0. нет связи с GitHub: проверь интернет и запусти снова"
 echo "0. архив $REF скачан"
 # приложение проверяем до долгих шагов: без него установка все равно не закончится
-[ -d "$CLAUDE_APP" ] || fallo "0. нет приложения Claude: поставь его с https://claude.com/download и запусти снова"
+hay_claude() {
+    local d
+    if [ -n "$WIN" ]; then
+        # приложение из магазина, из установщика или уже работавший Claude Code
+        for d in "$(cygpath -u "$LOCALAPPDATA")"/Packages/Claude_* "$(cygpath -u "$LOCALAPPDATA")/AnthropicClaude" "$HOME/.claude"; do
+            [ -d "$d" ] && return 0
+        done
+        return 1
+    fi
+    [ -d "${CLAUDE_APP:-/Applications/Claude.app}" ] || [ -d "$HOME/Applications/Claude.app" ]
+}
+hay_claude || fallo "0. нет приложения Claude: поставь его с https://claude.com/download и запусти снова"
 py() { "$UV" run --quiet --no-project --python 3.12 "$A/scripts/instalar_settings.py" "$@"; }
 
-# 1. Command Line Tools
-if ! xcode-select -p >/dev/null 2>&1; then
+# установщики uv и Claude для Windows - скрипты PowerShell
+pshell() { MSYS2_ARG_CONV_EXCL="*" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $1"; }
+
+# 1. Command Line Tools; в Windows git уже поставил instalar.ps1
+if [ -z "$WIN" ] && ! xcode-select -p >/dev/null 2>&1; then
     echo "1. macOS поставит служебные инструменты, 5-15 минут"
     xcode-select --install >>"$LOG" 2>&1
     n=0
@@ -60,7 +75,9 @@ echo "1. служебные инструменты на месте"
 
 # 2. uv, Python 3.12 и кеш зависимостей tutor.py: первый вызов tutor пройдет без сети
 ok_uv=1
-if [ ! -x "$UV" ]; then
+if [ ! -x "$UV" ] && [ -n "$WIN" ]; then
+    UV_INSTALL_DIR="$(cygpath -w "$HOME/.local/bin")" UV_NO_MODIFY_PATH=1 pshell 'irm https://astral.sh/uv/install.ps1 | iex' >>"$LOG" 2>&1 </dev/null || ok_uv=0
+elif [ ! -x "$UV" ]; then
     # сначала файл, потом запуск: сбой curl виден по коду, а не прячется за sh
     curl -LsSf https://astral.sh/uv/install.sh -o "$T/uv.sh" >>"$LOG" 2>&1 \
         && env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh "$T/uv.sh" >>"$LOG" 2>&1 || ok_uv=0
@@ -72,18 +89,23 @@ if [ "$ok_uv" = 1 ] && [ -x "$UV" ] && "$UV" python install 3.12 >>"$LOG" 2>&1; 
 else
     ok_uv=0
 fi
-[ "$ok_uv" = 1 ] || fallo "2. не удалось подготовить uv и Python: проверь интернет и запусти снова"
+[ "$ok_uv" = 1 ] || { causa; fallo "2. не удалось подготовить uv и Python: проверь интернет и запусти снова"; }
 echo "2. uv и Python 3.12 готовы"
 
 # 3. CLI claude (9.3 f: CLI приложения лежит в версионном каталоге, его не ищем)
 # старый CLI (2.1.47 и раньше) не знает marketplace add --scope, а на старой macOS не запускается вовсе: годность проверяет --help
 sirve() { [ -n "$1" ] && [ -x "$1" ] && "$1" plugin marketplace add --help 2>>"$LOG" </dev/null | grep -q -e --scope; }
 CLAUDE=""
-for c in "$(command -v claude 2>/dev/null)" "$HOME/.local/bin/claude"; do sirve "$c" && { CLAUDE="$c"; break; }; done
+LOCAL_CLI="$HOME/.local/bin/claude${WIN:+.exe}"
+for c in "$(command -v claude 2>/dev/null)" "$LOCAL_CLI"; do sirve "$c" && { CLAUDE="$c"; break; }; done
 if [ -z "$CLAUDE" ]; then
     echo "3. ставлю свежую командную строку Claude, несколько минут"
-    curl -fsSL https://claude.ai/install.sh -o "$T/claude.sh" >>"$LOG" 2>&1 && bash "$T/claude.sh" >>"$LOG" 2>&1 </dev/null
-    sirve "$HOME/.local/bin/claude" && CLAUDE="$HOME/.local/bin/claude"
+    if [ -n "$WIN" ]; then
+        pshell 'irm https://claude.ai/install.ps1 | iex' >>"$LOG" 2>&1 </dev/null
+    else
+        curl -fsSL https://claude.ai/install.sh -o "$T/claude.sh" >>"$LOG" 2>&1 && bash "$T/claude.sh" >>"$LOG" 2>&1 </dev/null
+    fi
+    sirve "$LOCAL_CLI" && CLAUDE="$LOCAL_CLI"
 fi
 if [ -z "$CLAUDE" ]; then
     V="$(sw_vers -productVersion 2>/dev/null)"
@@ -97,6 +119,10 @@ echo "3. приложение Claude на месте"
 sincronizada() {
     local p
     p="$(cd "$1" 2>/dev/null && pwd -P)" || p="$1"   # $HOME и путь сравниваются оба без симлинков
+    if [ -n "$WIN" ]; then   # OneDrive часто забирает себе Рабочий стол и Документы
+        case "$p/" in */OneDrive*/*|*/Dropbox*/*|*/iCloudDrive/*) return 0 ;; esac
+        return 1
+    fi
     case "$p/" in "$CASA/Library/Mobile Documents/"*|"$CASA/Library/CloudStorage/"*|"$CASA/Desktop/"*|"$CASA/Documents/"*) return 0 ;; esac
     return 1
 }
@@ -104,19 +130,35 @@ sincronizada() {
 boton() {
     local m="${1//\"/}"   # кавычка и \ в имени папки сломали бы строку AppleScript
     m="${m//\\/}"
+    if [ -n "$WIN" ]; then   # у MessageBox только «Да» и «Нет»: что они значат, сказано в тексте
+        m="${m//[\'‘’‚‛]/}"   # PowerShell считает кавычками и типографские
+        [ "$(pshell "Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.MessageBox]::Show('$m' + [char]10 + [char]10 + 'Да - $3. Нет - $2.', 'Репетитор испанского', 'YesNo')" 2>>"$LOG" | tr -d '\r')" = Yes ] \
+            && echo "$3" || echo "$2"
+        return
+    fi
     osascript -e "button returned of (display dialog \"$m\" buttons {\"$2\", \"$3\"} default button 2 with title \"Репетитор испанского\")" 2>>"$LOG"
+}
+ventana_carpeta() {
+    if [ -n "$WIN" ]; then
+        local r
+        r="$(pshell "Add-Type -AssemblyName System.Windows.Forms; \$d = New-Object Windows.Forms.FolderBrowserDialog; \$d.Description = 'Выбери папку для занятий испанским или создай новую'; \$d.SelectedPath = \$env:USERPROFILE; if (\$d.ShowDialog() -eq 'OK') { \$d.SelectedPath } else { [Console]::Error.WriteLine('-128'); exit 1 }")" || return 1
+        cygpath -u "${r%$'\r'}"
+        return
+    fi
+    osascript -e 'POSIX path of (choose folder with prompt "Выбери папку для занятий испанским или создай новую кнопкой «Новая папка»" default location (path to home folder))'
 }
 preguntar_carpeta() {
     printf "Где хранить занятия? Перетащи сюда папку из Finder или напиши ее имя и нажми Enter (просто Enter - папка Espanol в домашней папке): "
     { read -r CARPETA </dev/tty; } 2>/dev/null || CARPETA=""
     echo
-    CARPETA="${CARPETA//\\/}"   # путь, перетащенный в Терминал, приходит с \ перед пробелами
+    CARPETA="${CARPETA//\"/}"   # Windows берет перетащенный путь в кавычки
+    [ -n "$WIN" ] || CARPETA="${CARPETA//\\/}"   # путь, перетащенный в Терминал, приходит с \ перед пробелами
     CARPETA="${CARPETA%"${CARPETA##*[![:space:]]}"}"   # и с пробелом в конце
 }
 elegir_carpeta() {
     local d
     while :; do
-        if ! d="$(osascript -e 'POSIX path of (choose folder with prompt "Выбери папку для занятий испанским или создай новую кнопкой «Новая папка»" default location (path to home folder))' 2>"$T/osa")"; then
+        if ! d="$(ventana_carpeta 2>"$T/osa")"; then
             grep -q -- "-128" "$T/osa" && fallo "4. папка не выбрана, установка остановлена: запусти ее снова и выбери папку"
             preguntar_carpeta   # окно не открылось: нет графического сеанса
             return
@@ -146,6 +188,7 @@ if [ -z "$CARPETA" ]; then
     elegir_carpeta
 fi
 CARPETA="${CARPETA:-Espanol}"
+[ -n "$WIN" ] && case "$CARPETA" in ?:*) CARPETA="$(cygpath -u "$CARPETA")" ;; esac   # C:\Users\... - абсолютный путь
 case "$CARPETA" in
     "~") CARPETA="$HOME" ;;
     "~/"*) CARPETA="$HOME/${CARPETA#\~/}" ;;
@@ -199,13 +242,15 @@ echo "6. настройки папки записаны"
 # данные ученика не создаются и не мигрируют: это делает первая запись в сессии
 
 # 7. Кнопка «Обновить репетитора»
-B="$CARPETA/Обновить репетитора.command"
+BOTON=command
+[ -n "$WIN" ] && BOTON=cmd
+B="$CARPETA/Обновить репетитора.$BOTON"
 rm -f "$B"   # новый файл: без карантина и чужих атрибутов старого
 # значения через ENVIRON и index/substr: в sed и gsub & \ # в REPO или REF были бы разметкой
 REPO="$REPO" REF="$REF" FLAG="${AISLAR:+--aislar}" awk '
 function sub_all(s, k, v,   o, i) { o = ""; while ((i = index(s, k)) > 0) { o = o substr(s, 1, i - 1) v; s = substr(s, i + length(k)) } return o s }
 { print sub_all(sub_all(sub_all($0, "__REPO__", ENVIRON["REPO"]), "__REF__", ENVIRON["REF"]), "__AISLAR__", ENVIRON["FLAG"]) }' \
-    "$A/templates/actualizar.command" >"$B" && chmod +x "$B" || fallo "7. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
+    "$A/templates/actualizar.$BOTON" >"$B" && chmod +x "$B" || fallo "7. кнопка не записалась: проверь, что папка $CARPETA доступна для записи"
 echo "7. кнопка «Обновить репетитора» в папке"
 M="$CARPETA/Памятки"
 # старые имена без номеров (до нумерации) убираются, чтобы не было двух копий

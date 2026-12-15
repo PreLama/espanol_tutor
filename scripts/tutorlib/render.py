@@ -1,5 +1,6 @@
 """Файлы прогресса для ученика и панель (дизайн 5.7, 6.1)."""
 import html
+import os
 import subprocess
 import sys
 import unicodedata
@@ -675,6 +676,9 @@ def render_all(ctx, d) -> None:
 
 def abrir(path: Path) -> bool:
     try:
+        if sys.platform == "win32":
+            os.startfile(path)
+            return True
         return subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
                               capture_output=True).returncode == 0
     except OSError:

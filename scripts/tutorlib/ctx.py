@@ -2,7 +2,7 @@
 import os
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone, tzinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Callable, Mapping, TextIO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -99,6 +99,29 @@ def _zone(name: str) -> tzinfo | None:
         return None
 
 
+class _Sistema(tzinfo):
+    """Пояс системы с переходом на летнее время: в Windows нет базы zoneinfo, а правила знает сама система."""
+
+    @staticmethod
+    def _desfase(dt):
+        try:
+            return dt.astimezone().utcoffset()
+        except (OSError, OverflowError, ValueError):   # Windows не переводит даты до 1970 года
+            return datetime.now().astimezone().utcoffset()
+
+    def utcoffset(self, dt):
+        return self._desfase(dt.replace(tzinfo=None) if dt else datetime.now())
+
+    def dst(self, _dt):
+        return timedelta(0)
+
+    def tzname(self, _dt):
+        return "local"
+
+    def fromutc(self, dt):
+        return dt + self._desfase(dt.replace(tzinfo=timezone.utc))
+
+
 def local_tz(env: Mapping[str, str]) -> tzinfo:
     # нужен пояс с правилами перехода: с текущим смещением летний момент, прочитанный зимой, попадет не в тот день
     z = _zone(env.get("TZ", "").removeprefix(":"))
@@ -112,7 +135,7 @@ def local_tz(env: Mapping[str, str]) -> tzinfo:
                 return z
     except OSError:
         pass
-    return datetime.now().astimezone().tzinfo
+    return _Sistema()
 
 
 def make_ctx(cfg: Config, env: Mapping[str, str], cwd: Path) -> Ctx:

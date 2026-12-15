@@ -1,0 +1,38 @@
+# Настоящая установка в чистой Windows: на Mac ветки Windows проверяются только имитацией
+name: windows
+on:
+  push:
+    branches: [main, "candidato*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  instalar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ESPANOL_REPO: ${{ github.repository }}
+      ESPANOL_REF: ${{ github.ref_name }}
+      ESPANOL_CARPETA: C:\clases de prueba
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установка и повторный запуск в Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:ESPANOL_CARPETA\.tutor", "$env:USERPROFILE\.claude", "$env:USERPROFILE\.codex" | Out-Null
+          Get-Content -Raw -Encoding UTF8 instalar.ps1 | Invoke-Expression
+          Get-Content -Raw -Encoding UTF8 instalar.ps1 | Invoke-Expression
+          if (-not (Test-Path "$env:ESPANOL_CARPETA\CLAUDE.md")) { throw 'установка не дошла до конца' }
+          if (-not (Select-String -Quiet 'espanol@espanol' "$env:ESPANOL_CARPETA\.claude\settings.local.json")) { throw 'плагин не включен' }
+      - name: Команды tutor в Git Bash
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$(dirname "$(find ~/.claude/plugins/cache/espanol -path '*/bin/tutor' | head -1)"):$PATH"
+          cd "/c/clases de prueba"
+          tutor estado
+          tutor clase --json '{"palabras": [{"es": "el niño", "ru": ["ребенок"]}], "resumen_md": "/ser/ и estar"}'
+          grep -q 'ребенок' .tutor/vocab.json
+          grep -q '/ser/ и estar' clases/*.md
+          ! grep -q $'\r' .tutor/state.json
+          echo '{"source": "startup"}' | "$(dirname "$(command -v tutor)")/../hooks/session_start" | grep -q 'Состояние ученика'

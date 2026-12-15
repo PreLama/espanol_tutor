@@ -9,6 +9,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -114,6 +115,8 @@ def http_transport(payload: dict, timeout: float, url: str) -> dict:
 
 def anki_corriendo() -> bool:
     try:
+        if sys.platform == "win32":
+            return b"anki.exe" in subprocess.run(["tasklist", "/FI", "IMAGENAME eq anki.exe"], capture_output=True, timeout=3).stdout.lower()
         return subprocess.run(["pgrep", "-ix", "Anki"], capture_output=True, timeout=1).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -492,8 +495,14 @@ def cmd_actualizar(ctx, _args, _stdin):
 # установка Anki и AnkiConnect по просьбе ученика; пути - швы для тестов
 ADDON_ID = "2055492159"
 ADDON_URL = "https://ankiweb.net/shared/download/" + ADDON_ID + "?v=2.1&p={p}"
-APPS = ("/Applications/Anki.app", "~/Applications/Anki.app")
-ADDONS = "~/Library/Application Support/Anki2/addons21"
+if sys.platform == "win32":
+    APPS = (os.path.expandvars(r"%LOCALAPPDATA%\Programs\Anki"), os.path.expandvars(r"%ProgramFiles%\Anki"))
+    ADDONS = os.path.expandvars(r"%APPDATA%\Anki2\addons21")
+    CURL = "curl"
+else:
+    APPS = ("/Applications/Anki.app", "~/Applications/Anki.app")
+    ADDONS = "~/Library/Application Support/Anki2/addons21"
+    CURL = "/usr/bin/curl"
 BREWS = ("/opt/homebrew/bin/brew", "/usr/local/bin/brew")
 RELEASE_API = "https://api.github.com/repos/ankitects/anki/releases/latest"   # apps.ankiweb.net отвечает не везде, GitHub - да
 BREW_S = 540   # меньше 10 минут предела Bash в Claude Code: tutor успевает сказать свою строку
@@ -518,7 +527,7 @@ def _punto(app: Path) -> str:
 def _bajar(url: str, dest: Path, limite: int = 120) -> bool:
     # системный curl, а не urllib: Python из uv не всегда видит сертификаты macOS
     try:
-        return subprocess.run(["/usr/bin/curl", "-fsSL", "-m", str(limite), "-o", str(dest), url],
+        return subprocess.run([CURL, "-fsSL", "-m", str(limite), "-o", str(dest), url],
                               capture_output=True, timeout=limite + 30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -588,7 +597,10 @@ def cmd_instalar(ctx, _args, _stdin):
         out.append("Anki уже стоит")
     else:
         brew = next((b for b in BREWS if os.access(b, os.X_OK)), None)
-        if brew:
+        if sys.platform == "win32":
+            ok, como = _run(["winget", "install", "--id", "Anki.Anki", "-e", "--source", "winget", "--silent",
+                             "--accept-source-agreements", "--accept-package-agreements"], BREW_S), "через winget"
+        elif brew:
             ok, como = _run([brew, "install", "--cask", "anki"], BREW_S), "через Homebrew"
         else:
             ok, como = _dmg(), "с GitHub"

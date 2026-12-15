@@ -21,13 +21,16 @@ TUTOR_DIR=$d "$CLAUDE_PLUGIN_ROOT/bin/tutor" estado --hook <"$t/in" >"$t/out" 2>
 pid=$!
 i=0
 muerto=0
+paso=0.02 max=250
+# в Git Bash запуск sleep сам стоит десятки мс: с шагом 0.02 ожидание вышло бы за лимит хука
+case $(uname -s) in MINGW*|MSYS*) paso=0.2 max=25 ;; esac
 while kill -0 "$pid" 2>/dev/null; do
-    if [ "$i" -ge 250 ]; then
+    if [ "$i" -ge "$max" ]; then
         matar "$pid"
         muerto=1
         break
     fi
-    sleep 0.02
+    sleep "$paso"
     i=$((i + 1))
 done
 if [ "$muerto" -eq 0 ] && wait "$pid"; then rc=0; else rc=1; fi

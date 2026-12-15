@@ -159,6 +159,30 @@ def test_nuevos_ver_agregar(ctx, run):
     assert run("libro", "ver", "aula", "1")[0] == 0   # книга каталога - и по названию
 
 
+def test_pdf_y_textos_fuera_de_mac(ctx, run, monkeypatch, ru_line):   # Windows: pypdfium2 и стандартная библиотека
+    import pypdfium2  # noqa: F401   до подмены платформы: библиотеку он загружает под настоящую систему
+    monkeypatch.setattr(libros.sys, "platform", "linux")
+    base = ctx.root / "libros"
+    _pdf(base / "aula.pdf", PAG)
+    assert run("libro", "nuevos")[1].splitlines()[:2] == ["новые книги:", "aula.pdf | 2 стр. | текст: есть"]
+    png = Path(run("libro", "ver", "aula.pdf", "2")[1].rsplit(" ", 1)[1].strip())
+    assert png.read_bytes()[:4] == b"\x89PNG" and run("libro", "ver", "aula.pdf", "3")[0] == 10
+    assert run("libro", "agregar", "--json", json.dumps(LIBRO))[0] == 0
+    assert "PDF стр. 2 | Unidad dos: la ciudad" in run("libro", "buscar", "ciudad")[1]
+    (base / "roto.pdf").write_bytes(b"no es pdf")
+    assert "не открылся" in ru_line(run("libro", "ver", "roto.pdf", "1")[1], 10)
+    import zipfile
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    with zipfile.ZipFile(base / "a.docx", "w") as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="{w}"><w:body><w:p><w:r><w:t>Unidad </w:t></w:r><w:r><w:t>uno</w:t></w:r></w:p><w:p><w:r><w:t>El niño</w:t></w:r></w:p></w:body></w:document>')
+    assert run("libro", "ver", "a.docx", "1")[1].splitlines()[1:] == ["Unidad uno", "El niño"]
+    (base / "b.txt").write_bytes("El niño".encode("cp1252"))
+    (base / "c.html").write_text("<style>p{}</style><p>El niño</p>", encoding="utf-8")
+    (base / "d.rtf").write_text("{\\rtf1 x}")
+    assert all(run("libro", "ver", f, "1")[1].splitlines()[1:] == ["El niño"] for f in ("b.txt", "c.html"))
+    assert "PDF или DOCX" in ru_line(run("libro", "ver", "d.rtf", "1")[1], 10)
+
+
 def test_agregar_scan_y_fusion(ctx, run, monkeypatch):
     base = ctx.root / "libros"
     base.mkdir()

@@ -123,3 +123,14 @@ def test_carpeta_anki_sin_permiso(run, mac):
     mac.addons.write_text("")   # на месте папки файл: mkdir падает с OSError
     code, out = run("anki", "instalar")
     assert code == 12 and "не удалось записать дополнение" in out
+
+
+def test_winget(run, mac, monkeypatch):   # Windows: ставит winget, версии в Info.plist нет - последняя ветка AnkiConnect
+    monkeypatch.setattr(anki.sys, "platform", "win32")
+    def winget(cmd, _limite=120):
+        mac.cmds.append(cmd)
+        mac.app.mkdir()
+        return cmd[0] == "winget" and "Anki.Anki" in cmd
+    monkeypatch.setattr(anki, "_run", winget)
+    code, out = run("anki", "instalar")
+    assert code == 0 and out.splitlines()[0] == "Anki скачана через winget и поставлена" and mac.urls == [anki.ADDON_URL.format(p="0")]

@@ -2,6 +2,7 @@
 import contextlib
 import json
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 
 from tutorlib import anki, cli, curriculum, dias, errores, lexico, libros, novedades, perfil, store, temas, vocab
@@ -137,7 +138,7 @@ def plain(ctx, d, avisos=None) -> str:
 def checks(ctx) -> list[str]:
     out = []
     try:   # хук ограничен по времени: зависший xcode-select не должен съесть его целиком
-        if subprocess.run(["xcode-select", "-p"], capture_output=True, timeout=2).returncode != 0:
+        if sys.platform == "darwin" and subprocess.run(["xcode-select", "-p"], capture_output=True, timeout=2).returncode != 0:
             out.append(CLT)
     except (OSError, subprocess.TimeoutExpired):
         out.append(CLT)

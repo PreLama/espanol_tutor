@@ -1,6 +1,6 @@
 # /// script
 # requires-python = "==3.12.*"
-# dependencies = ["fsrs==6.3.4"]
+# dependencies = ["fsrs==6.3.4", "pypdfium2==5.15.2; sys_platform != 'darwin'", "pillow==13.0.0; sys_platform != 'darwin'"]
 # ///
 # Made with love for everyone learning Spanish. Free and open. Made by Pretty Lama.
 import contextlib
@@ -15,7 +15,7 @@ def config():
 
 def main():
     # JSON estado --hook не зависит от локали процесса; сырой байт argv (суррогат) не должен ронять печать
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # clase/resultado по stdin: тоже не по локали
     try:
         from tutorlib import cli

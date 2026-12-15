@@ -1,5 +1,6 @@
 import dataclasses
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -10,7 +11,7 @@ from conftest import REPO
 from tutorlib.ctx import find_root, local_tz, make_ctx
 from tutorlib.codigos import BAD_CALL, INSTALL, INTERNAL, REFUSED, TutorError
 
-HEADER = '# /// script\n# requires-python = "==3.12.*"\n# dependencies = ["fsrs==6.3.4"]\n# ///\n'
+HEADER = '# /// script\n# requires-python = "==3.12.*"\n# dependencies = ["fsrs==6.3.4", "pypdfium2==5.15.2; sys_platform != \'darwin\'", "pillow==13.0.0; sys_platform != \'darwin\'"]\n# ///\n'
 def test_header_and_config(cfg):
     assert (REPO / "scripts/tutor.py").read_text().startswith(HEADER)
     assert all(v is not None for v in dataclasses.asdict(cfg).values())
@@ -49,9 +50,16 @@ def test_dia_segun_TZ_del_entorno(tdir, cfg):   # 9.1: запуск с друг�
 def test_local_tz_etc_localtime(monkeypatch):   # без TZ: пояс из ссылки /etc/localtime, иначе системное смещение
     monkeypatch.setattr("os.readlink", lambda p: "/var/db/timezone/zoneinfo/Asia/Tokyo")
     assert local_tz({}) == ZoneInfo("Asia/Tokyo")
-    sistema = datetime.now().astimezone().tzinfo
-    monkeypatch.setattr("os.readlink", lambda p: "/etc/nada/Asia/Tokyo")
-    assert local_tz({}) == sistema
+    # нет ссылки (Windows): пояс системы, и летом смещение летнее, хотя сейчас может быть зима
+    monkeypatch.setenv("TZ", "Europe/Madrid"); time.tzset()
     def boom(p): raise OSError
-    monkeypatch.setattr("os.readlink", boom)
-    assert local_tz({}) == sistema
+    try:
+        for leer in (lambda p: "/etc/nada/Asia/Tokyo", boom):
+            monkeypatch.setattr("os.readlink", leer)
+            z = local_tz({})
+            for t in ("2026-07-01T23:30:00+00:00", "2026-12-01T23:30:00+00:00", "2026-03-29T01:00:00+00:00", "2026-10-25T00:59:00+00:00"):
+                u = datetime.fromisoformat(t)
+                assert u.astimezone(z).isoformat() == u.astimezone(ZoneInfo("Europe/Madrid")).isoformat()
+            assert (datetime.min.replace(tzinfo=ZoneInfo("UTC"))).astimezone(z)
+    finally:
+        monkeypatch.undo(); time.tzset()

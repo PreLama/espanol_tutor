@@ -144,3 +144,9 @@ def test_oserror_una_linea_y_nota_antes(tmp_path, capsys, monkeypatch):         
 def test_sugerencias_apagadas_sin_pisar_eleccion():   # подсказка в поле ввода выдает ответ задания
     assert ins.merge({}, "a/b", "stable", None)["promptSuggestionEnabled"] is False
     assert ins.merge({"promptSuggestionEnabled": True}, "a/b", "stable", None)["promptSuggestionEnabled"] is True
+
+
+def test_windows_apaga_powershell(tmp_path, monkeypatch):   # tutor - команда Git Bash; выбор ученика не трогается
+    monkeypatch.setattr(ins.sys, "platform", "win32")
+    s = ins.merge({}, "a/b", "stable", None); assert s["env"] == {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"}
+    assert ins.merge({"env": {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}}, "a/b", "stable", None)["env"]["CLAUDE_CODE_USE_POWERSHELL_TOOL"] == "1"

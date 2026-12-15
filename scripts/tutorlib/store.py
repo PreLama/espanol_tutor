@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import copy
 import errno
-import fcntl
 import json
 import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import time
 from contextlib import contextmanager, suppress
@@ -18,6 +18,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterator, TypeVar
 
 from tutorlib.codigos import INSTALL, REFUSED, TutorError, log_failure
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 if TYPE_CHECKING:
     from tutorlib.ctx import Ctx
@@ -169,6 +174,14 @@ def _disco(ctx: Ctx) -> Iterator[None]:
         raise TutorError(REFUSED, NO_SPACE if ex.errno == errno.ENOSPC else NO_WRITE) from None
 
 
+def candado(fd: int) -> None:
+    """Замок без ожидания; занят - BlockingIOError (Windows: PermissionError)."""
+    if sys.platform == "win32":
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 @contextmanager
 def locked(ctx: Ctx) -> Iterator[None]:
     with _disco(ctx):
@@ -178,9 +191,9 @@ def locked(ctx: Ctx) -> Iterator[None]:
         end = time.monotonic() + ctx.cfg.LOCK_WAIT_S
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                candado(fd)
                 break
-            except BlockingIOError:
+            except (BlockingIOError, PermissionError):
                 if time.monotonic() >= end:
                     raise TutorError(REFUSED, BUSY) from None
                 time.sleep(0.05)
@@ -199,15 +212,27 @@ def _modo(path: Path) -> int:
         return 0o666 & ~u
 
 
+def _replace(a: Path | str, b: Path) -> None:
+    """os.replace; в Windows антивирус и индексатор держат файл доли секунды, поэтому там до 20 попыток за секунду."""
+    for i in range(20):
+        try:
+            return os.replace(a, b)
+        except PermissionError:
+            if sys.platform != "win32" or i == 19:
+                raise
+            time.sleep(0.05)
+
+
 def write_atomic(path: Path, text: str, modo_de: Path | None = None) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
-        os.fchmod(fd, _modo(modo_de or path))
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        if hasattr(os, "fchmod"):   # в Windows его нет: права наследуются от папки
+            os.fchmod(fd, _modo(modo_de or path))
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:   # newline="": Windows не добавляет \r
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         with suppress(OSError):
             os.unlink(tmp)
@@ -245,7 +270,7 @@ def commit(ctx: Ctx, d: Datos) -> None:
         write_atomic(p.with_name(p.name + ".new"), text, modo_de=p)
     # state.json последним: при обрыве между replace он остается старым, а errores/vocab уже новые - журнала нет, окно узкое
     for p, _ in files:
-        os.replace(p.with_name(p.name + ".new"), p)
+        _replace(p.with_name(p.name + ".new"), p)
 
 
 def _fecha(p: Path) -> datetime:

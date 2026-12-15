@@ -414,3 +414,28 @@ def test_falta_archivo_sin_icloud(ctx, falta):   # state.json есть, втор
     with pytest.raises(TutorError) as e:
         store.load(ctx)
     assert e.value.code == 11 and f"нет {falta}" in e.value.line and "backups" in e.value.line
+
+
+def test_ramas_windows(ctx, monkeypatch, tmp_path):   # сама Windows здесь не проверяется, только ветки кода
+    import types
+    cerrado = []
+
+    def locking(fd, modo, n):
+        cerrado.append((modo, n))
+        if len(cerrado) == 1:
+            raise PermissionError(13, "занят")   # так msvcrt отвечает на чужой замок
+    monkeypatch.setattr(store.sys, "platform", "win32")
+    monkeypatch.setattr(store, "msvcrt", types.SimpleNamespace(LK_NBLCK=2, locking=locking), raising=False)
+    with store.locked(ctx):
+        pass
+    assert cerrado == [(2, 1), (2, 1)]
+    real, fallos = store.os.replace, [PermissionError(), PermissionError()]   # антивирус держит файл две попытки
+
+    def replace(a, b):
+        if fallos:
+            raise fallos.pop()
+        real(a, b)
+    monkeypatch.setattr(store.os, "replace", replace)
+    monkeypatch.delattr(store.os, "fchmod")
+    store.write_atomic(tmp_path / "a.txt", "uno\ndos\n")
+    assert (tmp_path / "a.txt").read_bytes() == b"uno\ndos\n" and not fallos
