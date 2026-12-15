@@ -19,6 +19,7 @@ def test_tipografia(rel):
 def test_readme():
     t = (REPO / "README.md").read_text(encoding="utf-8")
     assert 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"' in t
+    assert "irm https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.ps1 | iex" in t
     for s in ("~/.claude/projects", "коллекции Anki", "чужими личными данными", "Обновить репетитора", "docs/propietario.md"):
         assert s in t, s
     d = (REPO / "docs/propietario.md").read_text(encoding="utf-8")
@@ -34,6 +35,7 @@ def test_guias():   # их кладет установщик в «Памятки
     assert sorted(t) == ["1-instalar.html", "2-frases.html", "3-anki.html"]
     assert "2055492159" in t["3-anki.html"] and "смени режим словаря на anki" in t["3-anki.html"]
     assert 'raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"</pre>' in t["1-instalar.html"]
+    assert 'stable/instalar.ps1 | iex</pre>' in t["1-instalar.html"]
     estilo = {re.search(r"<style>.*?</style>", x, re.S).group() for x in t.values()}
     assert len(estilo) == 1                                                     # один вид у всех памяток
     for x in t.values():

@@ -66,36 +66,45 @@ a { color: var(--acc); }
 <body>
 <main>
 <h1>Ставим репетитора испанского</h1>
-<p class="lead"><b>Только для Mac.</b> На Windows и Linux репетитор не работает: установка, кнопка обновления и памятки сделаны под macOS.</p>
+<p class="lead"><b>Для Mac и Windows, в Claude или в Codex.</b> На Mac нужна macOS 13 или новее. Windows и Codex - новые варианты, проверены меньше: если что-то сломается, напиши нам. На Linux репетитор не ставится.</p>
 
 <section>
 <h2>Спасибо, что решил попробовать! 🇪🇸</h2>
-<p>Это репетитор испанского внутри Claude: он ведет с тобой уроки, дает задания и помнит твои слова и ошибки.</p>
+<p>Это репетитор испанского внутри Claude или Codex: он ведет с тобой уроки, дает задания и помнит твои слова и ошибки.</p>
 <ul>
   <li><b>Знает твой учебник.</b> Скажи, на каком ты юните, или пришли фото страницы: репетитор запишет урок и даст задания именно по нему.</li>
   <li><b>Ведет по уровням.</b> У него карта тем от A1 до B2 по европейской шкале, испанский Испании. Письма разбирает по критериям экзамена DELE.</li>
   <li><b>Учит по проверенным методикам.</b> Слова повторяет по расписанию FSRS, как в Anki: ровно тогда, когда ты вот-вот забудешь. Темы иногда дает вперемешку, чтобы ты учился их различать. А выученной тему считает, только если ты справился с ней и через неделю.</li>
   <li><b>Показывает прогресс.</b> Напиши <span class="say">открой панель</span>, и откроется страница: что повторить сегодня, темы по уровням, твои частые ошибки и графики.</li>
-  <li><b>Бесплатный и открытый.</b> Код лежит на <a href="https://github.com/PreLama/espanol_tutor">GitHub</a> под лицензией MIT, проверить его может кто угодно. Платишь ты только за свою подписку Claude.</li>
-  <li><b>Приватный.</b> Уроки, слова и прогресс хранятся в папке на твоем Mac. Аккаунтов, рекламы и сбора данных нет. Наружу уходит только твоя переписка с Claude, как в любом чате с ним, и отзыв, если ты сам решишь его отправить.</li>
+  <li><b>Бесплатный и открытый.</b> Код лежит на <a href="https://github.com/PreLama/espanol_tutor">GitHub</a> под лицензией MIT, проверить его может кто угодно. Платишь ты только за свою подписку Claude или ChatGPT.</li>
+  <li><b>Приватный.</b> Уроки, слова и прогресс хранятся в папке на твоем компьютере. Аккаунтов, рекламы и сбора данных нет. Наружу уходит только твоя переписка с Claude или ChatGPT, как в любом чате с ними, и отзыв, если ты сам решишь его отправить.</li>
 </ul>
 </section>
-<p class="lead">Ставить нужно всего один раз, дальше репетитор будет просто ждать тебя в Claude.</p>
+<p class="lead">Ставить нужно всего один раз, дальше репетитор будет просто ждать тебя в своей папке.</p>
 
 <section>
-<h2><span class="n">1</span>Приложение Claude</h2>
+<h2><span class="n">1</span>Приложение Claude или Codex</h2>
 <p>Скачай его с сайта <b>claude.com/download</b> и войди в аккаунт. Нужна подписка Pro или выше.</p>
 <p>Модель для уроков: <b>Sonnet 5.5</b>, ее выбирают в списке моделей под полем ввода. Ее хватает на все занятия, а Opus тратит лимит подписки в несколько раз быстрее без заметной пользы для уроков.</p>
-<p class="mut">У тебя уже стоит Claude? Тогда сразу к шагу 2.</p>
+<p>Занимаешься в Codex? Вместо Claude поставь его и открой один раз: установщик сам его найдет. Стоят оба - репетитор подключится к обоим, прогресс в папке общий.</p>
+<p class="mut">Приложение уже стоит? Тогда сразу к шагу 2.</p>
 </section>
 
 <section>
 <h2><span class="n">2</span>Одна строка в Терминале</h2>
+<p><b>На Mac:</b></p>
 <ol>
   <li>Открой Терминал на своем Mac. Это программа с такой иконкой <img class="ico" src="data:image/png;base64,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" alt="">: <kbd>Cmd</kbd> + <kbd>Пробел</kbd>, набери "Терминал", <kbd>Enter</kbd>.</li>
   <li>Скопируй строку:
     <div class="cmd"><pre id="linea">bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.sh)"</pre><button type="button" data-copy="linea" aria-live="polite">Копировать</button></div></li>
   <li>Вставь строку в Терминал: <kbd>Cmd</kbd> + <kbd>V</kbd>, затем <kbd>Enter</kbd>.</li>
+</ol>
+<p><b>На Windows:</b></p>
+<ol>
+  <li>Открой меню "Пуск", набери <b>PowerShell</b> и нажми <kbd>Enter</kbd>. Запуск от имени администратора не нужен.</li>
+  <li>Скопируй строку:
+    <div class="cmd"><pre id="linea-win">irm https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.ps1 | iex</pre><button type="button" data-copy="linea-win" aria-live="polite">Копировать</button></div></li>
+  <li>Вставь ее: <kbd>Ctrl</kbd> + <kbd>V</kbd>, затем <kbd>Enter</kbd>. Если Windows спросит разрешение поставить Git, ответь "Да".</li>
 </ol>
 <p class="mut">Не бойся, это безопасно, и пароль от Mac не нужен. Если macOS предложит поставить инструменты разработчика, нажми "Установить" и подожди.</p>
 <p>Дальше строчки побегут сами. Когда все пройдет, окно будет выглядеть примерно так:</p>
@@ -123,6 +132,7 @@ sudo не нужен
 <h2><span class="n">4</span>Привет, репетитор</h2>
 <p>Когда в Терминале появится <span class="ok">готово</span>:</p>
 <p class="big">Открой Claude, вкладку <b>Code</b>, выбери свою папку, нажми <b class="ui">Доверять</b> и напиши <span class="say"><span lang="es">hola</span></span></p>
+<p>В Codex так же: открой свою папку как проект, разреши доверять ей и напиши <span class="say"><span lang="es">hola</span></span>. Без доверия репетитор не сможет записывать уроки.</p>
 <p class="mut">Репетитор познакомится с тобой и проверит твой уровень несколькими заданиями. Терминал больше не нужен, его можно закрыть.</p>
 <p>Если в поле ввода серым появляется готовый ответ, это подсказка Claude: она часто подсказывает ответ на задание. Выключи ее: настройки Claude, раздел <b>Code</b>, переключатель <b>Prompt suggestions</b>.</p>
 </section>
@@ -135,8 +145,8 @@ sudo не нужен
 <section>
 <h2>Что-то не так?</h2>
 <ul>
-  <li><b>Вместо "готово" ошибка.</b> Проверь интернет и вставь строку еще раз: это безопасно.</li>
-  <li><b>Ответил обычный Claude.</b> Закрой Claude и открой снова.</li>
+  <li><b>Вместо "готово" ошибка.</b> Проверь интернет и вставь строку еще раз: это безопасно. Снова ошибка - пришли последние строки окна тому, кто дал тебе репетитора.</li>
+  <li><b>Ответил обычный Claude или Codex.</b> Закрой приложение и открой снова. В Codex проверь, что папке разрешено доверять.</li>
   <li><b>Сообщение о лимите.</b> Подожди пару часов, все сохранится.</li>
   <li><b>Совсем непонятно.</b> Напиши репетитору <span class="say">что-то сломалось</span>, он проверит себя и подскажет. Не помогло - напиши <span class="say">сообщи о проблеме</span>: репетитор сам составит отзыв и заполнит <a href="https://docs.google.com/forms/d/e/1FAIpQLSdWR2wdmaVQTN-YDY0t8Yrl7xAgC9_A4uvM-ui6J64O1T_peA/viewform">форму обратной связи</a>, тебе останется проверить и отправить.</li>
 </ul>
@@ -149,7 +159,7 @@ for (const b of document.querySelectorAll("[data-copy]")) {
     const el = document.getElementById(b.dataset.copy), r = document.createRange();
     r.selectNodeContents(el);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-    const listo = (ok) => { b.textContent = ok ? "Скопировано" : "Нажми Cmd+C"; };
+    const listo = (ok) => { b.textContent = ok ? "Скопировано" : "Нажми Cmd+C или Ctrl+C"; };
     // у файла с диска clipboard API бывает закрыт: тогда старый способ, а текст остается выделенным для Cmd+C
     if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(() => listo(true), () => listo(document.execCommand("copy")));
     else listo(document.execCommand("copy"));

@@ -36,3 +36,19 @@ jobs:
           grep -q '/ser/ и estar' clases/*.md
           ! grep -q $'\r' .tutor/state.json
           echo '{"source": "startup"}' | "$(dirname "$(command -v tutor)")/../hooks/session_start" | grep -q 'Состояние ученика'
+      - name: Сервер MCP для Codex
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          cat > "$RUNNER_TEMP/mcp.py" <<'PY'
+          import json, subprocess, tomllib
+          carpeta = r"C:\clases de prueba"
+          s = tomllib.load(open(carpeta + r"\.codex\config.toml", "rb"))["mcp_servers"]["espanol"]
+          cmd = """tutor clase --json '{"palabras": [{"es": "la piña", "ru": ["ананас"]}]}'"""
+          m = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "tutor", "arguments": {"comando": cmd}}}
+          r = subprocess.run([s["command"], *s["args"]], cwd=s["cwd"], input=json.dumps(m) + "\n", capture_output=True, encoding="utf-8")
+          assert json.loads(r.stdout)["result"]["isError"] is False, r
+          assert "ананас" in open(carpeta + r"\.tutor\vocab.json", encoding="utf-8").read()
+          PY
+          python "$RUNNER_TEMP/mcp.py"

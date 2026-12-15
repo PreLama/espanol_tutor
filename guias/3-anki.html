@@ -75,8 +75,8 @@ a { color: var(--acc); }
 
 <section>
 <h2><span class="n">2</span>Или вручную</h2>
-<p>Если репетитор не смог, скачай Anki сам. Открой в браузере <b>apps.ankiweb.net</b> и скачай версию для macOS. Сайт не открывается? Открой <b>github.com/ankitects/anki/releases/latest</b>, пролистай вниз до списка файлов и скачай один файл для Mac: <code>mac-apple.dmg</code> на новых Mac с чипом Apple, <code>mac-intel.dmg</code> на старых с процессором Intel. Остальные файлы в списке для Windows и Linux, их не трогай. Какой у тебя Mac, видно в меню Apple, пункт <b>Об этом Mac</b>, строка "Чип" или "Процессор".</p>
-<p>Открой скачанный файл из папки "Загрузки" и перетащи значок Anki в папку "Программы".</p>
+<p>Если репетитор не смог, скачай Anki сам. Открой в браузере <b>apps.ankiweb.net</b> и скачай версию для своей системы. Сайт не открывается? Открой <b>github.com/ankitects/anki/releases/latest</b>, пролистай вниз до списка файлов и скачай один файл для Mac: <code>mac-apple.dmg</code> на новых Mac с чипом Apple, <code>mac-intel.dmg</code> на старых с процессором Intel. На Windows нужен файл, в имени которого есть <code>windows</code>. Какой у тебя Mac, видно в меню Apple, пункт <b>Об этом Mac</b>, строка "Чип" или "Процессор".</p>
+<p>Открой скачанный файл из папки "Загрузки". На Mac перетащи значок Anki в папку "Программы", на Windows пройди установку с настройками по умолчанию.</p>
 <p>Потом в Anki открой меню <b>Инструменты</b>, пункт <b>Дополнения</b>, нажми <b>Получить дополнения</b> и вставь код:</p>
 <div class="cmd"><pre id="codigo">2055492159</pre><button type="button" data-copy="codigo" aria-live="polite">Копировать</button></div>
 <p>Нажми OK и перезапусти Anki.</p>
@@ -106,10 +106,10 @@ a { color: var(--acc); }
 <h2>На телефоне</h2>
 <ol>
   <li>Заведи бесплатный аккаунт на <b>ankiweb.net</b>.</li>
-  <li>В Anki на Mac нажми <b class="ui">Синхронизировать</b> и войди.</li>
+  <li>В Anki на компьютере нажми <b class="ui">Синхронизировать</b> и войди.</li>
   <li>На телефоне: iPhone - AnkiMobile (платная) или бесплатно сайт ankiweb.net в Safari; Android - AnkiDroid (бесплатно). Войди в тот же аккаунт.</li>
 </ol>
-<p class="mut">Повторил на телефоне? Открой потом Anki на Mac, чтобы репетитор увидел твой результат.</p>
+<p class="mut">Повторил на телефоне? Открой потом Anki на компьютере, чтобы репетитор увидел твой результат.</p>
 </section>
 
 <section>
@@ -128,7 +128,7 @@ for (const b of document.querySelectorAll("[data-copy]")) {
     const el = document.getElementById(b.dataset.copy), r = document.createRange();
     r.selectNodeContents(el);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-    const listo = (ok) => { b.textContent = ok ? "Скопировано" : "Нажми Cmd+C"; };
+    const listo = (ok) => { b.textContent = ok ? "Скопировано" : "Нажми Cmd+C или Ctrl+C"; };
     // у файла с диска clipboard API бывает закрыт: тогда старый способ, а текст остается выделенным для Cmd+C
     if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(() => listo(true), () => listo(document.execCommand("copy")));
     else listo(document.execCommand("copy"));
