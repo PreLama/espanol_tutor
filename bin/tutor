@@ -10,8 +10,9 @@ if [ -z "$uv" ]; then
     exit 12
 fi
 script="$root/scripts/tutor.py"
-# Git Bash переписывает аргументы, похожие на пути («/» в тексте ученика): путь к скрипту переводим сами, остальное не трогаем
-case $(uname -s) in MINGW*|MSYS*) script=$(cygpath -m "$script"); export MSYS2_ARG_CONV_EXCL='*' ;; esac
+# Git Bash переписывает аргументы, похожие на пути («/» в тексте ученика): путь к скрипту переводим сами, остальное не трогаем.
+# TZ из Git Bash (Europe/Madrid) Python для Windows читает как UTC: без нее он берет пояс системы
+case $(uname -s) in MINGW*|MSYS*) script=$(cygpath -m "$script"); export MSYS2_ARG_CONV_EXCL='*'; unset TZ ;; esac
 e=$(mktemp 2>/dev/null) || e=
 trap '[ -n "$e" ] && rm -f "$e"' EXIT
 # последняя строка stderr uv - в журнал папки ученика, если она есть; без папки писать некуда

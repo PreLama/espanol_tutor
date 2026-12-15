@@ -20,8 +20,11 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force "$env:ESPANOL_CARPETA\.tutor", "$env:USERPROFILE\.claude", "$env:USERPROFILE\.codex" | Out-Null
-          Get-Content -Raw -Encoding UTF8 instalar.ps1 | Invoke-Expression
-          Get-Content -Raw -Encoding UTF8 instalar.ps1 | Invoke-Expression
+          foreach ($vez in 1, 2) {
+            $salida = Get-Content -Raw -Encoding UTF8 instalar.ps1 | Invoke-Expression | Out-String
+            Write-Host $salida
+            if ($LASTEXITCODE -ne 0) { throw "установка $vez закончилась с кодом $LASTEXITCODE" }
+          }
           if (-not (Test-Path "$env:ESPANOL_CARPETA\CLAUDE.md")) { throw 'установка не дошла до конца' }
           if (-not (Select-String -Quiet 'espanol@espanol' "$env:ESPANOL_CARPETA\.claude\settings.local.json")) { throw 'плагин не включен' }
       - name: Команды tutor в Git Bash
@@ -36,6 +39,13 @@ jobs:
           grep -q '/ser/ и estar' clases/*.md
           ! grep -q $'\r' .tutor/state.json
           echo '{"source": "startup"}' | "$(dirname "$(command -v tutor)")/../hooks/session_start" | grep -q 'Состояние ученика'
+      - name: Летнее и зимнее время без базы zoneinfo
+        shell: powershell
+        run: |
+          tzutil /s "Romance Standard Time"
+          $env:PYTHONPATH = "scripts"
+          & "$env:USERPROFILE\.local\bin\uv.exe" run --no-project --python 3.12 python -c "from datetime import datetime as D, timezone as T; from tutorlib.ctx import local_tz; z = local_tz({}); print([D(2026, m, 1, tzinfo=T.utc).astimezone(z).hour for m in (1, 7)]); assert [D(2026, m, 1, tzinfo=T.utc).astimezone(z).hour for m in (1, 7)] == [1, 2]"
+          if ($LASTEXITCODE -ne 0) { throw 'пояс' }
       - name: Сервер MCP для Codex
         shell: bash
         env:

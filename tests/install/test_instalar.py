@@ -222,7 +222,7 @@ def test_solo_codex(entorno, tmp_path):
     assert calls(log, "claude") == [] and "что нового:" in r.stdout                # config.toml был до установки
     t = tomllib.loads((c / ".codex/config.toml").read_text()); s = t["mcp_servers"]["espanol"]
     assert t["model"] == "x" and s["cwd"] == str(c.resolve()) and s["args"][-1] == "mcp" and f"/share/espanol/{SHA[:12]}/scripts/tutor.py" in s["args"][-2]
-    a = (c / "AGENTS.md").read_text(); assert a.startswith("Мое правило.") and "# Правила репетитора" in a and "tutor estado --apertura" in a
+    a = (c / "AGENTS.md").read_text(); assert "Ты Claude - блок целиком не действует" in a and a.startswith("Мое правило.") and "# Правила репетитора" in a and "tutor estado --apertura" in a
     assert len(a.encode()) < 32 * 1024                                             # предел AGENTS.md в Codex
     assert sorted(os.listdir(c / ".agents/skills/espanol")) == sorted(os.listdir(REPO / "skills"))
     antes = [(c / f).read_bytes() for f in ("AGENTS.md", ".codex/config.toml")]
