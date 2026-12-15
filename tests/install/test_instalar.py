@@ -41,13 +41,15 @@ def settings(f):
     s = json.load(open(s_path)) if os.path.exists(s_path) and open(s_path).read().strip() else {{}}
     f(s)
     json.dump(s, open(s_path, "w"))
-if a[:3] == ["plugin", "marketplace", "add"] and a[4:] == ["--scope", "local"]:
+if a == ["plugin", "marketplace", "add", "--help"]:
+    print("" if {viejo!r} in os.path.realpath(sys.argv[0]) else "--scope <scope>")
+elif a[:3] == ["plugin", "marketplace", "add"] and a[4:] == ["--scope", "local"]:
     r, _, f = a[3].partition("#")
     settings(lambda s: s.setdefault("extraKnownMarketplaces", {{}}).update(
         espanol={{"source": {{"source": "github", "repo": r, "ref": f}}}}))
 elif a == ["plugin", "install", "espanol@espanol", "--scope", "local"]:
     if os.environ.get("FAKE_FALLA") == "install":
-        sys.exit(1)
+        sys.stderr.write("fatal: causa real\\n"); sys.exit(1)
     settings(lambda s: s.setdefault("enabledPlugins", {{}}).update({{"espanol@espanol": True}}))
     json.dump({{"cwd": os.getcwd()}}, open(st, "w"))
 elif a == ["plugin", "list", "--json"]:
@@ -99,7 +101,7 @@ def entorno(tmp_path):
     with tarfile.open(fake / "a.tgz", "w:gz") as tar:
         for d in ("scripts", "templates", "guias", "NOVEDADES.md"):
             tar.add(REPO / d, f"espanol_tutor-x/{d}", filter=lambda ti: None if "__pycache__" in ti.name else ti)
-    kw = dict(log=str(log), fake=str(fake), instalar=str(REPO / "instalar.sh"), exe=sys.executable)
+    kw = dict(log=str(log), fake=str(fake), instalar=str(REPO / "instalar.sh"), exe=sys.executable, viejo="/viejo/")
     _fake(binp / "curl", CURL, **kw)
     _fake(fake / "claude", CLAUDE, **kw)
     _fake(fake / "uv", UV, **kw)
@@ -140,6 +142,7 @@ def test_instalacion_y_repeticion(entorno):
 def test_falla_paso5_se_detiene(entorno):                                        # 9.3 (g): запасного пути нет
     env, c, _ = entorno; r = correr(dict(env, FAKE_FALLA="install"), str(c)); out = r.stdout.splitlines()
     assert r.returncode == 1 and "плагин не поставился" in out[-1] and "готово" not in out
+    assert "fatal: causa real" in out                                            # причина на экране, а не только путь к журналу
     assert "autoUpdate" not in (c / ".claude/settings.local.json").read_text()
     assert not (c / "Обновить репетитора.command").exists()
 
@@ -191,6 +194,22 @@ def test_app_en_home_y_cli_que_no_se_instala(entorno, tmp_path):                
     (tmp_path / "bin/claude").unlink(); (tmp_path / "fake/claude").unlink()       # официальный установщик CLI ничего не поставил
     r = correr(env, str(h / "Otra")); out = r.stdout.splitlines()
     assert r.returncode == 1 and out[-1].startswith("3. не поставилась командная строка Claude") and "3. приложение Claude на месте" not in out
+
+def test_cli_viejo_se_reemplaza(entorno, tmp_path):                             # CLI 2.1.47 не знает --scope: шаг 5 падал с «проверь интернет»
+    env, c, log = entorno; viejo = tmp_path / "viejo"; viejo.mkdir()
+    shutil.move(tmp_path / "bin/claude", viejo / "claude"); env = dict(env, PATH=f"{viejo}:{env['PATH']}")
+    r = correr(env, str(c)); assert r.returncode == 0 and "5. плагин поставлен" in r.stdout
+    assert (Path(env["HOME"]) / ".local/bin/claude").exists() and any("https://claude.ai/install.sh" in a for a, _ in calls(log, "curl"))
+
+def test_macos_vieja_y_git_roto(entorno, tmp_path):
+    env, c, _ = entorno; b = tmp_path / "bin"
+    (b / "claude").unlink(); (tmp_path / "fake/claude").write_text("#!/bin/sh\necho 'dyld: Symbol not found' >&2\nexit 134\n"); (tmp_path / "fake/claude").chmod(0o755)
+    (b / "sw_vers").write_text("#!/bin/sh\necho 12.7.6\n"); (b / "sw_vers").chmod(0o755)
+    r = correr(env, str(c)); assert r.returncode == 1 and "macOS 12.7.6" in r.stdout.splitlines()[-1] and "macOS 13" in r.stdout
+    (b / "sw_vers").write_text("#!/bin/sh\necho 15.1\n"); r = correr(env, str(c))
+    assert r.returncode == 1 and "dyld: Symbol not found" in r.stdout and r.stdout.splitlines()[-1].startswith("3. не поставилась")
+    (b / "git").write_text("#!/bin/sh\necho 'license agreements' >&2\nexit 69\n"); (b / "git").chmod(0o755)
+    r = correr(env, str(c)); assert r.returncode == 1 and "лицензию" in r.stdout.splitlines()[-1]
 
 def test_datos_intactos(entorno):                                                # перенос на новый Mac
     env, c, _ = entorno; (c / ".tutor").mkdir(parents=True); (c / ".tutor/state.json").write_text('{"schema_version": "1.0"}')

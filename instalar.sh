@@ -27,6 +27,8 @@ trap 'rm -rf "$T"' EXIT
 LOG=$(mktemp -t espanol-instalar)
 
 fallo() { echo "$1"; exit 1; }
+# последние строки журнала на экран: путь к файлу сам по себе ученику ничего не объясняет
+causa() { echo "что ответила программа:"; grep -v '^[[:space:]]*$' "$LOG" | tail -n "${1:-6}" | cut -c1-300; }
 
 # 0. Архив выпуска: scripts/ и templates/ берутся отсюда
 curl -fsSL "https://github.com/$REPO/archive/$REF.tar.gz" -o "$T/a.tgz" >>"$LOG" 2>&1 \
@@ -52,6 +54,8 @@ if ! xcode-select -p >/dev/null 2>&1; then
         sleep "${CLT_PAUSA:-20}"
     done
 fi
+# xcode-select отвечает и тогда, когда git не запускается: не принята лицензия Xcode
+git --version >>"$LOG" 2>&1 || { causa; fallo "1. не запускается git: если стоит Xcode, открой его один раз и прими лицензию, потом запусти установку снова"; }
 echo "1. служебные инструменты на месте"
 
 # 2. uv, Python 3.12 и кеш зависимостей tutor.py: первый вызов tutor пройдет без сети
@@ -72,13 +76,21 @@ fi
 echo "2. uv и Python 3.12 готовы"
 
 # 3. CLI claude (9.3 f: CLI приложения лежит в версионном каталоге, его не ищем)
-CLAUDE="$(command -v claude 2>/dev/null)"
-[ -n "$CLAUDE" ] || { [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"; }
+# старый CLI (2.1.47 и раньше) не знает marketplace add --scope, а на старой macOS не запускается вовсе: годность проверяет --help
+sirve() { [ -n "$1" ] && [ -x "$1" ] && "$1" plugin marketplace add --help 2>>"$LOG" </dev/null | grep -q -e --scope; }
+CLAUDE=""
+for c in "$(command -v claude 2>/dev/null)" "$HOME/.local/bin/claude"; do sirve "$c" && { CLAUDE="$c"; break; }; done
 if [ -z "$CLAUDE" ]; then
-    curl -fsSL https://claude.ai/install.sh -o "$T/claude.sh" >>"$LOG" 2>&1 && bash "$T/claude.sh" >>"$LOG" 2>&1
-    [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"
+    echo "3. ставлю свежую командную строку Claude, несколько минут"
+    curl -fsSL https://claude.ai/install.sh -o "$T/claude.sh" >>"$LOG" 2>&1 && bash "$T/claude.sh" >>"$LOG" 2>&1 </dev/null
+    sirve "$HOME/.local/bin/claude" && CLAUDE="$HOME/.local/bin/claude"
 fi
-[ -n "$CLAUDE" ] || fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
+if [ -z "$CLAUDE" ]; then
+    V="$(sw_vers -productVersion 2>/dev/null)"
+    case "${V%%.*}" in 10|11|12) fallo "3. на этом Mac стоит macOS $V, а Claude Code работает с macOS 13: обнови систему и запусти установку снова" ;; esac
+    causa
+    fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
+fi
 echo "3. приложение Claude на месте"
 
 # 4. Папка ученика: окно macOS; без графики - вопрос в Терминале
@@ -152,10 +164,12 @@ echo "4. папка $CARPETA"
 
 # 5. Плагин: только через CLI в local scope; запасного пути нет (9.3 g)
 cd "$CARPETA" || fallo "5. нет доступа к папке $CARPETA"
-NO_PLUGIN="5. плагин не поставился: проверь интернет и запусти установку снова (подробности: $LOG)"
+NO_PLUGIN="5. плагин не поставился: запусти установку снова, а если не помогло - пришли эти строки тому, кто дал тебе репетитора (подробности: $LOG)"
+# репозиторий открытый: ключи SSH не нужны, а медленной сети мало двух минут по умолчанию
+export CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1 CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=300000
 if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.json" "$CARPETA"; then
     "$CLAUDE" plugin marketplace update espanol >>"$LOG" 2>&1 \
-        && "$CLAUDE" plugin update "$PLUGIN" --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
+        && "$CLAUDE" plugin update "$PLUGIN" --scope local >>"$LOG" 2>&1 || { causa; fallo "$NO_PLUGIN"; }
     echo "5. плагин обновлен"
     # что нового: записи NOVEDADES.md новее той, что ученик уже видел (хук хранит ее заголовок); без нее - первая
     # shortcut: заголовок берется sed из JSON, заголовки без кавычек; при кавычках в заголовке будет одна запись
@@ -166,7 +180,7 @@ if "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" && py --comprobar "$T/l.j
         if (!n++) print "что нового:"; next} n && NF' "$A/NOVEDADES.md"
 else
     "$CLAUDE" plugin marketplace add "$REPO#$REF" --scope local >>"$LOG" 2>&1 \
-        && "$CLAUDE" plugin install "$PLUGIN" --scope local >>"$LOG" 2>&1 || fallo "$NO_PLUGIN"
+        && "$CLAUDE" plugin install "$PLUGIN" --scope local >>"$LOG" 2>&1 || { causa; fallo "$NO_PLUGIN"; }
     echo "5. плагин поставлен"
 fi
 
