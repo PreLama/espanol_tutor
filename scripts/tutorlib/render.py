@@ -307,8 +307,8 @@ def _dona(partes, etiqueta: str, centro: str) -> list[str]:
 
 
 def _dias_activos(ctx, d) -> set[date]:
-    """Дни занятий: урок с темами, блок заданий, повтор слов в чате. Повторы в самом Anki не видны."""
-    ts = [c["t"] for c in d.state["clases"] if c.get("temas")]
+    """Дни занятий: урок или слова, блок заданий, ошибки (у задания на слова темы нет), повтор слов в чате. Повторы в самом Anki не видны."""
+    ts = [x["t"] for x in (*d.state["clases"], *d.errores)]
     ts += [r["t"] for e in d.state["temas"].values() for r in e.get("res") or []]
     ts += [r["t"] for r in d.vocab["repasos"]]
     return {_dia(ctx, t) for t in ts}

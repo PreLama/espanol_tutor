@@ -250,9 +250,24 @@ def test_hoy_serie_y_elogio(ctx, cur_sint):
     vy = render.dashboard_html(ctx, d, cur_sint)
     assert any(f in vy for f in render.ELOGIO["vy"]) and "Скажи " not in vy and "Скажите репетитору" in vy
     assert render.dashboard_html(ctx, d, cur_sint) == vy   # похвала выбирается от даты, без случайности
+    d.errores = []
     d.vocab["repasos"], s["clases"], s["temas"]["presente"]["res"] = [], s["clases"][:1], []   # одно занятие 9-го: серии нет, о пропуске ни слова
     hoy = render.dashboard_html(ctx, d, cur_sint).split('<section id="hoy">')[1].split("</section>")[0]
     assert "Последнее - 9 декабря" in hoy and "Подряд" not in hoy and "пропуст" not in hoy and "прерв" not in hoy
+
+
+@pytest.mark.parametrize("donde", ["clases", "errores"])
+def test_hoy_cuenta_palabras_y_errores_sin_tema(ctx, cur_sint, donde):   # день без темы: слова с листка, задание на слова
+    d = datos()
+    d.state["clases"], d.errores, d.vocab["repasos"] = [], [], []
+    for e in d.state["temas"].values():
+        e["res"] = []
+    assert "Занятий пока не было" in render.dashboard_html(ctx, d, cur_sint)
+    if donde == "clases":
+        d.state["clases"] = [{"id": "a", "t": "2026-12-11T09:00:00Z", "temas": []}]
+    else:
+        d.errores = [{"t": "2026-12-11T09:00:00Z", "sub": "lexico", "tema": None, "clase_id": None}]
+    assert "Сегодня есть занятие" in render.dashboard_html(ctx, d, cur_sint)
 
 
 def test_q_como_js():
