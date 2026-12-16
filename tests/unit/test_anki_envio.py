@@ -237,3 +237,50 @@ def test_repasar_no_tapa_error_del_tutor(ctx, fake_anki, run, monkeypatch):   # 
     sembrar(ctx, [{"es": "el uno", "anki_id": n}], **A)
     monkeypatch.setattr(anki, "_sincronizar", lambda *a, **k: (_ for _ in ()).throw(TutorError(11, "замок занят")))
     assert run("anki", "repasar") == (11, "замок занят (код 11)\n")
+
+
+def test_repaso_hoy_peores_y_mejores(ctx, fake_anki, run, tdir):
+    from datetime import timedelta
+    def r(ease, **hace):
+        return {"id": int((ctx.clock() - timedelta(**hace)).timestamp() * 1000), "ease": ease}
+    casos = {   # часы теста: 11:00 в Мадриде, день начинается в 4:00
+        "el mal": (0, 0, [r(1, hours=1), r(1, hours=2), r(3, days=3)]),          # новое слово: забываний нет, «Снова» есть
+        "el bien": (40, 0, [r(3, days=20)]),
+        "el viejo": (30, 3, [r(1, days=60)]),                                     # трудное по забываниям
+        "el nuevo": (1, 0, [r(1, hours=6, minutes=59), r(0, hours=1)]),          # 4:01 - уже сегодня, ease 0 - не ответ
+        "el ayer": (2, 0, [r(3, hours=7, minutes=1), r(0, hours=1)])}            # 3:59 - еще вчера
+    palabras = []
+    for es, (ivl, lapses, reviews) in casos.items():
+        palabras.append({"es": es, "anki_id": fake_anki.add_nota({"es": es})})
+        fake_anki.tarjetas[-1].update(interval=ivl, lapses=lapses, reviews=reviews)
+    borrada = fake_anki.add_nota({"es": "el borrado"})
+    del fake_anki.notas[borrada]
+    sembrar(ctx, [*palabras, {"es": "el borrado", "anki_id": borrada}, "el sin enviar"], **A)
+    antes = (tdir / ".tutor" / "vocab.json").read_bytes()
+    code, out = run("anki", "repaso")
+    assert code == 0 and out.strip().splitlines() == [
+        "сегодня повторено слов: 2",
+        "сегодня «Снова» (слово - сколько раз): el mal (перевод) - 2; el nuevo (перевод) - 1",
+        "хуже всего, ответы за 14 дней: el mal (перевод) - «Снова» 2 из 3, забыто за все время 0; "
+        "el viejo (перевод) - «Снова» 0 из 0, забыто за все время 3",
+        "лучше всего, без забываний (слово - интервал повтора в днях): el bien (перевод) - 40"]
+    assert (tdir / ".tutor" / "vocab.json").read_bytes() == antes
+    assert set(fake_anki.acciones()) == {"requestPermission", "getActiveProfile", "notesInfo", "cardsInfo", "getReviewsOfCards"}
+
+
+def test_repaso_sin_datos(ctx, fake_anki, run):
+    sembrar(ctx, ["el uno"], **A)
+    assert run("anki", "repaso")[1].strip() == "в Anki не нашлось карточек твоих слов"
+    fake_anki.modo = "cerrado"
+    assert run("anki", "repaso") == (0, "Anki закрыта: открой ее и спроси снова\n")
+    fake_anki.modo = "perfil_ajeno"
+    assert PERFIL_AJENO in run("anki", "repaso")[1]
+    sembrar(ctx, vocab_modo="builtin")
+    assert run("anki", "repaso")[0] == 10
+
+
+def test_repaso_respuesta_rara(ctx, fake_anki, run):
+    sembrar(ctx, [{"es": "el uno", "anki_id": fake_anki.add_nota({"es": "el uno"})}], **A)
+    fake_anki.tarjetas[-1]["reviews"] = [{"id": None, "ease": 3}]
+    code, out = run("anki", "repaso")
+    assert code == 0 and "(код A4)" in out

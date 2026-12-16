@@ -271,7 +271,7 @@ def compacto(ctx, d, cur=None, avisos=None) -> str:
         out.append("; ".join(parts))
     out += (f"{k}: {v}" for k, v in _base(ctx, d, cur, ob, temas.estados(s, cur)) if v != "-")
     n = len(d.vocab["palabras"])
-    out.append(f"Слова: {n}" + (", расписание ведет Anki" if store.is_anki(s["perfil"]) else ""))
+    out.append(f"Слова: {n}" + (", расписание ведет Anki, ответы ученика в ней - tutor anki repaso" if store.is_anki(s["perfil"]) else ""))
     sm = sum(lexico.sin_marcar(w) for w in d.vocab["palabras"])
     if sm:
         out.append(f"Слов без темы: {sm}")

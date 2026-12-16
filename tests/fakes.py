@@ -44,7 +44,7 @@ class FakeAnki:
         full = {f: "" for f in (FIELDS_FORMA if modelo == MODEL_FORMA else FIELDS)} | dict(fields)
         self.notas[nid] = {"modelo": modelo, "mazo": mazo, "fields": full, "tags": []}
         self.tarjetas.append({"id": nid * 10, "nota": nid, "mazo": mazo, "due": False,
-                              "suspended": False, "buried": False, "lapses": 0})
+                              "suspended": False, "buried": False, "lapses": 0, "interval": 0, "reviews": []})
         return nid
 
     # поиск
@@ -167,7 +167,9 @@ class FakeAnki:
         if a == "cardsInfo":
             por_id = {c["id"]: c for c in self.tarjetas}
             return [{} if i not in por_id else {"cardId": i, "note": por_id[i]["nota"], "deckName": por_id[i]["mazo"],
-                                                 "lapses": por_id[i]["lapses"]} for i in p["cards"]]
+                                                 "lapses": por_id[i]["lapses"], "interval": por_id[i]["interval"]} for i in p["cards"]]
+        if a == "getReviewsOfCards":   # ключи - строки, id - момент ответа в мс
+            return {str(c["id"]): c["reviews"] for c in self.tarjetas if c["id"] in p["cards"]}
         if a == "changeDeck":
             self.mazos.add(p["deck"])
             for c in self.tarjetas:

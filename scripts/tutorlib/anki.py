@@ -13,10 +13,11 @@ import sys
 import tempfile
 import time
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from tutorlib import cli, codigos, lexico, store, textin
+from tutorlib import cli, codigos, dias, lexico, store, textin
 from tutorlib.codigos import BAD_CALL, INSTALL, REFUSED, TutorError
 from tutorlib.ctx import Config
 
@@ -441,6 +442,60 @@ def repasar(ctx, reenviar: bool = False) -> str:
                       *_cuenta(0, sin_nota)])
 
 
+def repaso(ctx) -> str:
+    """Что ученик ответил в Anki сегодня, какие слова идут хуже и лучше; только чтение."""
+    d = store.load(ctx)
+    if not _anki(d):
+        raise TutorError(BAD_CALL, "словарь ведется в чате: вместо anki repaso вызови tutor estado")
+    t, cfg = ctx.cfg.ANKI_TIMEOUT_S, ctx.cfg
+    hoy = dias.today(ctx)
+    desde = hoy - timedelta(days=cfg.ERRORS_DAYS - 1)
+    words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
+    hoy_n, hoy_mal, malas, buenas = 0, [], [], []
+    try:
+        check_acceso(ctx, t)
+        check_perfil(ctx, d, t)
+        notas = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
+        cards = [c for n in notas if n for c in n.get("cards") or []]
+        if not cards:
+            return "в Anki не нашлось карточек твоих слов"
+        info = {c["cardId"]: c for c in ctx.anki.call("cardsInfo", t, cards=cards) if c}
+        historia = ctx.anki.call("getReviewsOfCards", t, cards=cards)
+        for p, n in zip(words, notas, strict=True):
+            mis = [info[c] for c in (n or {}).get("cards") or [] if c in info]
+            if not mis:
+                continue
+            # ease 0 - перенос карточки вручную, а не ответ
+            res = [(dias.local_day(datetime.fromtimestamp(r["id"] / 1000, timezone.utc), ctx.tz, cfg.DAY_START_H), r["ease"])
+                   for c in mis for r in historia.get(str(c["cardId"])) or [] if r["ease"]]
+            de_hoy = [e for dia, e in res if dia == hoy]
+            rec = [e for dia, e in res if dia >= desde]
+            nombre = f"{p['es']} ({p['ru'][0]})"
+            hoy_n += bool(de_hoy)
+            if k := de_hoy.count(1):
+                hoy_mal.append((-k, f"{nombre} - {k}"))
+            mal, lapsos = rec.count(1), max(c["lapses"] for c in mis)
+            if mal >= 2 or lapsos >= cfg.LAPSOS_DIFICIL:   # одно «Снова» на новом слове - обычное дело
+                malas.append((-mal, -lapsos, f"{nombre} - «Снова» {mal} из {len(rec)}, забыто за все время {lapsos}"))
+            elif not mal and not lapsos and (ivl := min(c["interval"] for c in mis)) >= cfg.ANKI_MADURA_D:
+                buenas.append((-ivl, f"{nombre} - {ivl}"))
+    except AnkiError as e:
+        _log(ctx, e)
+        return linea(e, "Anki закрыта: открой ее и спроси снова")
+    except FORMA_RARA as e:
+        _log(ctx, e)
+        return linea(AnkiError("accion"), "")
+
+    def lista(xs) -> str:
+        return "; ".join(x[-1] for x in sorted(xs)[:cfg.REPASO_MAX]) or "-"
+    return "\n".join([
+        f"сегодня повторено слов: {hoy_n}",
+        f"сегодня «Снова» (слово - сколько раз): {lista(hoy_mal)}",
+        f"хуже всего, ответы за {cfg.ERRORS_DAYS} дней: {lista(malas)}",
+        f"лучше всего, без забываний (слово - интервал повтора в днях): {lista(buenas)}",
+        *([] if hoy_n else ["если ученик повторял на телефоне: нажать «Синхронизировать» там и в Anki на компьютере"])])
+
+
 def poll_due(ctx, d, timeout) -> int | None:
     if not _anki(d):
         return None
@@ -484,6 +539,11 @@ def volver_a_builtin(vocab) -> None:
 
 def cmd_repasar(ctx, args, _stdin):
     print(repasar(ctx, args.reenviar), file=ctx.out)
+    return 0
+
+
+def cmd_repaso(ctx, _args, _stdin):
+    print(repaso(ctx), file=ctx.out)
     return 0
 
 
@@ -622,6 +682,7 @@ def _setup(sub):
     g = sub.add_parser("anki").add_subparsers(dest="anki_cmd", required=True)
     g.add_parser("actualizar").set_defaults(_func=cmd_actualizar)
     g.add_parser("instalar").set_defaults(_func=cmd_instalar)
+    g.add_parser("repaso").set_defaults(_func=cmd_repaso)
     r = g.add_parser("repasar")
     r.add_argument("--reenviar", action="store_true")
     r.set_defaults(_func=cmd_repasar)
