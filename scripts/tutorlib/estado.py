@@ -11,7 +11,10 @@ from tutorlib.codigos import INTERNAL, TutorError, log_failure, log_path
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
 CLT = "нет служебных инструментов macOS: запусти «Обновить репетитора» в папке занятий"
 CANALES = ("ambos", "contexto", "system")   # куда попадает строка открытия
-ORDEN = "\n\nПервой фразой первого ответа скажи дословно: «{}»"
+ORDEN = "\n\nПервой фразой первого ответа скажи дословно: «{}»"   # обновление и сбой
+# предложение - только к месту: сказанное поверх чужого вопроса, оно звучит скриптом
+ORDEN_OFERTA = ("\n\nСтрока открытия: «{}» Предложи ее своими словами, только если ученик просто поздоровался "
+                "или спросил, чем заняться; пришел с другим - отвечай, о ней молчи.")
 SIN_FECHA = datetime.min.replace(tzinfo=timezone.utc)
 COPIAS = ("в папке репетитора есть копии от синхронизации ({}): папку нельзя держать в iCloud или Dropbox, "
           "покажи это тому, кто ставил репетитора")
@@ -218,7 +221,13 @@ def _tema_errores(ctx, d, cur) -> str | None:
     return es and es.replace("«", "").replace("»", "")  # имя личной темы не закрывает кавычки приказа «скажи дословно»
 
 
-def apertura(ctx, d, anki_n, problema: str | None = None, cur=None, avisos=None) -> str | None:
+def _frase(items) -> str | None:
+    text = "; ".join(x.rstrip(".") for x in items)
+    return text[0].upper() + text[1:] + "." if text else None
+
+
+def apertura(ctx, d, anki_n, cur=None) -> str | None:
+    """Предложение, чем заняться; обновления и сбои идут отдельно (_dinamico)."""
     cur = cur or curriculum.load(ctx.curriculum_path)
     s = d.state
     modo_anki = store.is_anki(s["perfil"])
@@ -236,13 +245,10 @@ def apertura(ctx, d, anki_n, problema: str | None = None, cur=None, avisos=None)
         items.append(f"уже по силам {cur[listos[0]].es} из «на потом»")
     if perfil.onboarding(s) == "parcial":
         items.append("можно продолжить знакомство")
-    prob = problema or next(iter(checks(ctx) if avisos is None else avisos), None) or (anki.linea_pendientes(d) if modo_anki and anki_n is None else None)
-    if prob:
-        items.append(prob.rstrip("."))
-    if not items:
-        return None
-    text = "; ".join(items)
-    return text[0].upper() + text[1:] + "."
+    pend = anki.linea_pendientes(d) if modo_anki and anki_n is None else None
+    if pend:
+        items.append(pend)
+    return _frase(items)
 
 
 def compacto(ctx, d, cur=None, avisos=None) -> str:
@@ -278,32 +284,33 @@ def compacto(ctx, d, cur=None, avisos=None) -> str:
     return "\n".join(out)
 
 
-def _dinamico(ctx, abre: bool) -> tuple[str, str | None]:
-    """Состояние ученика и строка открытия; TutorError - не сбой, а строка про данные."""
+def _dinamico(ctx, abre: bool) -> tuple[str, str | None, str | None]:
+    """Состояние ученика, сообщение (обновление, сбой) и строка открытия; TutorError - не сбой, а строка про данные."""
     try:
         d = store.load(ctx)
     except TutorError as e:
         estado_txt = f"{e.line} (код {e.code})"
-        return estado_txt, estado_txt if abre else None
+        return estado_txt, estado_txt if abre else None, None
     cur = curriculum.load(ctx.curriculum_path)
     avisos = checks(ctx)
-    estado_txt, linea = compacto(ctx, d, cur, avisos), None
+    estado_txt, aviso, oferta = compacto(ctx, d, cur, avisos), None, None
     if abre:
         anki_n, problema = None, None
         if store.is_anki(d.state["perfil"]):
             try:
                 anki_n = anki.poll_due(ctx, d, ctx.cfg.ANKI_HOOK_TIMEOUT_S)
             except anki.AnkiError as e:  # сюда доходит только чужой профиль
-                problema = anki.linea(e, "")
-        linea = apertura(ctx, d, anki_n, problema, cur, avisos)
+                anki_n, problema = 0, anki.linea(e, "")
+        oferta = apertura(ctx, d, anki_n, cur)
+        aviso = _frase([problema] if problema else avisos[:1])
         try:
             nueva = novedades.linea(ctx)
         except Exception as e:   # проверка обновления не должна ронять хук
             log_failure(ctx.root, "estado", INTERNAL, e)
             nueva = None
         if nueva:
-            linea = nueva + "." + (" " + linea if linea else "")
-    return estado_txt, linea
+            aviso = nueva + "." + (" " + aviso if aviso else "")
+    return estado_txt, aviso, oferta
 
 
 def _recortar(texto: str, cupo: int, minimo: int = 2) -> str:
@@ -317,18 +324,28 @@ def _recortar(texto: str, cupo: int, minimo: int = 2) -> str:
     return "\n".join(keep)
 
 
-def _dinamico_seguro(ctx, abre: bool) -> tuple[str, str | None]:
+def _dinamico_seguro(ctx, abre: bool) -> tuple[str, str | None, str | None]:
     try:
         return _dinamico(ctx, abre)
     except Exception as e:   # сессия не остается без правил: сбой в журнал, вместо состояния короткая строка
         log_failure(ctx.root, "estado", INTERNAL, e)
-        return f"Состояние ученика недоступно (код {INTERNAL})", None
+        return f"Состояние ученика недоступно (код {INTERNAL})", None, None
+
+
+def _orden(aviso, oferta, resume: bool = False) -> str:
+    out = ""
+    if aviso and resume:   # приложение поднимает чат заново и посреди урока: сообщение не должно рвать задание
+        out = (f"\n\nЧат продолжен. Если твой последний ответ в нем ждет ответа ученика (задание, пункт лесенки, вопрос), "
+               f"сообщение не говори; иначе первой фразой первого ответа скажи дословно: «{aviso}»")
+    elif aviso:
+        out = ORDEN.format(aviso)
+    return out + (ORDEN_OFERTA.format(oferta) if oferta else "")
 
 
 def apertura_chat(ctx) -> str:
     """Начало чата в Codex: то же, что дает хук Claude, но без правил - они лежат в AGENTS.md."""
-    estado_txt, linea = _dinamico_seguro(ctx, True)
-    return estado_txt + (ORDEN.format(linea) if linea else "")
+    estado_txt, aviso, oferta = _dinamico_seguro(ctx, True)
+    return estado_txt + _orden(aviso, oferta)
 
 
 def hook(ctx, stdin_text: str) -> str:
@@ -338,21 +355,17 @@ def hook(ctx, stdin_text: str) -> str:
         source = None
     rules = (ctx.plugin / "rules" / "tutor.md").read_text(encoding="utf-8")
     abre = source in ctx.cfg.APERTURA_SOURCES
-    estado_txt, linea = _dinamico_seguro(ctx, abre)
+    estado_txt, aviso, oferta = _dinamico_seguro(ctx, abre)
     canal = ctx.cfg.APERTURA_CANAL
     if canal not in CANALES:
         canal = "contexto"
-    en_contexto = bool(linea) and canal != "system"
-    orden = ORDEN.format(linea) if en_contexto else ""
-    if orden and source == "resume":   # приложение поднимает чат заново и посреди урока: строка не должна рвать задание
-        orden = (f"\n\nЧат продолжен. Если твой последний ответ в нем ждет ответа ученика (задание, пункт лесенки, вопрос), "
-                 f"строку открытия не говори; иначе первой фразой первого ответа скажи дословно: «{linea}»")
+    orden = _orden(aviso, oferta, source == "resume") if canal != "system" else ""
     # бюджет контекста: режется состояние, правила и строка открытия остаются целыми
     cupo = ctx.cfg.CONTEXT_MAX - len(rules) - 2 - len(orden)
     contexto = rules + "\n\n" + _recortar(estado_txt, cupo) + orden
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": contexto}}
-    if linea and canal != "contexto":
-        out["systemMessage"] = linea
+    if (aviso or oferta) and canal != "contexto":
+        out["systemMessage"] = " ".join(x for x in (aviso, oferta) if x)
     return json.dumps(out, ensure_ascii=False)
 
 

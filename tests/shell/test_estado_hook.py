@@ -44,15 +44,22 @@ def test_apertura_luego(ctx, monkeypatch):
     monkeypatch.setattr(temas, "luego_listos", lambda state, cur, nivel: [t.id])
     sembrar(ctx, onboarding="listo", nivel="A2")
     assert estado.apertura(ctx, store.load(ctx), None) == f"Уже по силам {t.es} из «на потом»."
-def test_apertura_tema_y_problema(ctx, monkeypatch):
+def test_apertura_tema_del_ultimo_dia(ctx):
     a, b = [x for x in curriculum.load(ctx.curriculum_path).values() if not x.deprecated][:2]
     sembrar(ctx, onboarding="listo", nivel="A2")
     e = lambda t, x: {"t": t, "sub": "uso", "tema": x.id, "clase_id": None}
     store.write_cycle(ctx, lambda d: d.errores.extend([e("2026-11-20T10:00:00Z", a)] * 5   # вне окна ERRORS_DAYS
         + [e("2026-12-08T10:00:00Z", a)] * 2 + [e("2026-12-09T09:00:00Z", a), e("2026-12-09T10:00:00Z", b)]))
-    monkeypatch.setattr(estado, "checks", lambda ctx: ["проблема X."])
     # последний день с ошибками - 9 декабря: a и b по одной записи, при равенстве - более поздняя тема b
-    assert estado.apertura(ctx, store.load(ctx), None) == f"Можно повторить {b.es} из прошлого раза; проблема X."
+    assert estado.apertura(ctx, store.load(ctx), None) == f"Можно повторить {b.es} из прошлого раза."
+def test_hook_aviso_obligatorio_y_oferta_condicional(ctx, plug, monkeypatch):   # сбой - дословно и первым, предложение - к месту
+    sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
+    ctx.plugin = plug
+    monkeypatch.setattr(estado, "checks", lambda ctx: ["проблема X."])
+    o = hook(ctx, src("startup"))
+    orden = estado.ORDEN.format("Проблема X.") + estado.ORDEN_OFERTA.format("Можно повторить 1 слово.")
+    assert o["hookSpecificOutput"]["additionalContext"].endswith(orden) and estado.apertura_chat(ctx).endswith(orden)
+    assert o["systemMessage"] == "Проблема X. Можно повторить 1 слово."
 def test_apertura_sin_temas_sobre_nivel(ctx):   # ошибки лесенки выше уровня не идут в строку открытия
     cur = curriculum.load(ctx.curriculum_path)
     a2, b1 = cur["indefinido"], cur["subj_presente"]
@@ -78,7 +85,7 @@ def test_hook_formato_y_fuente(ctx, plug):
     assert o["hookSpecificOutput"]["hookEventName"] == "SessionStart" and texto.startswith(RULES)
     assert "Слова: 7" in texto and "la cosa" not in texto           # слов и переводов в контексте нет
     assert o["systemMessage"] == "Можно повторить 7 слов."
-    assert texto.endswith("Первой фразой первого ответа скажи дословно: «Можно повторить 7 слов.»")
+    assert texto.endswith(estado.ORDEN_OFERTA.format("Можно повторить 7 слов.")) and "дословно" not in texto
     for stdin in (src("compact"), src("resume"), src("clear"), "", "не json"):
         o = hook(ctx, stdin)
         assert "systemMessage" not in o and "Можно повторить" not in o["hookSpecificOutput"]["additionalContext"]
@@ -198,9 +205,10 @@ def test_hook_una_vez_checks_y_curriculum(ctx, plug, monkeypatch):
     monkeypatch.setattr(curriculum, "load", load)
     hook(ctx, src("startup"))
     assert n == {"checks": 1, "cur": 1}
-def test_hook_resume_no_rompe_tarea(ctx, plug):   # приложение поднимает чат с resume посреди лесенки
+def test_hook_resume_no_rompe_tarea(ctx, plug, monkeypatch):   # приложение поднимает чат с resume посреди лесенки
     sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
     ctx.plugin, ctx.cfg = plug, dataclasses.replace(ctx.cfg, APERTURA_SOURCES=("startup", "resume"))
+    monkeypatch.setattr(estado, "checks", lambda ctx: ["проблема X."])
     texto = hook(ctx, src("resume"))["hookSpecificOutput"]["additionalContext"]
-    assert "ждет ответа ученика" in texto and texto.endswith("скажи дословно: «Можно повторить 1 слово.»")
+    assert "ждет ответа ученика" in texto and "скажи дословно: «Проблема X.»" in texto
     assert "Чат продолжен" not in hook(ctx, src("startup"))["hookSpecificOutput"]["additionalContext"]
