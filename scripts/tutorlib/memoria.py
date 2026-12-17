@@ -342,13 +342,16 @@ def por_palabra(repasos: list[dict]) -> dict[int, list[dict]]:
     return out
 
 
-def reconstruir(p: dict, t: str, filas: list[dict], ctx) -> tuple[dict | None, set[date]]:
+def reconstruir(p: dict, t: str, filas: list[dict], ctx, base: dict | None = None) -> tuple[dict | None, set[date]]:
     """Состояние карточки заново по журналу (перенос из Anki): оценки, шедшие в FSRS, по времени - тот же прогон,
-    что Scheduler.reschedule_card. Строкам из Anki без rr дописывает вспоминаемость перед ответом. Состояние и дни оценок."""
-    card, dias_ = None, set()
+    что Scheduler.reschedule_card. Строкам из Anki без rr дописывает вспоминаемость перед ответом. Состояние и дни оценок.
+    base - сохраненное состояние без строк журнала за ним: прогон идет поверх него, только по более новым строкам."""
+    card, dias_ = base, set()
     for r in sorted((r for r in vivas(filas) if r["palabra"] == p["id"] and de_fila(r, p) == t and _calificada(r)),
                     key=lambda r: dias.parse_iso(r["t"])):
         cuando = dias.parse_iso(r["t"])
+        if base and cuando <= dias.parse_iso(base["last_review"]):
+            continue
         if card and r.get("src") == "anki" and "rr" not in r and (x := rr(card, cuando)) is not None:
             r["rr"] = round(x, 4)
         c, _ = SCHEDULER.review_card(Card.from_dict(card) if card else Card(card_id=p["id"]), RATING[r["r"]], review_datetime=cuando)

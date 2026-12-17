@@ -572,11 +572,16 @@ def importar(vocab: dict, datos, ctx, programar: bool) -> dict[str, int]:
             if tj not in tjs:
                 continue
             card, dias_ = memoria.reconstruir(p, tj, por.get(pid, []), ctx)
+            c = p.get(memoria.CAMPO[tj])
+            if c and c.get("last_review"):   # состояние без строк журнала за ним (aproximar): полный прогон его затер бы
+                corte = dias.parse_iso(c["last_review"])
+                previo, _ = memoria.reconstruir(p, tj, [r for r in por.get(pid, []) if dias.parse_iso(r["t"]) <= corte], ctx)
+                if not previo or abs(previo["stability"] - c["stability"]) > 1e-6:
+                    card, dias_ = memoria.reconstruir(p, tj, por.get(pid, []), ctx, base=c)
             if tj == "rec" and card and not memoria.abierta(p) and memoria.abre_prod(card["stability"], len(dias_)):
                 abrir(p)
             if not programar:
                 continue
-            c = p.get(memoria.CAMPO[tj])
             if card and (not (c or {}).get("last_review")
                          or dias.parse_iso(card["last_review"]) > dias.parse_iso(c["last_review"])):
                 p[memoria.CAMPO[tj]] = card
@@ -687,10 +692,11 @@ def precheck_switch(ctx, leer: bool = False) -> list | None:
 
 def exportar(ctx) -> list[str]:
     """Переход в Anki: сроки карточек из панели - в Anki, карта в карту (rec - es-ru, prod - ru-es и форма).
-    setDueDate «N!» - срок через N дней и интервал N. Только при смене режима: обычная сверка расписание Anki не трогает."""
+    Интервал - по стабильности FSRS, срок - отдельным вызовом без «!», чтобы зрелая карточка не начинала интервал заново."""
     from tutorlib import memoria
     d = store.load(ctx)
     hoy = dias.today(ctx)
+    ivl: dict[str, list[int]] = {}
     grupos: dict[str, list[int]] = {}
     try:
         pares, _ = _leer(ctx, d, historia=False)
@@ -699,9 +705,12 @@ def exportar(ctx) -> list[str]:
                 e = (tj := _tarjeta(p, c)) and p.get(memoria.CAMPO[tj])
                 if e:
                     n = max(0, (dias.local_day(dias.parse_iso(e["due"]), ctx.tz, ctx.cfg.DAY_START_H) - hoy).days)
-                    grupos.setdefault(f"{n}!", []).append(c["cardId"])
-        for cuando, ids in grupos.items():
-            ctx.anki.call("setDueDate", ctx.cfg.ANKI_TIMEOUT_S, cards=ids, days=cuando)
+                    ivl.setdefault(f"{max(1, round(e['stability']))}!", []).append(c["cardId"])
+                    grupos.setdefault(str(n), []).append(c["cardId"])
+        # shortcut: что «N!» ставит интервал N, а «N» оставляет интервал, по живой Anki не проверено; сверить при первой смене режима
+        for ruta in (ivl, grupos):
+            for cuando, ids in ruta.items():
+                ctx.anki.call("setDueDate", ctx.cfg.ANKI_TIMEOUT_S, cards=ids, days=cuando)
     except (AnkiError, *FORMA_RARA) as e:
         _log(ctx, e)
         # shortcut: сбой посреди смены режима не повторяется - карточки без срока Anki покажет новыми; повтор - отдельной командой

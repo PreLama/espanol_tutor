@@ -102,7 +102,7 @@ def test_ida_y_vuelta_conserva_historia_sin_dobles(ctx, fake_anki, run):
     assert code == 0 and out.strip().splitlines()[-2:] == ["в Anki отправлено слов: 1", "в Anki перенесены сроки карточек из панели: 1"]
     dias_ = (dias.local_day(dias.parse_iso(panel["due"]), ctx.tz, 4) - dias.today(ctx)).days
     # RU-ES открылась в панели: в Anki появилась карточка ru-es, срока у нее нет - она новая и там
-    assert [(c["ord"], c.get("dias")) for c in fake_anki.tarjetas] == [(0, f"{dias_}!"), (1, None)]
+    assert [(c["ord"], c.get("dias")) for c in fake_anki.tarjetas] == [(0, str(dias_)), (1, None)]
     fake_anki.tarjetas[0]["reviews"] = [rv(1, 3), rv(0, 0, 5)]   # ответ в Anki и запись переноса срока
     assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
     revs = [{"id": int((H - timedelta(days=h)).timestamp()) * 1000, "ease": 3} for h in (10, 5, 1)]
@@ -142,7 +142,11 @@ def test_exportar_sroki_karta_v_kartu(ctx, fake_anki, run):
     assert code == 0 and out.strip().splitlines()[-1] == "в Anki перенесены сроки карточек из панели: 3"
     nids = {p["es"]: p["anki_id"] for p in ps(ctx).values()}
     sroki = {(c["nota"], c["ord"]): c.get("dias") for c in fake_anki.tarjetas}
-    assert sroki == {(nids["el tren"], 0): "5!", (nids["el tren"], 1): "3!", (nids["la mesa"], 0): "0!", (nids["el coche"], 0): None}
+    assert sroki == {(nids["el tren"], 0): "5", (nids["el tren"], 1): "3", (nids["la mesa"], 0): "0", (nids["el coche"], 0): None}
+    # интервал (стабильность 10) ставится первым вызовом с «!», срок - вторым без «!»
+    llamadas = [c["params"]["days"] for c, _ in fake_anki.calls if c["action"] == "setDueDate"]
+    assert llamadas[0] == "10!" and sorted(llamadas[1:]) == ["0", "3", "5"] and len(llamadas) == 4
+
 
 
 def test_en_modo_anki_respuestas_al_diario(ctx, fake_anki, run):
@@ -166,3 +170,16 @@ def test_en_modo_anki_respuestas_al_diario(ctx, fake_anki, run):
     rows = filas(ctx)
     assert len(rows) == 12 and [r["tarjeta"] for r in rows[-2:]] == ["rec", "prod"] and len({r["clave"] for r in rows}) == 12
     assert (ps(ctx)["el tren"]["fsrs"], ps(ctx)["el tren"]["fsrs_prod"]) == (None, None)
+
+
+def test_vuelta_estado_aproximado_no_se_pisa_con_filas_nuevas(ctx, fake_anki, run):
+    nid = con_nota(fake_anki, "el tren")
+    fake_anki.tarjetas[-1]["interval"] = 60
+    sembrar(ctx, [{"es": "el tren", "anki_id": nid}], **A)
+    assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
+    assert ps(ctx)["el tren"]["fsrs"]["stability"] == 60.0   # первый круг: по интервалу, строк журнала нет
+    assert run("perfil", "set", "vocab_modo=anki")[0] == 0
+    fake_anki.tarjetas[0]["reviews"] = [rv(0, 3, 2, horas=1)]   # один новый ответ в Anki
+    assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
+    f = ps(ctx)["el tren"]["fsrs"]
+    assert f["stability"] > 60 and len(filas(ctx)) == 1   # ответ лег поверх 60, а не заменил состояние трехдневным

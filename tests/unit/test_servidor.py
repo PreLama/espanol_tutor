@@ -311,6 +311,11 @@ def test_pagina_servida_con_tarjetas(srv, ctx):
               '"/api/palabras?"', '"/api/palabra/"', '"/api/etiquetas"', "aria-keyshortcuts", "localStorage", 'ancla.get("ir")',
               "e.repeat", "KeyZ", "Digit|Numpad", 'spellcheck: "false"', "ñ", "¿", "¡", "Math.round", "h.res.practica"):
         assert x in js, x
+    # смещение страницы словаря - локальное, кнопка «Показать еще» заперта на время запроса; тег без Enter уходит с «Сохранить»;
+    # после сохранения фокус на заголовке; строка о прошлой карточке начинается со слова
+    assert "D.offset = off;" in js and '$("d-mas").disabled = !!desde' in js and "D.offset = desde" not in js
+    assert "async function guardarFicha() {\n    agregar();" in js and "pintarFicha(r, await meta()).focus()" in js
+    assert 'c.frente + ": " + antes' in js
     assert "ё" not in js and "—" not in js and "–" not in js and "осталось" not in js and "просроч" not in js
 
 

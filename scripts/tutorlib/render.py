@@ -662,9 +662,10 @@ def _tab_palabras(v: _Vista, pal, servido: bool = False) -> list[str]:
         grafico = _dona([("g-nuevo", "новые", nuevas), ("g-practicando", "в повторении", len(pal) - nuevas - duras),
                          ("g-dificil", "трудные", duras)], "Слова", str(len(pal)))
     if dif:
-        filas.append(("Трудных", f"забывались {cfg.LAPSOS_DIFICIL} раза и больше" if store.is_anki(v.p)
-                      else "забываются чаще, чем ожидалось", len(dif)))
+        filas.append(("Трудных", "забываются чаще, чем ожидалось", len(dif)))
     out = ['<section id="palabras"><h2>Словарь</h2>', *grafico, *_rows(filas)]
+    if servido:   # числа статичны: после ответов в сессии они устаревают
+        out.append('<p class="hint">Числа на момент открытия страницы</p>')
     if pal and servido:
         out += _palabras_servido()
     elif pal:

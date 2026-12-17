@@ -174,8 +174,9 @@ async function calificar(r) {
   R.hechas.push({c, copia, res, cuerpo});
   R.i++;
   R.fin = false;
-  estado(!res ? "Ответ не сохранен: нет связи с репетитором" : res.abrio_prod ? "Слово закрепилось: открыта карточка RU-ES"
-    : copia ? "Карточка вернется в конце" : res.due && !res.practica ? "Следующий повтор: " + fecha(res.due) : "");
+  const antes = !res ? "Ответ не сохранен: нет связи с репетитором" : res.abrio_prod ? "Слово закрепилось: открыта карточка RU-ES"
+    : copia ? "карточка вернется в конце" : res.due && !res.practica ? "следующий повтор " + fecha(res.due) : "";
+  estado(antes && res ? c.frente + ": " + antes : antes);   // строка о прошлой карточке: с ее словом, чтобы не читалась как о новой
   mostrar();
 }
 
@@ -274,16 +275,19 @@ function filaPalabra(f) {
 
 async function buscar(desde) {
   const my = ++D.seq;
-  D.offset = desde ? D.offset + 50 : 0;
+  const off = desde ? D.offset + 50 : 0;   // сдвиг запоминается только после ответа: сбой и двойной клик страницу не пропускают
+  $("d-mas").disabled = !!desde;
   for (const b of document.querySelectorAll("#d-lista [data-f]")) b.setAttribute("aria-pressed", String(q.value.split(/\s+/).includes(b.dataset.f)));
   let x;
   try {
-    x = await api("/api/palabras?" + new URLSearchParams({q: q.value, offset: D.offset, limit: 50}));
+    x = await api("/api/palabras?" + new URLSearchParams({q: q.value, offset: off, limit: 50}));
   } catch (e) {
-    if (my === D.seq) $("d-estado").textContent = e.linea || "Поиск не удался";
+    if (my === D.seq) { $("d-estado").textContent = e.linea || "Поиск не удался"; $("d-mas").disabled = false; }
     return;
   }
   if (my !== D.seq) return;   // ответ на прежний запрос пришел позже нового
+  D.offset = off;
+  $("d-mas").disabled = false;
   const filas = x.filas.map(filaPalabra);
   if (desde) $("d-filas").append(...filas); else $("d-filas").replaceChildren(...filas);
   $("d-estado").textContent = x.total ? "Найдено: " + x.total : "Ничего не найдено";
@@ -356,6 +360,7 @@ function pintarFicha(f, m) {
   const error = el("p", {class: "hint", id: "ed-error", role: "alert"});
   const lineas = (t) => t.value.split("\n").map((x) => x.trim()).filter(Boolean);
   async function guardarFicha() {
+    agregar();   // тег, набранный без Enter, не теряется
     const nuevoP = {es: es.value.trim(), ru: lineas(ru), ejemplos: lineas(ej), etiquetas: tags, nota: nota.value.trim(),
       suspendida: pausa.checked, campo: campo.value ? +campo.value : null};
     const viejo = {es: p.es, ru: p.ru, ejemplos: p.ejemplos || [], etiquetas: p.etiquetas || [], nota: p.nota || "",
@@ -368,7 +373,7 @@ function pintarFicha(f, m) {
     try {
       const r = await api("/api/palabra/" + p.id, cambios);
       D.meta = null;   // новые теги - в подсказку
-      pintarFicha(r, await meta());
+      pintarFicha(r, await meta()).focus();
       $("d-ficha-estado").textContent = "Сохранено";
       buscar(false);
     } catch (e) {

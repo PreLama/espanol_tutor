@@ -81,6 +81,7 @@ def test_dashboard(ctx, cur_sint):
     # страница сервера панели (CSP без inline): та же панель, CSS и JS - постоянные адреса; проверки CSS ниже - и для нее
     servida = render.dashboard_html(ctx, datos(), cur_sint, servido=True)
     assert "<style" not in servida and servida.count("<script") == 1 and "://" not in servida and "style=" not in servida
+    assert "Числа на момент открытия страницы" in servida and "Числа на момент открытия" not in html   # статичные числа
     assert '<link rel="stylesheet" href="/static/panel.css">' in servida and '<script src="/static/panel.js"></script>' in servida
     # вкладка «Карточки» - только на странице сервера, сразу после «Сегодня»; radio до .tabs (селектор ~)
     assert "Карточки" not in html and 'id="tab-tarjetas"' not in html and "#tab-tarjetas:checked ~ #p-tarjetas" in render.CSS
