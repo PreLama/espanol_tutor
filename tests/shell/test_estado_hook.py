@@ -129,7 +129,7 @@ def test_hook_sin_datos(ctx, plug, run, tdir):
     assert list((tdir / ".tutor").iterdir()) == []
 @pytest.mark.parametrize("archivo, contenido, linea", [
     ("vocab.json", '{"palabras": [], "repasos": [], "next_id": 1}', "(код 11)"),
-    ("state.json", '{"schema_version": "2.0"}', "Репетитор обновился. Закрой эту сессию и открой новую (код 12)")])
+    ("state.json", '{"schema_version": "3.0"}', "Репетитор обновился. Закрой эту сессию и открой новую (код 12)")])
 def test_hook_datos_ilegibles(ctx, plug, run, tdir, archivo, contenido, linea):
     (tdir / ".tutor" / archivo).write_text(contenido)
     ctx.plugin = plug

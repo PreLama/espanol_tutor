@@ -256,7 +256,7 @@ def test_repaso_hoy_peores_y_mejores(ctx, fake_anki, run, tdir):
     borrada = fake_anki.add_nota({"es": "el borrado"})
     del fake_anki.notas[borrada]
     sembrar(ctx, [*palabras, {"es": "el borrado", "anki_id": borrada}, "el sin enviar"], **A)
-    antes = (tdir / ".tutor" / "vocab.json").read_bytes()
+    antes = (tdir / ".tutor" / "vocab.db").read_bytes()
     code, out = run("anki", "repaso")
     assert code == 0 and out.strip().splitlines() == [
         "сегодня повторено слов: 2",
@@ -264,7 +264,7 @@ def test_repaso_hoy_peores_y_mejores(ctx, fake_anki, run, tdir):
         "хуже всего, ответы за 14 дней: el mal (перевод) - «Снова» 2 из 3, забыто за все время 0; "
         "el viejo (перевод) - «Снова» 0 из 0, забыто за все время 3",
         "лучше всего, без забываний (слово - интервал повтора в днях): el bien (перевод) - 40"]
-    assert (tdir / ".tutor" / "vocab.json").read_bytes() == antes
+    assert (tdir / ".tutor" / "vocab.db").read_bytes() == antes
     assert set(fake_anki.acciones()) == {"requestPermission", "getActiveProfile", "notesInfo", "cardsInfo", "getReviewsOfCards"}
 
 

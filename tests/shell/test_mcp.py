@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from conftest import REPO
+from conftest import REPO, vocab_de
 
 
 def hablar(tdir, *mensajes):
@@ -33,7 +33,7 @@ def test_comandos(tdir):
     cmd = """tutor clase --json '{"palabras": [{"es": "el billete", "ru": ["билет"]}]}'"""
     r = [x["result"] for x in hablar(tdir, llamada(1, cmd), llamada(2, "estado"), llamada(3, "tutor nada"),
                                      llamada(4, "tutor clase --json '{"), llamada(5, "tutor estado; touch hack"), llamada(6, "tutor estado --apertura"))]
-    assert not r[0]["isError"] and "билет" in (tdir / ".tutor/vocab.json").read_text(encoding="utf-8")
+    assert not r[0]["isError"] and vocab_de(tdir)["palabras"][0]["ru"] == ["билет"]
     assert "palabras: 1" in r[1]["content"][0]["text"]
     assert all(x["isError"] and "(код 10)" in x["content"][0]["text"] for x in r[2:5]) and not (tdir / "hack").exists()
     t = r[5]["content"][0]["text"]

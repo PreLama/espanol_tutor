@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from conftest import vocab_de
 from tutorlib import estado, render, store, textin
 
 P = {"palabras": [{"es": "el billete", "ru": ["билет"]}]}
@@ -15,7 +16,7 @@ def palabras(ctx): return [p["es"] for p in store.load(ctx).vocab["palabras"]]
 
 def test_i1_icloud_no_es_carpeta_vacia(ctx, run):
     assert clase(run, P)[0] == 0
-    for f in ("state.json", "vocab.json", "errores.jsonl"):
+    for f in ("state.json", "vocab.db", "errores.jsonl"):
         (ctx.tdir / f).rename(ctx.tdir / f".{f}.icloud")
     for argv in (("estado",), ("perfil", "set", "nombre=Zed")):
         code, out = run(*argv)
@@ -30,7 +31,7 @@ def test_m1_carpeta_ajena_en_backups(ctx, run):
     assert run("perfil", "set", "nombre=Ana")[0] == 0 and (ctx.tdir / "backups" / "old").is_dir()
 
 
-@pytest.mark.parametrize("archivo,texto", [("vocab.json", "{}"), ("state.json", '{"schema_version": "1.0"}'),
+@pytest.mark.parametrize("archivo,texto", [("vocab.db", "{}"), ("state.json", '{"schema_version": "1.0"}'),
                                             ("errores.jsonl", "5\n")])
 def test_m1a_forma_ajena_es_codigo_11(ctx, run, archivo, texto):
     assert clase(run, P)[0] == 0
@@ -54,7 +55,7 @@ def test_m1c_quitar_deja_la_palabra_en_un_snapshot(ctx, run):
     ahora = ctx.clock()
     ctx.clock = lambda: ahora + timedelta(minutes=5)
     assert run("vocab", "quitar", "el tren")[0] == 0 and palabras(ctx) == []
-    assert any("el tren" in (s / "vocab.json").read_text(encoding="utf-8") for s in (ctx.tdir / "backups").iterdir())
+    assert any(p["es"] == "el tren" for s in (ctx.tdir / "backups").iterdir() for p in vocab_de(s)["palabras"])
 
 
 def test_m14_snapshot_del_futuro_no_frena(ctx, run):

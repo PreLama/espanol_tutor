@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterator, TypeVar
 
+from tutorlib import vocabdb
 from tutorlib.codigos import INSTALL, REFUSED, TutorError, log_failure
 
 if sys.platform == "win32":
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
     from tutorlib.ctx import Ctx
 
 T = TypeVar("T")
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "2.0"   # 2.0: словарь в vocab.db; старый плагин на 2.0 отвечает NEWER, а не «данные неполные»
 DEFAULT_DECK = "Espanol"
 RESTO_S = 600   # временный файл старше 10 минут - остаток оборванной записи: живая запись столько не длится
 NEWER = "Репетитор обновился. Закрой эту сессию и открой новую"
@@ -61,6 +63,7 @@ class Datos:
     errores: list[dict]
     extra: dict[Path, str] = field(default_factory=dict)
     raw: dict[Path, str] = field(default_factory=dict)  # текст файлов при load: данные не изменились - файл не переписываем
+    vprev: dict | None = None   # прочитанное из vocab.db для записи разницы; None - базы нет (vocab.json или новый ученик)
 
 
 def is_anki(perfil: dict) -> bool:
@@ -74,8 +77,17 @@ def blank() -> Datos:
 
 
 def _paths(ctx: Ctx):
+    """JSON-файлы данных; vocab.json - словарь до переноса в базу."""
     t = ctx.tdir
     return t / "state.json", t / "vocab.json", t / "errores.jsonl"
+
+
+def _db(ctx: Ctx) -> Path:
+    return ctx.tdir / "vocab.db"
+
+
+def _major(state: dict) -> int:
+    return int(str(state["schema_version"]).split(".")[0])
 
 
 def _snaps(ctx: Ctx) -> list[Path]:
@@ -114,31 +126,26 @@ def load(ctx: Ctx) -> Datos:
 
 def _leer(ctx: Ctx) -> Datos:
     s, v, e = _paths(ctx)
+    db = _db(ctx)
     if not s.exists():
-        if v.exists() or e.exists() or _snaps(ctx) or any(ctx.tdir.glob(".*.icloud")):
+        if db.exists() or v.exists() or e.exists() or _snaps(ctx) or any(ctx.tdir.glob(".*.icloud")):
             raise _falta(ctx, s.name)
         return blank()
     try:
         s_txt = s.read_text(encoding="utf-8-sig")
         state = json.loads(s_txt)
-        major = int(str(state["schema_version"]).split(".")[0])
+        major = _major(state)
     except (ValueError, TypeError, KeyError):
         raise _ilegible(s.name) from None
-    if major > int(SCHEMA_VERSION.split(".")[0]):
+    if major > _major({"schema_version": SCHEMA_VERSION}):
         raise TutorError(INSTALL, NEWER)
     if not _forma(state, perfil=dict, temas=dict, luego=list, personales=dict, clases=list):
         raise _ilegible(s.name)
-    if not v.exists():
-        raise _falta(ctx, v.name)
+    if not db.exists() and not v.exists():   # база побеждает: vocab.json рядом с ней - остаток переноса
+        raise _falta(ctx, db.name)
     if not e.exists():
         raise _falta(ctx, e.name)
-    try:
-        v_txt = v.read_text(encoding="utf-8-sig")
-        vocab = json.loads(v_txt)
-        if not _forma(vocab, palabras=list, repasos=list, next_id=int):
-            raise ValueError
-    except ValueError:
-        raise _ilegible(v.name) from None
+    vocab, vprev = _vocab(ctx, v, db)
     try:
         e_txt = e.read_text(encoding="utf-8-sig")
         errores = _jsonl(e_txt)
@@ -146,7 +153,34 @@ def _leer(ctx: Ctx) -> Datos:
             raise ValueError
     except ValueError:
         raise _ilegible(e.name) from None
-    return Datos(state, vocab, errores, raw={s: s_txt, v: v_txt, e: e_txt})
+    return Datos(state, vocab, errores, raw={s: s_txt, e: e_txt}, vprev=vprev)
+
+
+def _vocab(ctx: Ctx, v: Path, db: Path) -> tuple[dict, dict | None]:
+    if not db.exists():
+        if (ctx.tdir / f".{db.name}.icloud").exists():   # база выгружена в iCloud: vocab.json рядом - старый остаток переноса
+            raise TutorError(REFUSED, ICLOUD)
+        try:
+            vocab = json.loads(v.read_text(encoding="utf-8-sig"))
+            if not _forma(vocab, palabras=list, repasos=list, next_id=int):
+                raise ValueError
+            return vocabdb.subir(vocab, 1), None
+        except ValueError:
+            raise _ilegible(v.name) from None
+        except FileNotFoundError:   # чтение без замка: перенос закончился между проверкой и чтением
+            if not db.exists():
+                raise _falta(ctx, db.name) from None
+    try:
+        vocab, vprev = vocabdb.leer(db)
+    except sqlite3.Error as ex:
+        if getattr(ex, "sqlite_errorname", "") == "SQLITE_BUSY":   # ошибки самого модуля sqlite3 без этого поля
+            raise TutorError(REFUSED, BUSY) from None
+        raise _ilegible(db.name) from None
+    except (ValueError, TypeError, KeyError):
+        raise _ilegible(db.name) from None
+    if vprev["schema"] > vocabdb.SCHEMA:
+        raise TutorError(INSTALL, NEWER)
+    return vocab, vprev
 
 
 def _jsonl(text: str) -> list:
@@ -172,6 +206,14 @@ def _disco(ctx: Ctx) -> Iterator[None]:
             raise TutorError(REFUSED, NO_ACCESS) from None
         log_failure(ctx.root, ctx.cmd, REFUSED, ex)
         raise TutorError(REFUSED, NO_SPACE if ex.errno == errno.ENOSPC else NO_WRITE) from None
+    except sqlite3.Error as ex:
+        n = getattr(ex, "sqlite_errorname", None) or ""
+        if n == "SQLITE_BUSY":
+            raise TutorError(REFUSED, BUSY) from None
+        if n.startswith(("SQLITE_READONLY", "SQLITE_CANTOPEN", "SQLITE_PERM", "SQLITE_AUTH")):
+            raise TutorError(REFUSED, NO_ACCESS) from None
+        log_failure(ctx.root, ctx.cmd, REFUSED, ex)
+        raise TutorError(REFUSED, NO_SPACE if n == "SQLITE_FULL" else NO_WRITE) from None
 
 
 def candado(fd: int) -> None:
@@ -243,12 +285,63 @@ def dump_json(x) -> str:
     return json.dumps(x, ensure_ascii=False, indent=2) + "\n"
 
 
+def _base(ctx: Ctx, vocab: dict, modo_de: Path) -> Path:
+    """Новая база целиком во временном файле рядом с vocab.db; на место ее ставит replace."""
+    fd, tmp = tempfile.mkstemp(dir=ctx.tdir, prefix=".tmp-")
+    os.close(fd)
+    try:
+        os.chmod(tmp, _modo(modo_de))
+        vocabdb.escribir(Path(tmp), vocab, None)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise
+    return Path(tmp)
+
+
+def _migrar(ctx: Ctx, d: Datos) -> None:
+    """vocab.json в vocab.db: база во временном файле, проверка, снимок -premig, state 2.0, replace, vocab.json уходит."""
+    s, v, _ = _paths(ctx)
+    try:
+        tmp = _base(ctx, d.vocab, v)
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):   # слово без id, повтор id, суррогат: отказ, а не потеря слова
+        raise _ilegible(v.name) from None
+    try:
+        if vocabdb.leer(tmp)[0] != {**d.vocab, "palabras": sorted(d.vocab["palabras"], key=lambda p: p["id"])}:
+            raise _ilegible(v.name)
+        snapshot(ctx, premig=True)   # после проверки: отказ не плодит снимков и не вытесняет прежний -premig
+        d.state["schema_version"] = SCHEMA_VERSION
+        # state 2.0 до базы: старый плагин отвечает «обновился», а не пишет vocab.json мимо базы
+        write_atomic(s, dump_json(d.state))
+        _replace(tmp, _db(ctx))
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise
+    v.unlink()   # копия - в снимке -premig; обрыв до этой строки оставит оба файла, их разберет _resto_json
+
+
+def _resto_json(ctx: Ctx) -> None:
+    """vocab.json рядом с базой (обрыв переноса) уходит в снимок -premig; удаляется, только если там тот же файл."""
+    v = _paths(ctx)[1]
+    pre = [p for p in _snaps(ctx) if p.name.endswith(PREMIG)]
+    if not pre:
+        return
+    dst = pre[-1] / v.name
+    if not dst.exists():
+        _replace(v, dst)
+    elif dst.read_bytes() == v.read_bytes():
+        v.unlink()
+
+
 def commit(ctx: Ctx, d: Datos) -> None:
     s, v, e = _paths(ctx)
+    db = _db(ctx)
     pais = {p.parent for p in d.extra}
     viejo = time.time() - RESTO_S
     for dr in {ctx.root, ctx.tdir, *pais}:  # остатки записи, оборванной kill -9 (render пишет в корень)
-        for tmp in dr.glob(".tmp-????????"):   # имя от mkstemp; свежий файл - чужая запись без замка (bloque, novedades)
+        # имя от mkstemp (и журнал SQLite временной базы); свежий файл - чужая запись без замка (bloque, novedades)
+        for tmp in (*dr.glob(".tmp-????????"), *dr.glob(".tmp-????????-journal")):
             with suppress(OSError):
                 if tmp.stat().st_mtime < viejo:
                     tmp.unlink()
@@ -262,14 +355,19 @@ def commit(ctx: Ctx, d: Datos) -> None:
             snapshot(ctx)
             rotate(ctx)
     files = list(d.extra.items())
-    for p, x in ((e, d.errores), (v, d.vocab), (s, d.state)):
+    for p, x in ((e, d.errores), (s, d.state)):
         if not _igual(d.raw.get(p), x, p == e):
             files.append((p, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in x) if p == e else dump_json(x)))
     for p, text in files:
         p.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(p.with_name(p.name + ".new"), text, modo_de=p)
-    # state.json последним: при обрыве между replace он остается старым, а errores/vocab уже новые - журнала нет, окно узкое
-    for p, _ in files:
+    # база - первый шаг, который может отказать (место, замок SQLite, id): до нее ничего не заменено, .new уберет следующий commit;
+    # дальше прочие файлы и state.json последним: обрыв между ними оставляет state.json старым при новом словаре - журнала нет, окно узкое
+    if d.vprev is None:   # новый ученик: базы еще нет
+        _replace(_base(ctx, d.vocab, s), db)
+    else:
+        vocabdb.escribir(db, d.vocab, d.vprev)
+    for p, _ in sorted(files, key=lambda f: f[0] == s):
         _replace(p.with_name(p.name + ".new"), p)
 
 
@@ -293,9 +391,11 @@ def snapshot(ctx: Ctx, premig: bool = False) -> Path:
     tmp = b / f".{name}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    for p in _paths(ctx):
+    for p in _paths(ctx):   # vocab.json есть только до переноса: снимок -premig
         if p.exists():
             shutil.copy2(p, tmp / p.name)
+    if _db(ctx).exists():
+        vocabdb.copiar(_db(ctx), tmp / _db(ctx).name)   # копия через backup: согласованная, даже если база открыта читателем
     _replace(tmp, final)   # Windows: свежую копию держит антивирус - те же повторы, что у файлов
     if premig:
         for old in _snaps(ctx):
@@ -316,6 +416,20 @@ def write_cycle(ctx: Ctx, mutate: Callable[[Datos], T]) -> tuple[T, list[str]]:
     load(ctx)  # отказ 11/12 до создания lock: «ничего не создано» (9.1); второй load под замком нужен: данные могли измениться за время ожидания
     with locked(ctx):
         d = load(ctx)  # проверка «данных нет» повторяется под замком (5.2)
+        legado = d.vprev is None and _paths(ctx)[1].exists()
+        if legado or (d.vprev and d.vprev["schema"] < vocabdb.SCHEMA):
+            # перенос только под замком, один снимок -premig на всю цепочку: vocab.json в базу и шаги PASOS
+            with _disco(ctx):
+                if legado:
+                    _migrar(ctx, d)
+                    d = load(ctx)
+                else:
+                    snapshot(ctx, premig=True)   # сами шаги уже прошли в памяти при чтении, commit их запишет
+        if d.vprev and _paths(ctx)[1].exists():
+            with _disco(ctx):
+                _resto_json(ctx)
+        if _major(d.state) < _major({"schema_version": SCHEMA_VERSION}):
+            d.state["schema_version"] = SCHEMA_VERSION   # state.json из старого снимка рядом с базой
         result = mutate(d)
         with _disco(ctx):
             commit(ctx, d)

@@ -170,15 +170,15 @@ def test_diag_plugin_name(ctx, tmp_path, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", tmp_path / "Developer/espanol_tutor")
     assert estado.diag(ctx).splitlines()[0] == "plugin: dev"
 def test_diag_no_student_data(ctx, run):
-    (ctx.tdir / "state.json").write_text(json.dumps({"schema_version": "2.0", "perfil": {"nombre": "Zoraida"}}), "utf-8")
+    (ctx.tdir / "state.json").write_text(json.dumps({"schema_version": "3.0", "perfil": {"nombre": "Zoraida"}}), "utf-8")
     (ctx.tdir / "vocab.json").write_text(json.dumps({"palabras": [{"es": "el zapatófono"}]}, ensure_ascii=False), "utf-8")
     (ctx.root / "clases").mkdir()
     (ctx.root / "clases/2026-12-11.md").write_text("LECCION SECRETA", "utf-8")
     log = [f"2026-12-11T10:00:{i:02d}Z clase 13 KeyError clase.py:{i}" for i in range(25)]
     (ctx.tdir / "log.txt").write_text("\n".join(log) + "\n", "utf-8")
     before = arbol(ctx.root)
-    code, out = run("estado", "--diag")  # major 2.0: --diag работает и там, где store.load отказывает
+    code, out = run("estado", "--diag")  # major 3.0: --diag работает и там, где store.load отказывает
     lines = out.splitlines()
-    assert code == 0 and "schema_version: 2.0" in lines and lines[-20:] == log[-20:] and log[4] not in out
+    assert code == 0 and "schema_version: 3.0" in lines and lines[-20:] == log[-20:] and log[4] not in out
     assert not any(s in out for s in ("Zoraida", "zapatófono", "LECCION SECRETA"))
     assert run("estado")[0] == 12 and arbol(ctx.root) == before  # без флага: новый major - код 12, файлы целы

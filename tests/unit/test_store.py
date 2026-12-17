@@ -3,16 +3,18 @@ import errno
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from conftest import REPO, arbol
-from tutorlib import cli, store
+from tutorlib import cli, store, vocabdb
 from tutorlib.codigos import TutorError
 
 NEWER = "Репетитор обновился. Закрой эту сессию и открой новую"
@@ -85,14 +87,14 @@ def seed(ctx):
 
 def test_blank_and_first_write(ctx):
     d = store.load(ctx)
-    assert d.state == {"schema_version": "1.0", "perfil": PERFIL, "temas": {}, "luego": [], "personales": {}, "clases": []}
+    assert d.state == {"schema_version": "2.0", "perfil": PERFIL, "temas": {}, "luego": [], "personales": {}, "clases": []}
     assert d.vocab == {"palabras": [], "repasos": [], "next_id": 1} and d.errores == []
     assert store.write_cycle(ctx, put) == (None, [])
     d = store.load(ctx)
     assert d.state["perfil"]["nombre"] == "Zoe"
 
 
-@pytest.mark.parametrize("lost", ["state.json", "vocab.json"])
+@pytest.mark.parametrize("lost", ["state.json", "vocab.db"])
 def test_incomplete_data_refused(ctx, lost):
     seed(ctx)
     (ctx.tdir / lost).unlink()
@@ -111,14 +113,14 @@ def test_only_snapshot_refused(ctx):
     assert e.value.code == 11 and [p.name for p in ctx.tdir.iterdir()] == ["backups"]
 
 
-@pytest.mark.parametrize("lost", [None, "vocab.json"])
+@pytest.mark.parametrize("lost", [None, "vocab.db"])
 def test_newer_major_refused(ctx, lost):
     seed(ctx)
     (ctx.tdir / "lock").unlink()
     if lost:
         (ctx.tdir / lost).unlink()
     s = json.loads((ctx.tdir / "state.json").read_text())
-    s["schema_version"] = "2.0"
+    s["schema_version"] = "3.0"
     (ctx.tdir / "state.json").write_text(json.dumps(s))
     before = arbol(ctx.root)
     for f in (lambda: store.load(ctx), lambda: store.write_cycle(ctx, put)):
@@ -143,15 +145,17 @@ def test_unreadable_refused(ctx, text):
 def test_unknown_fields_and_newer_minor_kept(ctx):
     seed(ctx)
     s = json.loads((ctx.tdir / "state.json").read_text())
-    s.update(schema_version="1.7", futuro={"x": 1})
+    s.update(schema_version="2.7", futuro={"x": 1})
     s["perfil"]["color"] = "azul"
     (ctx.tdir / "state.json").write_text(json.dumps(s))
-    (ctx.tdir / "vocab.json").write_text(json.dumps(
-        {"palabras": [{"id": 1, "es": "x", "nuevo": 1}], "repasos": [], "next_id": 2, "otro": []}))
+    db = ctx.tdir / "vocab.db"
+    db.unlink()
+    db.touch()
+    vocabdb.escribir(db, {"palabras": [{"id": 1, "es": "x", "nuevo": 1}], "repasos": [], "next_id": 2, "otro": []}, None)
     (ctx.tdir / "errores.jsonl").write_text(json.dumps({"t": "t", "sub": "uso", "tema": None, "clase_id": None, "x": 1}) + "\n")
     store.write_cycle(ctx, lambda d: d.state["perfil"].update(unidad="3"))
     d = store.load(ctx)
-    assert d.state["schema_version"] == "1.7" and d.state["futuro"] == {"x": 1} and d.state["perfil"]["color"] == "azul"
+    assert d.state["schema_version"] == "2.7" and d.state["futuro"] == {"x": 1} and d.state["perfil"]["color"] == "azul"
     assert d.vocab["palabras"][0]["nuevo"] == 1 and d.vocab["otro"] == [] and d.errores[0]["x"] == 1
     assert d.state["perfil"]["unidad"] == "3"
 
@@ -179,8 +183,8 @@ def test_commit_renames_new_files_state_last(ctx, monkeypatch):
     d.extra[ctx.root / "clases/2026-12-11.md"] = "<!-- clase_id: x -->\n"
     store.commit(ctx, d)
     final = [(a, b) for a, b in pairs if not b.endswith(".new")]
-    assert {b for _, b in final} == {"2026-12-11.md", "errores.jsonl", "vocab.json", "state.json"}
-    assert all(a == b + ".new" for a, b in final) and final[-1][1] == "state.json"
+    assert {b for _, b in final} == {"2026-12-11.md", "errores.jsonl", "vocab.db", "state.json"}
+    assert all(a == b + ".new" for a, b in final if b != "vocab.db") and final[-1][1] == "state.json"
     assert (max(k for k, (_, to) in enumerate(pairs) if to.endswith(".new"))
             < min(k for k, (_, to) in enumerate(pairs) if not to.endswith(".new")))
 
@@ -199,6 +203,8 @@ def test_write_atomic_keeps_old_file(tmp_path, monkeypatch):
 
 def test_bom_de_bloc_de_notas(ctx):
     seed(ctx)
+    (ctx.tdir / "vocab.db").unlink()   # словарь еще в vocab.json: перенос читает его с BOM
+    (ctx.tdir / "vocab.json").write_text(json.dumps({"palabras": [], "repasos": [], "next_id": 1}))
     for p in store._paths(ctx):   # старый Блокнот и PowerShell 5.1 пишут UTF-8 с BOM
         p.write_bytes(b"\xef\xbb\xbf" + p.read_bytes())
     store.write_cycle(ctx, lambda d: d.state["perfil"].update(unidad="7"))
@@ -213,7 +219,7 @@ def test_snapshot_by_age(ctx):
         store.write_cycle(ctx, lambda d, h=h: d.state["perfil"].update(unidad=str(h)))
     assert snaps(ctx) == ["20261211T110000Z", "20261211T180000Z"]
     for n in snaps(ctx):
-        assert sorted(p.name for p in (ctx.tdir / "backups" / n).iterdir()) == ["errores.jsonl", "state.json", "vocab.json"]
+        assert sorted(p.name for p in (ctx.tdir / "backups" / n).iterdir()) == ["errores.jsonl", "state.json", "vocab.db"]
     def u(n):
         return json.loads((ctx.tdir / "backups" / n / "state.json").read_text())["perfil"]["unidad"]
     assert u("20261211T110000Z") is None and u("20261211T180000Z") == "6"
@@ -326,8 +332,8 @@ def test_snapshot_keep_zero(ctx):
 
 def test_icloud_stub_refused_when_vocab_missing(ctx):
     seed(ctx)
-    (ctx.tdir / "vocab.json").unlink()
-    (ctx.tdir / ".vocab.json.icloud").write_text("")
+    (ctx.tdir / "vocab.db").unlink()
+    (ctx.tdir / ".vocab.db.icloud").write_text("")
     with pytest.raises(TutorError) as e:
         store.load(ctx)
     assert (e.value.code, e.value.line) == (11, store.ICLOUD)
@@ -350,10 +356,12 @@ def test_commit_keeps_data_mode_and_skips_unchanged(ctx):
     store.write_cycle(ctx, put)  # те же данные
     st = ctx.tdir / "state.json"
     assert st.stat().st_mode & 0o777 == 0o600
-    before = {p.name: p.stat().st_mtime_ns for p in (st, ctx.tdir / "vocab.json", ctx.tdir / "errores.jsonl")}
+    before = {p.name: p.stat().st_mtime_ns for p in (st, ctx.tdir / "vocab.db", ctx.tdir / "errores.jsonl")}
+    store.write_cycle(ctx, put)
+    assert before == {p.name: p.stat().st_mtime_ns for p in (st, ctx.tdir / "vocab.db", ctx.tdir / "errores.jsonl")}
     store.write_cycle(ctx, lambda d: d.vocab.update(next_id=5))
-    after = {p.name: p.stat().st_mtime_ns for p in (st, ctx.tdir / "vocab.json", ctx.tdir / "errores.jsonl")}
-    assert after["vocab.json"] != before["vocab.json"]
+    after = {p.name: p.stat().st_mtime_ns for p in (st, ctx.tdir / "vocab.db", ctx.tdir / "errores.jsonl")}
+    assert after["vocab.db"] != before["vocab.db"]
     assert after["state.json"] == before["state.json"] and after["errores.jsonl"] == before["errores.jsonl"]
 
 
@@ -415,7 +423,7 @@ def test_mutate_permission_error_is_not_no_access(ctx):
         store.write_cycle(ctx, mutate)
 
 
-@pytest.mark.parametrize("falta", ["vocab.json", "errores.jsonl"])
+@pytest.mark.parametrize("falta", ["vocab.db", "errores.jsonl"])
 def test_falta_archivo_sin_icloud(ctx, falta):   # state.json есть, второго файла нет: отказ, а не пустой словарь поверх
     seed(ctx)
     (ctx.tdir / falta).unlink()
@@ -450,3 +458,261 @@ def test_ramas_windows(ctx, monkeypatch, tmp_path):   # сама Windows зде�
     fallos[:] = [PermissionError()]   # снимок: папку с только что скопированными файлами тоже держит антивирус
     monkeypatch.setattr(store.time, "sleep", lambda _s: None)
     assert store.snapshot(ctx).is_dir() and not fallos
+
+
+# --- словарь в vocab.db (этап 1 карточек в панели) ---
+
+LEGADO = {"palabras": [{"id": 2, "es": "el niño", "ru": ["реб\u0451нок"], "ejemplos": ["El niño come."], "nuevo": 1},
+                       {"id": 1, "es": "la casa", "ru": ["дом"], "ejemplos": [], "fsrs": None}],
+          "repasos": [{"t": "2026-12-10T10:00:00Z", "palabra": 1, "r": "ok", "rating": "good"}], "next_id": 3, "otro": [1]}
+
+
+def legado(ctx, vocab=LEGADO, version="1.7"):
+    """Папка ученика до обновления: state 1.x и vocab.json."""
+    seed(ctx)
+    (ctx.tdir / "vocab.db").unlink()
+    s = json.loads((ctx.tdir / "state.json").read_text())
+    s.update(schema_version=version, futuro={"x": 1})
+    (ctx.tdir / "state.json").write_text(json.dumps(s))
+    (ctx.tdir / "vocab.json").write_text(json.dumps(vocab, ensure_ascii=False, indent=2), encoding="utf-8")
+    return (ctx.tdir / "vocab.json").read_bytes()
+
+
+def filas(ctx, sql):
+    with closing(sqlite3.connect(ctx.tdir / "vocab.db")) as c:
+        return c.execute(sql).fetchall()
+
+
+def test_lectura_sin_cambios_no_crea_nada(ctx):   # читатель без замка на старых данных ничего не переносит
+    legado(ctx)
+    before = arbol(ctx.root)
+    d = store.load(ctx)
+    assert d.vocab == LEGADO and d.vprev is None and arbol(ctx.root) == before
+
+
+def test_migracion_en_la_primera_escritura(ctx):
+    bytes_json = legado(ctx)
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(unidad="3"))
+    t = ctx.tdir
+    assert not (t / "vocab.json").exists() and (t / "vocab.db").exists()
+    [premig] = [n for n in snaps(ctx) if n.endswith("-premig")]
+    assert (t / "backups" / premig / "vocab.json").read_bytes() == bytes_json
+    assert json.loads((t / "backups" / premig / "state.json").read_text())["schema_version"] == "1.7"
+    d = store.load(ctx)
+    assert d.state["schema_version"] == "2.0" and d.state["futuro"] == {"x": 1} and d.state["perfil"]["unidad"] == "3"
+    assert d.vocab == {**LEGADO, "palabras": LEGADO["palabras"][::-1]}   # порядок слов - по id
+    assert sorted(p.name for p in t.iterdir()) == ["backups", "errores.jsonl", "lock", "state.json", "vocab.db"]
+    store.write_cycle(ctx, put)
+    assert [n for n in snaps(ctx) if n.endswith("-premig")] == [premig]   # второй записи перенос не нужен
+
+
+@pytest.mark.parametrize("donde", ["replace", "verificar"])
+def test_migracion_cortada_deja_vocab_json(ctx, monkeypatch, donde):
+    bytes_json = legado(ctx)
+    real = os.replace
+
+    def replace(a, b):
+        if Path(b).name == "vocab.db":
+            raise OSError(errno.EIO, "обрыв")
+        return real(a, b)
+    if donde == "replace":
+        monkeypatch.setattr(os, "replace", replace)
+    else:
+        monkeypatch.setattr(vocabdb, "leer", lambda p: ({}, None))
+    with pytest.raises(TutorError) as e:
+        store.write_cycle(ctx, put)
+    assert e.value.code == 11
+    t = ctx.tdir
+    assert (t / "vocab.json").read_bytes() == bytes_json and not (t / "vocab.db").exists()
+    assert not list(t.glob(".tmp-*"))
+    monkeypatch.undo()
+    assert store.load(ctx).vocab == LEGADO   # state.json мог стать 2.0: vocab.json при нем читается
+    store.write_cycle(ctx, put)
+    assert store.load(ctx).vocab["palabras"][0]["id"] == 1 and not (t / "vocab.json").exists()
+
+
+def test_migracion_con_id_repetido_se_niega(ctx):   # повтор id: отказ, а не потеря слова в базе
+    malo = {**LEGADO, "palabras": LEGADO["palabras"] + [{"id": 1, "es": "otra"}]}
+    bytes_json = legado(ctx, malo)
+    with pytest.raises(TutorError) as e:
+        store.write_cycle(ctx, put)
+    assert e.value.code == 11 and "vocab.json" in e.value.line
+    assert (ctx.tdir / "vocab.json").read_bytes() == bytes_json and not (ctx.tdir / "vocab.db").exists()
+    assert store._snaps(ctx) == []   # отказ до снимка: прежний -premig не вытесняется
+
+
+def test_state_viejo_junto_a_la_base_sube_a_2(ctx):   # state.json 1.x из старого снимка рядом с базой
+    seed(ctx)
+    s = json.loads((ctx.tdir / "state.json").read_text())
+    s["schema_version"] = "1.0"
+    (ctx.tdir / "state.json").write_text(json.dumps(s))
+    store.write_cycle(ctx, lambda d: None)
+    assert store.load(ctx).state["schema_version"] == "2.0"
+
+
+def test_base_de_esquema_nuevo_se_niega(ctx):
+    seed(ctx)
+    with closing(sqlite3.connect(ctx.tdir / "vocab.db")) as c, c:
+        c.execute("UPDATE meta SET v = '99' WHERE k = 'schema'")
+    with pytest.raises(TutorError) as e:
+        store.load(ctx)
+    assert (e.value.code, e.value.line) == (12, NEWER)
+
+
+def test_repaso_escribe_una_fila_y_anade_repaso(ctx, monkeypatch):
+    from fakes import sembrar
+    from tutorlib import vocab
+    sembrar(ctx, [f"la cosa{i}" for i in range(20)])
+    real, escritas = vocabdb.escribir, []
+    monkeypatch.setattr(vocabdb, "escribir", lambda *a: escritas.append(real(*a)) or escritas[-1])
+    for pid in (5, 6):
+        store.write_cycle(ctx, lambda d, pid=pid: vocab.review(d, pid, "ok", ctx))
+    assert escritas == [1, 1]
+    assert filas(ctx, "SELECT palabra FROM repasos ORDER BY n") == [(5,), (6,)]
+    assert [r["palabra"] for r in store.load(ctx).vocab["repasos"]] == [5, 6]
+    assert not (ctx.tdir / "vocab.db-journal").exists()
+
+
+def test_quitar_borra_fila_y_busqueda(ctx, run):
+    from fakes import sembrar
+    sembrar(ctx, ["el tren", "el niño"])
+    assert filas(ctx, "SELECT rowid FROM buscar WHERE buscar MATCH 'nino'") == [(2,)]
+    assert run("vocab", "quitar", "el tren")[0] == 0
+    assert filas(ctx, "SELECT id FROM palabras") == [(2,)] and filas(ctx, "SELECT rowid FROM buscar") == [(2,)]
+
+
+def test_busqueda_sin_tildes_ni_yo(ctx):
+    legado(ctx)
+    store.write_cycle(ctx, put)
+    for q, ids in (("nino", [(2,)]), ("ребенок", [(2,)]), ("niño", [(2,)]), ("дом", [(1,)])):
+        assert filas(ctx, f"SELECT rowid FROM buscar WHERE buscar MATCH '{q}'") == ids, q
+
+
+def test_diario_caliente_se_revierte_al_leer(ctx):   # писатель убит посреди транзакции: читатель без замка откатывает журнал
+    seed(ctx)
+    corte = """
+import os, sqlite3, sys
+c = sqlite3.connect(sys.argv[1], isolation_level=None)
+c.execute("PRAGMA cache_size=1")
+c.execute("BEGIN IMMEDIATE")
+for i in range(5000):
+    c.execute("INSERT INTO palabras(id, datos) VALUES (?, ?)", (1000 + i, "x" * 200))
+os._exit(0)
+"""
+    subprocess.run([sys.executable, "-c", corte, str(ctx.tdir / "vocab.db")], check=True)
+    assert (ctx.tdir / "vocab.db-journal").exists()
+    assert store.load(ctx).vocab["palabras"] == [] and not (ctx.tdir / "vocab.db-journal").exists()
+
+
+def test_base_solo_lectura_es_no_access(ctx):
+    if os.geteuid() == 0:
+        pytest.skip("root пишет всюду")
+    seed(ctx)
+    (ctx.tdir / "vocab.db").chmod(0o444)
+    try:
+        with pytest.raises(TutorError) as e:
+            store.write_cycle(ctx, lambda d: d.vocab.update(next_id=9))
+        assert (e.value.code, e.value.line) == (11, store.NO_ACCESS)
+    finally:
+        (ctx.tdir / "vocab.db").chmod(0o644)
+
+
+def test_10k_palabras_una_tarjeta_rapido(ctx, capsys):
+    from tutorlib import vocab
+    d = store.blank()
+    d.vocab["palabras"] = [{"id": i, "es": f"la cosa{i}", "ru": ["вещь"], "ejemplos": [f"Tengo la cosa{i}."], "fsrs": None,
+                            "dir": "es_ru", "primer_repaso": None, "tags": []} for i in range(1, 10001)]
+    d.vocab["repasos"] = [{"t": "2026-12-10T10:00:00Z", "palabra": i, "r": "ok", "rating": "good"} for i in range(1, 30001)]
+    d.vocab["next_id"] = 10001
+    store.commit(ctx, d)
+    store.snapshot(ctx)
+    t = time.perf_counter()
+    store.write_cycle(ctx, lambda d: vocab.review(d, 77, "ok", ctx))
+    dt = time.perf_counter() - t
+    with capsys.disabled():
+        print(f"\n10k слов, write_cycle одной оценки: {dt * 1000:.0f} мс")
+    assert dt < 1.5
+
+
+def test_paso_de_esquema_un_premig(ctx, monkeypatch):   # шаг PASOS (этап 2): чтение в памяти, запись под одним -premig
+    def paso(v):
+        v["palabras"][0]["paso"] = 1
+    legado(ctx)
+    monkeypatch.setattr(vocabdb, "PASOS", [paso])
+    monkeypatch.setattr(vocabdb, "SCHEMA", 2)
+    assert store.load(ctx).vocab["palabras"][0] == {**LEGADO["palabras"][0], "paso": 1}   # шаг идет и по vocab.json
+    store.write_cycle(ctx, put)
+    [premig] = [n for n in snaps(ctx) if n.endswith("-premig")]
+    assert (ctx.tdir / "backups" / premig / "vocab.json").exists()
+    assert filas(ctx, "SELECT v FROM meta WHERE k = 'schema'") == [("2",)]
+    with closing(sqlite3.connect(ctx.tdir / "vocab.db")) as c, c:   # база схемы 1: шаг еще не записан
+        c.execute("UPDATE meta SET v = '1' WHERE k = 'schema'")
+        c.execute("UPDATE palabras SET datos = json_remove(datos, '$.paso')")
+    at(ctx, 1)
+    real, escritas = vocabdb.escribir, []
+    monkeypatch.setattr(vocabdb, "escribir", lambda *a: escritas.append(real(*a)) or escritas[-1])
+    assert store.load(ctx).vocab["palabras"][0]["paso"] == 1
+    store.write_cycle(ctx, lambda d: None)
+    assert escritas == [1] and filas(ctx, "SELECT v FROM meta WHERE k = 'schema'") == [("2",)]
+    [premig2] = [n for n in snaps(ctx) if n.endswith("-premig")]
+    assert premig2 != premig and (ctx.tdir / "backups" / premig2 / "vocab.db").exists()
+
+
+def test_fallo_de_la_base_no_toca_errores_ni_state(ctx, monkeypatch):   # база - первый шаг: повтор не задвоит ошибки
+    seed(ctx)
+    antes = {n: (ctx.tdir / n).read_bytes() for n in ("state.json", "errores.jsonl", "vocab.db")}
+
+    def boom(*_a):
+        raise sqlite3.OperationalError("database or disk is full")
+    monkeypatch.setattr(vocabdb, "escribir", boom)
+
+    def mutate(d):
+        d.errores.append({"t": "t", "sub": "uso", "tema": None, "clase_id": None})
+        d.state["perfil"]["unidad"] = "9"
+        d.vocab["next_id"] = 9
+    with pytest.raises(TutorError) as e:
+        store.write_cycle(ctx, mutate)
+    assert e.value.code == 11
+    assert {n: (ctx.tdir / n).read_bytes() for n in antes} == antes
+    monkeypatch.undo()
+    store.write_cycle(ctx, mutate)
+    assert len(store.load(ctx).errores) == 1 and not list(ctx.tdir.glob("*.new"))
+
+
+def test_vocab_json_viejo_y_base_en_icloud(ctx):   # база выгружена, рядом остаток vocab.json: отказ iCloud, а не старый словарь
+    seed(ctx)
+    (ctx.tdir / "vocab.db").rename(ctx.tdir / ".vocab.db.icloud")
+    (ctx.tdir / "vocab.json").write_text(json.dumps(LEGADO))
+    for f in (lambda: store.load(ctx), lambda: store.write_cycle(ctx, put)):
+        with pytest.raises(TutorError) as e:
+            f()
+        assert (e.value.code, e.value.line) == (11, store.ICLOUD)
+
+
+@pytest.mark.parametrize("en_premig", ["igual", "nada", "otro"])
+def test_resto_de_vocab_json_junto_a_la_base(ctx, en_premig):   # обрыв переноса между replace и unlink
+    legado(ctx)
+    texto = (ctx.tdir / "vocab.json").read_bytes()
+    store.write_cycle(ctx, put)
+    [pre] = [p for p in store._snaps(ctx) if p.name.endswith("-premig")]
+    (ctx.tdir / "vocab.json").write_bytes(texto)
+    if en_premig == "nada":
+        (pre / "vocab.json").unlink()
+    elif en_premig == "otro":
+        (pre / "vocab.json").write_text("{}")
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(unidad="5"))
+    assert (pre / "vocab.json").read_bytes() == (b"{}" if en_premig == "otro" else texto)
+    assert (ctx.tdir / "vocab.json").exists() == (en_premig == "otro")   # чужой файл без копии не удаляется
+
+
+def test_lectura_durante_la_migracion(ctx, monkeypatch):   # читатель без замка: vocab.json исчез между проверкой и чтением
+    seed(ctx)
+    real, vistos = Path.exists, []
+
+    def exists(p):
+        if p.name == "vocab.db" and len(vistos) < 2:
+            vistos.append(p)
+            return False
+        return True if p.name == "vocab.json" else real(p)
+    monkeypatch.setattr(Path, "exists", exists)
+    assert store.load(ctx).vocab["next_id"] == 1 and len(vistos) == 2

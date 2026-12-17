@@ -5,13 +5,13 @@ from zoneinfo import ZoneInfo
 import pytest
 from fsrs import Card, State
 
-from conftest import SIN_LOG, arbol
+from conftest import SIN_LOG, arbol, vocab_de
 from tutorlib import dias, store, textin, vocab
 from tutorlib.codigos import TutorError
 
 B = {"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}
 CAP = ({"es": "el capital", "ru": ["капитал"]}, {"es": "la capital", "ru": ["столица"]})
-def leer(tdir, name="vocab.json"): return json.loads((tdir / ".tutor" / name).read_text())
+def leer(tdir, name="vocab"): return vocab_de(tdir) if name == "vocab" else json.loads((tdir / ".tutor" / name).read_text())
 
 def test_tarjeta_nueva(poner_palabras, tdir):
     poner_palabras(B, clase_id="c1")

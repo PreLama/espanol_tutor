@@ -111,6 +111,12 @@ def arbol(root, ignore=()):   # байты всех файлов под root: с
             if p.is_file() and p.name not in ignore}
 
 
+def vocab_de(tdir):   # словарь папки ученика из .tutor/vocab.db (или снимка: передать папку с vocab.db)
+    from tutorlib import vocabdb
+    d = Path(tdir)
+    return vocabdb.leer(d / "vocab.db" if (d / "vocab.db").exists() else d / ".tutor/vocab.db")[0]
+
+
 def src(s):   # stdin хука SessionStart
     return json.dumps({"hook_event_name": "SessionStart", "source": s})
 

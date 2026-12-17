@@ -10,7 +10,7 @@ import pytest
 from conftest import SIN_LOG, arbol
 from fakes import sembrar
 from test_vocab import leer
-from tutorlib import clase as cl, curriculum, store, vocab
+from tutorlib import clase as cl, curriculum, store, vocab, vocabdb
 
 def T(ctx): return [t.id for t in curriculum.load(ctx.curriculum_path).values() if not t.deprecated]
 def P(ctx, **kw):
@@ -80,7 +80,7 @@ def test_segundo_bloque_fusion_y_tema_personal(run, ctx, tdir):
     [w], st = leer(tdir)["palabras"], leer(tdir, "state.json")
     assert w["ru"] == ["билет", "проездной"] and len(w["ejemplos"]) == 2
     assert len(st["personales"]) == 1 and st["clases"][0]["temas"] == st["clases"][1]["temas"]
-@pytest.mark.parametrize("cae", ["vocab.json", "errores.jsonl", "2026-12-11.md", "state.json"])
+@pytest.mark.parametrize("cae", ["vocab.db", "errores.jsonl", "2026-12-11.md", "state.json"])
 def test_corte_y_repeticion(run, ctx, tdir, monkeypatch, cae):
     assert clase(run, {"unidad": "4"})[0] == 0  # папка уже с данными: обрыв самой первой записи - шаг 10
     real, armado = os.replace, [1]
@@ -89,6 +89,12 @@ def test_corte_y_repeticion(run, ctx, tdir, monkeypatch, cae):
             armado.clear(); raise OSError("обрыв")
         return real(src, dst)
     monkeypatch.setattr(os, "replace", replace)
+    escribir = vocabdb.escribir
+    def escribir_cae(path, *a):   # база пишется транзакцией, а не replace: обрыв - в ней
+        if armado and cae == "vocab.db":
+            armado.clear(); raise OSError("обрыв")
+        return escribir(path, *a)
+    monkeypatch.setattr(vocabdb, "escribir", escribir_cae)
     p = P(ctx); cid = cl.clase_id(p, date(2026, 12, 11))
     assert clase(run, p)[0] == 11   # сбой записи файлов - отказ (11), повтор безопасен
     if cae == "state.json":  # обрыв между заменами: словарь уже заменен, state.json нет

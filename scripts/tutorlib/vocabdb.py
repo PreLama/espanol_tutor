@@ -1,0 +1,106 @@
+"""Словарь в SQLite (.tutor/vocab.db): чтение в прежний словарь {palabras, repasos, next_id} и запись разницы."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Callable
+
+# шаг i переводит словарь со схемы i + 1 на i + 2; шаги идут в памяти при чтении, запись сохраняет результат
+PASOS: list[Callable[[dict], None]] = []
+SCHEMA = 1 + len(PASOS)
+CLAVES = ("palabras", "repasos", "next_id")
+TABLAS = """
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS palabras(id INTEGER PRIMARY KEY, datos TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS repasos(n INTEGER PRIMARY KEY, palabra INTEGER, t TEXT, datos TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS repasos_palabra ON repasos(palabra);
+CREATE VIRTUAL TABLE IF NOT EXISTS buscar USING fts5(es, ru, ejemplos, tokenize='unicode61 remove_diacritics 2');
+"""
+
+
+def _txt(x) -> str:
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def _con(path: Path) -> sqlite3.Connection:
+    # mode=rw, а не ro: читатель без права записи не откатит горячий журнал после обрыва и отказывал бы до следующей записи; файл не создается
+    # журнал по умолчанию (DELETE), не WAL: рядом с данными не остается -wal и -shm, писатели и так идут по одному под .tutor/lock
+    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=rw", uri=True, isolation_level=None)
+
+
+def subir(vocab: dict, desde: int) -> dict:
+    for paso in PASOS[desde - 1:]:
+        paso(vocab)
+    return vocab
+
+
+def leer(path: Path) -> tuple[dict, dict]:
+    """Словарь и previo для escribir; одна транзакция чтения: писатель не вклинится между таблицами."""
+    with closing(_con(path)) as con:
+        con.execute("BEGIN")
+        meta = dict(con.execute("SELECT k, v FROM meta"))
+        filas = dict(con.execute("SELECT id, datos FROM palabras ORDER BY id"))
+        reps = [t for (t,) in con.execute("SELECT datos FROM repasos ORDER BY n")]
+        con.execute("COMMIT")
+    schema = int(meta["schema"])
+    # один разбор склеенного массива вчетверо быстрее разбора по строке
+    vocab = {"palabras": json.loads("[" + ",".join(filas.values()) + "]"), "repasos": json.loads("[" + ",".join(reps) + "]"),
+             "next_id": int(meta["next_id"]), **json.loads(meta.get("resto", "{}"))}
+    previo = {"filas": filas, "n": len(reps), "next_id": vocab["next_id"], "resto": meta.get("resto", "{}"), "schema": schema}
+    return (subir(vocab, schema) if schema < SCHEMA else vocab), previo
+
+
+def _buscar(p: dict) -> tuple[str, str, str]:
+    def plano(x) -> str:
+        s = " ; ".join(map(str, x)) if isinstance(x, list) else str(x or "")
+        return s.replace("\u0451", "е").replace("\u0401", "Е")   # unicode61 не сворачивает русскую «йо» в «е»
+    return plano(p.get("es")), plano(p.get("ru")), plano(p.get("ejemplos"))
+
+
+def escribir(path: Path, vocab: dict, previo: dict | None) -> int:
+    """Пишет разницу с previo одной транзакцией; previo None - пустая база. Возвращает число записанных и удаленных слов."""
+    filas = {}
+    for p in vocab["palabras"]:
+        i = p.get("id") if isinstance(p, dict) else None
+        if type(i) is not int or i in filas:   # слово без id или повтор id потерялось бы в базе
+            raise ValueError("palabras: id")
+        filas[i] = _txt(p)
+    viejas = previo["filas"] if previo else {}
+    n0 = previo["n"] if previo else 0
+    reps = vocab["repasos"]
+    poner = [i for i, t in filas.items() if viejas.get(i) != t]
+    quitar = [(i,) for i in viejas if i not in filas]   # частичная загрузка: удаляются только прочитанные id
+    # shortcut: журнал только дописывается (правок старых повторов в коде нет), поэтому сравнивается длина, а не содержимое; правка старых строк - сравнивать префикс
+    rehacer = len(reps) < n0
+    nuevos = reps if rehacer else reps[n0:]
+    resto = _txt({k: v for k, v in vocab.items() if k not in CLAVES})
+    meta = [("next_id", str(vocab["next_id"]))] if not previo or previo["next_id"] != vocab["next_id"] else []
+    meta += [("resto", resto)] if not previo or previo["resto"] != resto else []
+    meta += [("schema", str(SCHEMA))] if not previo or previo["schema"] != SCHEMA else []
+    if not (poner or quitar or nuevos or rehacer or meta):
+        return 0
+    por_id = {p["id"]: p for p in vocab["palabras"]} if poner else {}
+    with closing(_con(path)) as con:   # закрытие без COMMIT откатывает транзакцию
+        con.execute("BEGIN IMMEDIATE")
+        if not previo or previo["schema"] != SCHEMA:   # новые таблицы шага доходят и до прежней базы
+            for sql in TABLAS.split(";"):
+                if sql.strip():
+                    con.execute(sql)
+        con.executemany("INSERT OR REPLACE INTO palabras(id, datos) VALUES (?, ?)", [(i, filas[i]) for i in poner])
+        con.executemany("DELETE FROM palabras WHERE id = ?", quitar)
+        con.executemany("DELETE FROM buscar WHERE rowid = ?", [(i,) for i in poner] + quitar)
+        con.executemany("INSERT INTO buscar(rowid, es, ru, ejemplos) VALUES (?, ?, ?, ?)", [(i, *_buscar(por_id[i])) for i in poner])
+        if rehacer:
+            con.execute("DELETE FROM repasos")
+        con.executemany("INSERT INTO repasos(palabra, t, datos) VALUES (?, ?, ?)",
+                        [(r.get("palabra"), r.get("t"), _txt(r)) for r in nuevos])
+        con.executemany("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", meta)
+        con.execute("COMMIT")
+    return len(poner) + len(quitar)
+
+
+def copiar(path: Path, dest: Path) -> None:
+    with closing(_con(path)) as src, closing(sqlite3.connect(dest)) as dst:
+        src.backup(dst)

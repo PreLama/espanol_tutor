@@ -35,7 +35,7 @@ jobs:
           cd "/c/clases de prueba"
           tutor estado
           tutor clase --json '{"palabras": [{"es": "el niño", "ru": ["ребенок"]}], "resumen_md": "/ser/ и estar"}'
-          grep -q 'ребенок' .tutor/vocab.json
+          grep -aq 'ребенок' .tutor/vocab.db   # словарь в SQLite: текст карточек лежит в файле как UTF-8
           grep -q '/ser/ и estar' clases/*.md
           if grep -q $'\r' .tutor/state.json; then echo 'CR в state.json'; exit 1; fi   # «! grep» под set -e не роняет шаг
           echo '{"source": "startup"}' | "$(dirname "$(command -v tutor)")/../hooks/session_start" | grep -q 'Состояние ученика:'   # с двоеточием только живой ответ, не запасной rules/tutor.json
@@ -59,6 +59,6 @@ jobs:
           m = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "tutor", "arguments": {"comando": cmd}}}
           r = subprocess.run([s["command"], *s["args"]], cwd=s["cwd"], input=json.dumps(m) + "\n", capture_output=True, encoding="utf-8")
           assert json.loads(r.stdout)["result"]["isError"] is False, r
-          assert "ананас" in open(carpeta + r"\.tutor\vocab.json", encoding="utf-8").read()
+          assert "ананас".encode() in open(carpeta + r"\.tutor\vocab.db", "rb").read()   # текст карточек в SQLite - UTF-8
           PY
           python "$RUNNER_TEMP/mcp.py"

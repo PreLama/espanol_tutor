@@ -159,7 +159,7 @@ def test_panel(ctx, run, monkeypatch):
 def test_newer_major_changes_nothing(ctx, run, plugin_tpl, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", plugin_tpl)
     monkeypatch.setattr(render, "abrir", lambda _p: pytest.fail("abrir"))
-    (ctx.tdir / "state.json").write_text(json.dumps({"schema_version": "2.0", "perfil": {}}), "utf-8")
+    (ctx.tdir / "state.json").write_text(json.dumps({"schema_version": "3.0", "perfil": {}}), "utf-8")
     (ctx.tdir / "lock").touch()
     (ctx.root / "CLAUDE.md").write_text("до\n<!-- espanol:begin sha256=" + "0" * 64 + " -->\nviejo\n<!-- espanol:end -->\n", "utf-8")
     (ctx.root / "progreso.md").write_text("viejo\n", "utf-8")
