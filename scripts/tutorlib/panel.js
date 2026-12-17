@@ -14,11 +14,7 @@ function el(tag, props, ...hijos) {
   return x;
 }
 const clave = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
-function plural(n, f) {
-  const k = n % 100 >= 11 && n % 100 <= 14 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2;
-  return n + " " + f[k];
-}
-const MESES = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const MESES = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 function fecha(iso) {   // день YYYY-MM-DD или время ISO
   const d = iso.length === 10 ? new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) : new Date(iso);
   const hoy = new Date(), dias = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
@@ -32,120 +28,238 @@ const plazo = (iso) => iso <= new Date(Date.now() - new Date().getTimezoneOffset
   ? "сегодня" : fecha(iso);   // срок в прошлом - карточка уже в очереди дня
 const teclas = () => localStorage.getItem("tutor-teclas") !== "0";
 function cabecera(texto) {   // строка «Карточки: ...» в шапке (скрипт сервера)
-  const p = $("r-cabecera");
-  if (p) p.textContent = "Карточки: " + texto;
+  let p = $("r-cabecera");
+  if (!p) {   // ответ /api/estado скрипта сервера еще не пришел: строку ставит панель, сервер ее не трогает
+    p = el("p", {class: "cap stat", id: "r-cabecera", role: "status"});
+    document.querySelector("header").append(p);
+  }
+  p.textContent = "Карточки: " + texto;
 }
 
-// --- повтор ---------------------------------------------------------------------------------------------------------
+// --- повтор: колода, карта на столе, сброс ---------------------------------------------------------------------------
 const NOTAS = [["fallo", "Не помню", "1"], ["pista", "С трудом", "2"], ["ok", "Помню", "3"], ["facil", "Легко", "4"]];
 const VEREDICTO = {exacto: "Верно", tilde: "Верно, но с ошибкой в тильде", articulo: "Артикль или род не тот",
   casi: "Почти: одна буква", no: "Неверно"};
 const LETRAS = ["á", "é", "í", "ó", "ú", "ü", "ñ", "¿", "¡"];
-const R = {cola: [], i: 0, fase: null, t0: 0, ocupado: false, hechas: [], tope: 3, resp: null, fin: false, nuevas: 0};
+const R = {cola: [], i: 0, fase: null, t0: 0, ocupado: false, hechas: [], tope: 3, resp: null, fin: false, nuevas: 0,
+  reparto: 0};
 const repaso = $("repaso");
+const RM = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.23,1,0.32,1)", DUR = 600;
+const UI = {z: []};   // кнопки и поле повтора: создаются один раз, состояние меняет только видимость наборов
 
-function estado(texto) { $("r-estado").textContent = texto; }
-function cuenta() {
-  const n = R.cola.length - R.i;
-  $("r-cuenta").textContent = "На сегодня: " + plural(n, ["карточка", "карточки", "карточек"]);
-  $("r-cuenta").hidden = !n;   // пустая очередь - строка «На сегодня все» ниже
-  cabecera(n ? "на сегодня " + n : "на сегодня все");
-}
-function enfocar(x) {   // фокус - если ученик уже в повторе, фокус потерян с прежней кнопкой или стоит на вкладке «Карточки»
-  const a = document.activeElement;   // (браузер сам ставит его на radio из #tab-tarjetas при загрузке)
-  if (x && (!a || a === document.body || a.id === "tab-tarjetas" || repaso.contains(a))) x.focus();
-}
+// строка состояния под столом: части - текст и узлы, испанское слово идет со своим lang (иначе его читает русский голос)
+function estado(...partes) { $("r-estado").replaceChildren(...partes.filter(Boolean)); }
+const enLengua = (texto, lengua) => el("span", {lang: lengua, text: texto});
+const palabra = (c) => enLengua(c.frente, c.tarjeta === "rec" ? "es" : "ru");
 function boton(texto, tecla, accion, extra) {
   return el("button", {type: "button", class: "btn", "aria-keyshortcuts": tecla, onclick: accion, ...extra},
-    texto, tecla ? el("kbd", {"aria-hidden": "true", text: tecla === "Space" ? "пробел" : tecla}) : null);
+    texto + " ", tecla ? el("kbd", {"aria-hidden": "true", text: tecla === "Space" ? "пробел" : tecla}) : null);
 }
-function botones(...bs) {
-  const b = $("r-botones");
-  b.replaceChildren(...bs.filter(Boolean));
-  b.hidden = !b.children.length;
+function deshacerBoton() {
+  const b = boton("Отменить", "Z", deshacer, {class: "btn z"});
+  UI.z.push(b);
+  return b;
 }
-function deshacerBoton() { return R.hechas.length ? boton("Отменить", "Z", deshacer) : null; }
+function enfocar(x) {   // фокус - если ученик уже в повторе: фокус потерян с прежней кнопкой или стоит на вкладке «Карточки»
+  const a = document.activeElement;   // (браузер сам ставит его на radio из #tab-tarjetas при загрузке)
+  if (x && $("tab-tarjetas").checked && (!a || a === document.body || a.id === "tab-tarjetas" || repaso.contains(a)))
+    x.focus({preventScroll: true});
+}
 
-async function cargar() {
+// наборы кнопок лежат в одной ячейке и прячутся visibility: смена состояния не двигает стол
+function armar() {
+  const acts = $("r-acts");
+  const juego = (nombre, ...hijos) => acts.append(el("div", {class: "act off", "data-st": nombre, inert: true}, ...hijos));
+  // кнопки и поле описаны картой: экранный диктор читает слово вместе с кнопкой, на которую встал фокус
+  UI.ver = boton("Показать ответ", "Space", revelar, {class: "btn prim", "aria-describedby": "r-fq"});
+  juego("frente", el("div", {class: "brow"}, UI.ver, deshacerBoton()));
+  UI.notas = NOTAS.map(([r, t, k]) => boton(t, k, () => calificar(r), {"aria-describedby": "r-ans"}));
+  juego("notas", el("div", {class: "grades"}, ...UI.notas, deshacerBoton()));
+  UI.resp = el("input", {id: "r-resp", type: "text", autocomplete: "off", autocorrect: "off", autocapitalize: "off",
+    spellcheck: "false", "aria-describedby": "r-fq"});
+  UI.resp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && !UI.resp.readOnly) { e.preventDefault(); comprobar(); }
+  });
+  UI.rotulo = el("label", {class: "cap", for: "r-resp"});
+  UI.letras = el("div", {class: "tl", role: "group", "aria-label": "Буквы с тильдой"},
+    ...LETRAS.map((x) => el("button", {type: "button", class: "btn", lang: "es", text: x, onclick: () => {
+      if (UI.resp.readOnly) return;
+      UI.resp.setRangeText(x, UI.resp.selectionStart, UI.resp.selectionEnd, "end");
+      UI.resp.focus();
+    }})));
+  juego("escribir", el("div", {class: "typ"}, el("div", {class: "fld"}, UI.rotulo, el("div", {class: "field"}, UI.resp)),
+    boton("Проверить", "Enter", comprobar, {class: "btn prim"}), deshacerBoton()), UI.letras);
+  juego("vacio", el("div", {class: "brow"}, deshacerBoton()));
+  // высота вердикта сдвигает оценки вниз внутри уже занятого места
+  new ResizeObserver(() => acts.style.setProperty("--say", $("r-estado").offsetHeight + "px")).observe($("r-estado"));
+}
+
+function fase(f) {
+  R.fase = f;
+  const juego = f === "reverso" || f === "propuesta" ? "notas" : f || "vacio", acts = $("r-acts");
+  acts.dataset.st = f || "vacio";
+  for (const x of acts.querySelectorAll(".act")) {
+    const on = x.dataset.st === juego;
+    x.classList.toggle("off", !on);
+    x.inert = !on;
+  }
+  for (const b of UI.z) b.disabled = !R.hechas.length;
+  // очередь кончилась - фокус на столе, не на «Отменить»: лишний пробел по привычке не отменит последний ответ; Z работает
+  enfocar(f === "escribir" ? UI.resp : f === "frente" ? UI.ver : f ? UI.notas[f === "propuesta" ? R.tope : 2] : repaso);
+}
+
+// лицо карты: угловые индексы (вид карточки и язык лица), слово, пример
+function cara(c, atras) {
+  const es = atras ? c.tarjeta === "prod" : c.tarjeta === "rec";
+  const tipo = c.tipo === "ФОРМА" ? "форма" : c.tipo, k = c.nueva && !atras ? tipo + ", новая" : tipo;
+  const idx = (cls, oculto) => el("p", {class: cls, "aria-hidden": oculto ? "true" : null},
+    el("span", {class: "k", text: k}), el("span", {class: "d", text: es ? "ES" : "RU"}));
+  const texto = atras ? c.reverso : c.frente;
+  const mid = el("div", {class: "mid"}, el("p", {class: "word" + (es ? " es" : "") + (texto.length > 10 ? " long" : ""),
+    lang: es ? "es" : "ru", text: texto}));
+  if (c.ejemplo && (atras ? c.tarjeta === "rec" : c.tarjeta === "prod")) mid.append(el("p", {class: "ex es", lang: "es", text: c.ejemplo}));
+  if (atras && c.nota) mid.append(el("p", {class: "ex", text: c.nota}));
+  return el("div", {class: "in" + (atras ? " ans" : ""), id: atras ? "r-ans" : null}, idx("idx"), mid, idx("idx bot", true));
+}
+function voltear(si) {
+  $("r-flip").classList.toggle("open", si);
+  $("r-fq").setAttribute("aria-hidden", String(si));
+  $("r-fa").setAttribute("aria-hidden", String(!si));
+}
+function pilas() {
+  const resto = Math.max(R.cola.length - R.i - (R.i < R.cola.length ? 1 : 0), 0), capas = repaso.querySelectorAll("#r-deck .pc");
+  capas.forEach((p, j) => { p.hidden = j < capas.length - Math.min(resto, capas.length); });
+  $("r-deck-n").textContent = resto;
+  $("r-disc-n").textContent = R.hechas.filter((h) => h.lico).length;
+}
+function cimaSbros() {   // верхняя карта сброса: последняя оцененная выше «Не помню», лицом вверх
+  const ult = R.hechas.filter((h) => h.lico).pop(), top = $("r-top");
+  top.replaceChildren(...(ult ? [ult.lico.cloneNode(true)] : []));
+  top.hidden = !ult;
+}
+// один и тот же список функций в начале и конце: браузер ведет каждую отдельно, без кривых дуг
+const tf = (x = 0, y = 0, k = 1, z = 0, ry = 0) => `translate(${x}px, ${y}px) scale(${k}) rotate(${z}deg) rotateY(${ry}deg)`;
+// сдвиг и масштаб от карты на столе к стопке; стопка скрыта на узком экране - карта летит на месте
+function hacia(destino, ry) {
+  const a = destino.getBoundingClientRect(), b = repaso.querySelector(".hand").getBoundingClientRect();
+  if (!a.width || !b.width) return tf(0, 0, 0.6, 0, ry);
+  return tf(a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2, a.width / b.width, 0, ry);
+}
+// сдача: из колоды карта едет рубашкой вверх и переворачивается; после отмены возвращается из сброса лицом вверх
+function repartir(c, desde) {
+  const flip = $("r-flip"), fa = $("r-fa"), deSbros = desde.id === "r-disc", yo = ++R.reparto;
+  for (const a of flip.getAnimations()) a.cancel();   // прежняя сдача еще летит: новая начинается с места
+  $("r-tilt").style.transform = "";
+  $("r-fq").replaceChildren(cara(c, false));
+  fa.querySelector(".ans").replaceWith(cara(c, true));
+  fa.classList.add("rub");
+  flip.classList.add("sin");
+  voltear(false);
+  void flip.offsetWidth;
+  flip.classList.remove("sin");
+  // рубашку снимает только своя сдача: конец прежней не откроет ответ новой карты посреди полета
+  const listo = () => { if (yo === R.reparto) fa.classList.remove("rub"); };
+  if (RM.matches || deSbros) listo();
+  if (RM.matches) return;
+  flip.animate([{transform: hacia(desde, deSbros ? 0 : 180)}, {transform: tf()}], {duration: DUR, easing: EASE})
+    .finished.then(() => { if (!deSbros) listo(); }, listo);
+}
+// «Не помню» кладет карту под колоду рубашкой вверх, остальные оценки - в сброс лицом вверх; сброс обновляется по прилете
+function fuera(aColoda) {
+  if (RM.matches) return cimaSbros();
+  const tilt = $("r-tilt"), flip = $("r-flip");
+  // наклон снимается сразу, без перехода: иначе улетающая и новая карты качаются вместе со столом
+  tilt.classList.add("sin");
+  tilt.style.transform = "";
+  void tilt.offsetWidth;
+  tilt.classList.remove("sin");
+  const g = flip.cloneNode(true);
+  g.removeAttribute("id");
+  for (const x of g.querySelectorAll("[id]")) x.removeAttribute("id");
+  g.className = "ghost";
+  g.setAttribute("aria-hidden", "true");
+  if (aColoda) {
+    const f = g.querySelector(".f");
+    f.classList.add("rub");
+    f.replaceChildren($("r-fa").querySelector(".rubi").cloneNode(true));
+    f.firstChild.className = "in";
+  }
+  tilt.before(g);   // улетающая карта лежит под новой: новая сдается поверх
+  const fin = () => { g.remove(); cimaSbros(); };
+  g.animate([{transform: tf(0, 0, 1, 0, 180), opacity: 1},
+    {transform: hacia($(aColoda ? "r-deck" : "r-disc"), 360), opacity: aColoda ? 0 : 1}], {duration: DUR, easing: EASE})
+    .finished.then(fin, fin);
+}
+
+async function cargar(linea = "") {   // linea - строка состояния после загрузки
+  if (R.ocupado) return;   // ответ еще уходит на сервер: очередь не подменяется под ним
+  R.ocupado = true;
   try {
     const c = await api("/api/cola");
     R.cola = [...c.tarjetas, ...c.repetir];
     R.i = 0;
     R.hechas = [];
-    mostrar();
+    estado(linea);
+    cimaSbros();
+    mostrar($("r-deck"));
   } catch (e) {
     $("r-cuenta").textContent = e.linea || "Карточки не загрузились";
+  } finally {
+    R.ocupado = false;
   }
 }
 
-function mostrar() {
-  cuenta();
+function mostrar(desde) {
+  const n = R.cola.length - R.i;
+  cabecera(n ? "на сегодня " + n : "на сегодня все");
+  pilas();
   R.resp = null;
-  if (R.i >= R.cola.length) return vacio();
-  const c = R.cola[R.i], cara = $("r-carta");
+  if (!n) return vacio();
+  const c = R.cola[R.i];
+  $("r-tilt").hidden = false;
+  $("r-slot").hidden = true;
   R.t0 = performance.now();
-  R.fase = c.escribir ? "escribir" : "frente";
-  const marcas = el("p", {class: "meta"}, el("span", {class: "chip", text: c.tipo}), c.nueva ? " " : null,
-    c.nueva ? el("span", {class: "chip", text: "новая"}) : null);
-  const cuerpo = [marcas, el("p", {class: "w", lang: c.tarjeta === "rec" ? "es" : "ru", text: c.frente})];
-  if (c.tarjeta === "prod" && c.ejemplo) cuerpo.push(el("p", {class: "ej", lang: "es", text: c.ejemplo}));
-  cara.replaceChildren(el("div", {class: "cara"}, ...cuerpo));
   if (c.escribir) {
-    const inp = el("input", {class: "buscar", id: "r-resp", lang: c.tarjeta === "rec" ? "ru" : "es", autocomplete: "off",
-      autocorrect: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Ответ",
-      placeholder: c.tarjeta === "rec" ? "Перевод" : "Слово по-испански"});
-    inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing && !inp.readOnly) { e.preventDefault(); comprobar(); }
-    });
-    const letras = c.tarjeta === "rec" ? null : el("div", {class: "chips", role: "group", "aria-label": "Буквы с тильдой"},
-      ...LETRAS.map((x) => el("button", {type: "button", class: "btn", lang: "es", text: x, onclick: () => {
-        if (inp.readOnly) return;
-        inp.setRangeText(x, inp.selectionStart, inp.selectionEnd, "end");
-        inp.focus();
-      }})));
-    cara.append(inp, letras || "");
-    botones(boton("Проверить", "Enter", comprobar), deshacerBoton());
-    enfocar(inp);
-  } else {
-    const b = boton("Показать ответ", "Space", revelar);
-    botones(b, deshacerBoton());
-    enfocar(b);
+    UI.resp.value = "";
+    UI.resp.readOnly = false;
+    UI.resp.lang = c.tarjeta === "rec" ? "ru" : "es";
+    UI.rotulo.textContent = c.tarjeta === "rec" ? "Перевод" : "Слово по-испански";
+    UI.letras.classList.toggle("off", c.tarjeta === "rec");
   }
+  repartir(c, desde);
+  fase(c.escribir ? "escribir" : "frente");
 }
 
-function reverso(c) {
-  const x = [el("p", {class: "w", lang: c.tarjeta === "rec" ? "ru" : "es", text: c.reverso})];
-  if (c.tarjeta === "rec" && c.ejemplo) x.push(el("p", {class: "ej", lang: "es", text: c.ejemplo}));
-  if (c.nota) x.push(el("p", {class: "ej", text: c.nota}));
-  $("r-carta").append(el("div", {class: "cara"}, ...x));
-}
-
-function notas(tope) {   // tope - индекс предложенной оценки: выше нее ученик не ставит
+function notas(tope, propuesta) {   // tope - индекс предложенной оценки: выше нее ученик не ставит
   R.tope = tope;
-  const bs = NOTAS.map(([r, t, k], i) => boton(t, k, () => calificar(r), {disabled: i > tope, class: i === tope && R.fase === "propuesta" ? "btn prop" : "btn"}));
-  botones(...bs, deshacerBoton());
-  enfocar(bs[R.fase === "propuesta" ? tope : 2]);
+  UI.notas.forEach((b, i) => {
+    b.disabled = i > tope;
+    b.classList.toggle("prim", i === (propuesta ? tope : 2));
+  });
 }
 
 function revelar() {
   if (R.fase !== "frente") return;
-  R.fase = "reverso";
-  reverso(R.cola[R.i]);
-  notas(3);
+  voltear(true);
+  notas(3, false);
+  fase("reverso");
 }
 
 async function comprobar() {
-  const c = R.cola[R.i], inp = $("r-resp");
-  if (R.fase !== "escribir" || R.ocupado || !inp) return;
+  const c = R.cola[R.i], inp = UI.resp;
+  if (R.fase !== "escribir" || R.ocupado || inp.readOnly) return;
   R.ocupado = true;
   try {
     const v = await api("/api/comprobar", {pid: c.pid, tarjeta: c.tarjeta, resp: inp.value, n: c.n});
     R.resp = inp.value;
     inp.readOnly = true;
-    R.fase = "propuesta";
-    estado(VEREDICTO[v.veredicto] + (v.veredicto === "exacto" ? "" : ". Ответ: " + v.respuestas.join(", ")));
-    reverso(c);
-    notas(NOTAS.findIndex(([r]) => r === v.propuesta));
+    const lengua = c.tarjeta === "rec" ? "ru" : "es", dicho = inp.value.trim();
+    estado(VEREDICTO[v.veredicto], ...(v.veredicto === "exacto" ? [] : [". Твой ответ: ", dicho ? enLengua(dicho, lengua) : "пусто",
+      ", верно: ", enLengua(v.respuestas.join(", "), lengua)]));
+    voltear(true);
+    notas(NOTAS.findIndex(([r]) => r === v.propuesta), true);
+    fase("propuesta");
   } catch (e) {
     estado(e.linea || "Ответ не проверен: связь с репетитором прервалась");
   } finally {
@@ -171,13 +285,15 @@ async function calificar(r) {
   // проваленная карточка возвращается в конце сессии до верного ответа; эти ответы сервер пишет как практику
   const copia = r === "fallo" ? {...c, nueva: false} : null;
   if (copia) R.cola.push(copia);
-  R.hechas.push({c, copia, res, cuerpo});
+  const lico = copia ? null : $("r-fq").firstChild.cloneNode(true);   // в сброс ложится та же карта лицом вверх
+  R.hechas.push({c, copia, res, cuerpo, lico});
   R.i++;
   R.fin = false;
+  fuera(!!copia);
   const antes = !res ? "Ответ не сохранен: нет связи с репетитором" : res.abrio_prod ? "Слово закрепилось: открыта карточка RU-ES"
     : copia ? "карточка вернется в конце" : res.due && !res.practica ? "следующий повтор " + fecha(res.due) : "";
-  estado(antes && res ? c.frente + ": " + antes : antes);   // строка о прошлой карточке: с ее словом, чтобы не читалась как о новой
-  mostrar();
+  estado(...(antes && res ? [palabra(c), ": " + antes] : [antes]));   // строка о прошлой карточке: с ее словом, чтобы не читалась как о новой
+  mostrar($("r-deck"));
 }
 
 async function deshacer() {
@@ -194,22 +310,25 @@ async function deshacer() {
     } finally {
       R.ocupado = false;
     }
-  } else if (!h.res) {   // ответ не дошел до сервера: убрать из несохраненных
+  } else {   // ответ не дошел до сервера: убрать из несохраненных
     const k = sinGuardar.findIndex((x) => x.cuerpo === h.cuerpo);
     if (k >= 0) { sinGuardar.splice(k, 1); aviso(); }
   }
+  for (const g of repaso.querySelectorAll(".ghost")) for (const a of g.getAnimations()) a.cancel();   // призрак не летит навстречу возвращенной карте
   R.hechas.pop();
   if (h.copia) R.cola.splice(R.cola.lastIndexOf(h.copia), 1);
   R.i--;
   estado("Ответ отменен");
-  mostrar();
+  cimaSbros();
+  mostrar($(h.lico ? "r-disc" : "r-deck"));   // карта возвращается оттуда, куда легла
 }
 
 async function vacio() {
-  R.fase = null;
-  $("r-carta").replaceChildren();
-  botones(deshacerBoton());
-  enfocar(repaso.querySelector("#r-botones button") || repaso);   // кнопка с фокусом ушла: Z работает и дальше
+  $("r-tilt").hidden = true;
+  $("r-slot").hidden = false;
+  $("r-cuenta").textContent = "На сегодня все";
+  $("r-hint").textContent = "";
+  fase(null);
   if (R.hechas.length && !R.fin) {   // конец сессии: dashboard.html и progreso.md перерисовываются
     R.fin = true;
     api("/api/fin", {}).catch(() => {});
@@ -219,18 +338,22 @@ async function vacio() {
     R.nuevas = e.nuevas_pendientes || 0;
   } catch (e) { /* строка о связи уже в шапке */ }
   if (R.i < R.cola.length) return;   // пока ждали, ученик отменил ответ
-  $("r-carta").replaceChildren(el("p", {class: "msg", text: "На сегодня все"}),
-    el("p", {class: "hint", text: R.nuevas ? "Новых слов ждут очереди: " + R.nuevas + ". Они придут в следующие дни"
-      : "Новых слов в очереди нет: они появятся после уроков"}));
+  $("r-hint").textContent = R.nuevas ? "Новых слов ждут очереди: " + R.nuevas + ". Они придут в следующие дни"
+    : "Новых слов в очереди нет: они появятся после уроков";
 }
 
 if (repaso) {
-  repaso.addEventListener("keydown", (e) => {
-    if (!teclas() || e.repeat || e.ctrlKey || e.metaKey || e.altKey || R.ocupado) return;
-    const t = e.target.closest("input, textarea, select, button, summary, a");
-    if (t && !t.matches("button")) return;   // ввод ответа и поля: клавиши - их
+  armar();
+  // клавиши - на всей странице, пока открыта вкладка «Карточки»: фокус может стоять на вкладке или на пустом месте
+  document.addEventListener("keydown", (e) => {
+    if (!$("tab-tarjetas").checked) return;
+    // удержанный Enter: фокус уже на новой кнопке, автоповтор нажал бы ее без спроса
+    if (e.repeat && (e.key === "Enter" || e.key === " ") && repaso.contains(e.target)) { e.preventDefault(); return; }
+    if (!teclas() || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || R.ocupado) return;
+    const t = e.target instanceof Element ? e.target : document.body;
+    if (t.closest('input:not([type="radio"]), textarea, select, summary, a, .set')) return;   // поля и настройки: клавиши - их
     const enter = e.key === " " || e.key === "Enter";
-    if (enter && t) return;   // пробел и Enter на кнопке - ее собственное нажатие, иначе оценка ушла бы дважды
+    if (enter && t.closest("button")) return;   // пробел и Enter на кнопке - ее собственное нажатие, иначе оценка ушла бы дважды
     const n = /^(Digit|Numpad)([1-4])$/.exec(e.code);
     if (enter && R.fase === "frente") revelar();
     else if (enter && R.fase === "reverso") calificar("ok");
@@ -240,8 +363,32 @@ if (repaso) {
     else return;
     e.preventDefault();
   });
+  // наклон за курсором: только мышь и без «меньше движения»
+  const tilt = $("r-tilt");
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    tilt.addEventListener("pointermove", (e) => {
+      if (RM.matches || $("r-flip").getAnimations().length || repaso.querySelector(".ghost")) return;
+      const b = tilt.getBoundingClientRect(), x = (e.clientX - b.left) / b.width - 0.5, y = (e.clientY - b.top) / b.height - 0.5;
+      tilt.style.transform = `translateY(-4px) rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 12).toFixed(2)}deg)`;
+    });
+    tilt.addEventListener("pointerleave", () => { tilt.style.transform = ""; });
+  }
+  // плашка настроек лежит поверх стола: закрывается щелчком мимо и по Escape
+  const ajustes = document.querySelector(".set details");
+  document.addEventListener("pointerdown", (e) => { if (ajustes.open && !ajustes.contains(e.target)) ajustes.open = false; });
+  ajustes.addEventListener("focusout", (e) => { if (ajustes.open && e.relatedTarget && !ajustes.contains(e.relatedTarget)) ajustes.open = false; });
+  ajustes.addEventListener("toggle", () => { if (ajustes.open) $("aj-estado").textContent = ""; });
+  ajustes.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ajustes.open) { ajustes.open = false; ajustes.querySelector("summary").focus(); }
+  });
   const sw = $("aj-teclas");
-  const aplicar = () => repaso.classList.toggle("sin-teclas", !teclas());
+  const aplicar = () => {   // клавиши выключены - кнопки не обещают их и диктору
+    repaso.classList.toggle("sin-teclas", !teclas());
+    for (const b of repaso.querySelectorAll("[data-k], [aria-keyshortcuts]")) {
+      b.dataset.k = b.dataset.k || b.getAttribute("aria-keyshortcuts");
+      if (teclas()) b.setAttribute("aria-keyshortcuts", b.dataset.k); else b.removeAttribute("aria-keyshortcuts");
+    }
+  };
   sw.checked = teclas();
   aplicar();
   sw.addEventListener("change", () => { localStorage.setItem("tutor-teclas", sw.checked ? "1" : "0"); aplicar(); });
@@ -250,7 +397,9 @@ if (repaso) {
     try {
       await api("/api/ajustes", {respuesta: $("aj-respuesta").value, minutos_dia: /^\d+$/.test(minutos) ? +minutos : minutos});
       $("aj-estado").textContent = "Сохранено";
-      cargar();
+      ajustes.open = false;   // плашка не держит фокус: клавиши повтора снова работают, повторный Enter не сбросит отмену
+      repaso.focus({preventScroll: true});
+      cargar("Настройки сохранены");
     } catch (e) {
       $("aj-estado").textContent = e.linea || "Не сохранено: нет связи с репетитором";
     }
@@ -261,26 +410,27 @@ if (repaso) {
 // --- словарь --------------------------------------------------------------------------------------------------------
 const D = {offset: 0, seq: 0, meta: null, ficha: null};
 const ESTADOS = {nueva: "новое", aprendiendo: "учится", madura: "прочное", debil: "слабое", sanguijuela: "пиявка",
-  pausa: "на паузе", hoy: "сегодня в повторе"};
+  pausa: "на паузе", hoy: "повтор сегодня"};
 const NOTA_RU = {ok: "помню", pista: "с трудом", fallo: "не помню", facil: "легко", visto: "верно в упражнении",
   adelantar: "ошибка в упражнении"};
 const FUENTE_RU = {panel: "панель", chat: "чат", anki: "Anki", ejercicio: "упражнение"};
 const q = $("d-q");
 
 function filaPalabra(f) {
-  const v = [f.estado.map((x) => ESTADOS[x] || x).join(", "), f.due ? "повтор " + plazo(f.due) : ""].filter(Boolean).join(", ");
-  return el("div", {class: "row"}, el("span", {class: "k"}, el("a", {href: "#palabra:" + f.id, lang: "es", text: f.es})),
-    el("span", {class: "ru", text: f.ru.join(", ")}), el("span", {class: "v", text: v}));
+  // «повтор сегодня» уже в состоянии: срок дня второй раз не пишется
+  const v = [f.estado.map((x) => ESTADOS[x] || x).join(", "), f.due && !f.estado.includes("hoy") ? "повтор " + plazo(f.due) : ""]
+    .filter(Boolean).join(", ");
+  return el("li", {class: "w"}, el("a", {class: "es", lang: "es", href: "#palabra:" + f.id, text: f.es}),
+    el("span", {class: "ru", text: f.ru.join(", ")}), el("span", {class: "st", text: v}));
 }
 
 async function buscar(desde) {
   const my = ++D.seq;
   const off = desde ? D.offset + 50 : 0;   // сдвиг запоминается только после ответа: сбой и двойной клик страницу не пропускают
   $("d-mas").disabled = !!desde;
-  for (const b of document.querySelectorAll("#d-lista [data-f]")) b.setAttribute("aria-pressed", String(q.value.split(/\s+/).includes(b.dataset.f)));
   let x;
   try {
-    x = await api("/api/palabras?" + new URLSearchParams({q: q.value, offset: off, limit: 50}));
+    x = await api("/api/palabras?" + new URLSearchParams({q: (q.value + " " + $("d-f").value).trim(), offset: off, limit: 50}));
   } catch (e) {
     if (my === D.seq) { $("d-estado").textContent = e.linea || "Поиск не удался"; $("d-mas").disabled = false; }
     return;
@@ -290,6 +440,7 @@ async function buscar(desde) {
   $("d-mas").disabled = false;
   const filas = x.filas.map(filaPalabra);
   if (desde) $("d-filas").append(...filas); else $("d-filas").replaceChildren(...filas);
+  if (desde && filas.length) filas[0].querySelector("a").focus();   // кнопка «Показать еще» могла скрыться: фокус - на первое новое слово
   $("d-estado").textContent = x.total ? "Найдено: " + x.total : "Ничего не найдено";
   $("d-mas").hidden = D.offset + x.filas.length >= x.total;
 }
@@ -310,54 +461,60 @@ function estadoTarjeta(c) {
   return x.join(", ");
 }
 
-function campoEd(nombre, etiqueta, control, ayuda) {
-  control.classList.add("ed");
+function campoEd(nombre, etiqueta, control, ancho) {   // поле правки: подпись над полем; data-campo - для строки ошибки
+  control.classList.add("inp");
   control.id = "ed-" + nombre;
   control.dataset.campo = nombre;
-  return el("label", {class: "row"}, el("span", {class: "k", text: etiqueta + (ayuda ? ", " + ayuda : "")}), control,
-    el("span", {class: "v"}));
+  return el("label", {class: "fld" + (ancho ? " all2" : "")}, el("span", {class: "cap", text: etiqueta}), control);
 }
 
 function pintarFicha(f, m) {
   const p = f.palabra, forma = !!p.forma, caja = $("d-ficha");
-  const h = el("h3", {tabindex: "-1"}, "Слово ", el("span", {lang: "es", text: p.es}));
+  const h = el("h2", {tabindex: "-1"}, "Слово ", el("span", {class: "es", lang: "es", text: p.es}));
   const filas = [["Состояние", f.estado.map((x) => ESTADOS[x] || x).join(", ")]];
   if (!forma) filas.push(["Узнавание ES-RU", estadoTarjeta(f.tarjetas.rec)]);
   filas.push(["Произведение RU-ES", f.tarjetas.prod.abierta ? estadoTarjeta(f.tarjetas.prod)
     : "откроется, когда слово закрепится в узнавании"]);
   if (f.hermana_manana) filas.push(["Вторая карточка", "придет не раньше завтра: в один день слово идет одной карточкой"]);
-  const rows = filas.map(([k, v]) => el("div", {class: "row"}, el("span", {class: "k", text: k}), el("span", {class: "ru", text: v}), el("span", {class: "v"})));
-  const reps = f.repasos.slice(-10).reverse().map((r) => el("div", {class: "row"},
-    el("span", {class: "k", text: fecha(r.t) + ", " + (r.tarjeta === "prod" || forma ? "RU-ES" : "ES-RU")}),
-    el("span", {class: "ru", text: (NOTA_RU[r.r] || r.r) + (r.practica && r.src !== "ejercicio" ? ", повтор в тот же день" : "")
-      + (r.resp ? ": " : "")}, r.resp ? el("span", {lang: "es", text: r.resp}) : null),
-    el("span", {class: "v", text: FUENTE_RU[r.src] || ""})));
+  const reps = f.repasos.slice(-10).reverse().map((r) => el("li", {},
+    el("span", {class: "num", text: fecha(r.t)}), el("span", {class: "cap", text: r.tarjeta === "prod" || forma ? "RU-ES" : "ES-RU"}),
+    el("span", {text: (NOTA_RU[r.r] || r.r) + (r.practica && r.src !== "ejercicio" ? ", повтор в тот же день" : "") + (r.resp ? ": " : "")},
+      r.resp ? el("span", {lang: "es", text: r.resp}) : null),
+    el("span", {class: "cap", text: FUENTE_RU[r.src] || ""})));
 
   // правка: уходят только измененные поля, ответ сервера рисуется заново (теги нормализуются)
-  const es = el("input", {lang: "es", value: p.es, spellcheck: "false"});
-  const ru = el("textarea", {rows: "2", disabled: forma});
+  const es = el("input", {class: "es", lang: "es", value: p.es, spellcheck: "false"});
+  const ru = el("textarea", {rows: "3", disabled: forma});
   ru.value = p.ru.join("\n");
-  const ej = el("textarea", {rows: "3", lang: "es"});
+  const ej = el("textarea", {class: "es", rows: "3", lang: "es"});
   ej.value = (p.ejemplos || []).join("\n");
   const nota = el("textarea", {rows: "2"});
   nota.value = p.nota || "";
   const campo = el("select", {}, p.campo ? null : el("option", {value: "", text: "не выбрана"}),
     ...Object.entries(m.campos).map(([k, c]) => el("option", {value: k, lang: "es", text: k + ". " + c.es, selected: +k === p.campo})));
+  const chev = document.querySelector("#d-lista .sel svg").cloneNode(true);
   const pausa = el("input", {type: "checkbox", checked: !!p.suspendida});
   let tags = [...(p.etiquetas || [])];
-  const lista = el("div", {class: "chips", role: "group", "aria-label": "Теги слова"});
-  const pintarTags = () => lista.replaceChildren(...tags.map((t) => el("button", {type: "button", class: "chip",
-    "aria-label": "Убрать тег " + t, text: t + " x", onclick: () => { tags = tags.filter((x) => x !== t); pintarTags(); }})));
+  const lista = el("div", {class: "tg"});
+  const avisoFicha = (x) => { $("d-ficha-estado").textContent = x; };
+  const pintarTags = () => lista.replaceChildren(...tags.map((t) => el("button", {type: "button", class: "btn s",
+    "aria-label": t + " x, убрать тег", text: t + " x", onclick: (e) => {
+      const i = tags.indexOf(t), vecino = e.currentTarget.nextElementSibling ? i : i - 1;
+      tags = tags.filter((x) => x !== t);
+      pintarTags();
+      avisoFicha("Тег убран: " + t);
+      (lista.children[vecino] || nuevo).focus();   // фокус не теряется вместе с убранной кнопкой
+    }})));
   pintarTags();
   const dl = el("datalist", {id: "dl-et"}, ...m.etiquetas.map((x) => el("option", {value: x.et})));
-  const nuevo = el("input", {list: "dl-et", spellcheck: "false", placeholder: "marcha3::u5"});
+  const nuevo = el("input", {list: "dl-et", spellcheck: "false", autocomplete: "off", placeholder: "marcha3::u5"});
   const agregar = () => {
     const t = nuevo.value.trim();
-    if (t && !tags.includes(t)) { tags.push(t); pintarTags(); }
+    if (t && !tags.includes(t)) { tags.push(t); pintarTags(); avisoFicha("Тег добавлен"); }
     nuevo.value = "";
   };
   nuevo.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); agregar(); } });
-  const error = el("p", {class: "hint", id: "ed-error", role: "alert"});
+  const error = el("p", {class: "er", id: "ed-error", role: "alert"});
   const lineas = (t) => t.value.split("\n").map((x) => x.trim()).filter(Boolean);
   async function guardarFicha() {
     agregar();   // тег, набранный без Enter, не теряется
@@ -382,18 +539,36 @@ function pintarFicha(f, m) {
       if (c) { c.setAttribute("aria-invalid", "true"); c.setAttribute("aria-describedby", "ed-error"); c.focus(); }
     }
   }
-  caja.replaceChildren(h, el("p", {class: "hint", id: "d-ficha-estado", role: "status"}), ...rows,
-    el("h3", {text: "Последние повторы"}), ...(reps.length ? reps : [el("p", {class: "hint", text: "Повторов еще не было"})]),
-    el("h3", {text: "Правка"}),
-    campoEd("es", "Слово", es), campoEd("ru", "Перевод", ru, forma ? "у формы - метка" : "по строке"),
-    campoEd("ejemplos", "Примеры", ej, forma ? "по строке, форма на месте ___" : "по строке"), campoEd("nota", "Заметка", nota), campoEd("campo", "Тема", campo),
-    el("div", {class: "row"}, el("span", {class: "k", text: "Теги"}), lista, el("span", {class: "v"})),
-    campoEd("etiquetas", "Новый тег", nuevo, "Enter - добавить"), dl,
-    el("label", {class: "row"}, el("span", {class: "k", text: "На паузе"}), el("span", {class: "ru"}, pausa, " слово не приходит в повтор"), el("span", {class: "v"})),
-    error,
-    el("div", {class: "acciones"}, el("button", {type: "button", class: "btn", text: "Сохранить", onclick: guardarFicha}),
-      el("button", {type: "button", class: "btn", text: "К списку", onclick: () => { location.hash = "tab-palabras"; }})));
+  campo.classList.add("inp");
+  campo.id = "ed-campo";
+  campo.dataset.campo = "campo";
+  const tema = el("label", {class: "fld"}, el("span", {class: "cap", text: "Тема"}), el("span", {class: "sel"}, campo, chev));
+  caja.replaceChildren(
+    el("div", {class: "fh"}, h, el("p", {class: "cap", id: "d-ficha-estado", role: "status"})),
+    el("div", {class: "fb"},
+      el("section", {class: "tile", "aria-label": "Состояние слова"},
+        el("dl", {class: "dl"}, ...filas.flatMap(([k, v]) => [el("dt", {text: k}), el("dd", {text: v})]))),
+      el("section", {class: "tile", "aria-labelledby": "h-rep"}, el("h3", {id: "h-rep", text: "Последние повторы"}),
+        reps.length ? el("ul", {class: "rp", role: "list"}, ...reps) : el("p", {class: "cap", text: "Повторов еще не было"}))),
+    el("section", {class: "tile edit", "aria-labelledby": "h-ed"}, el("h3", {id: "h-ed", text: "Правка"}),
+      el("div", {class: "form"},
+        campoEd("es", "Слово", es), tema,
+        campoEd("ru", forma ? "Перевод, у формы - метка" : "Перевод, по строке", ru),
+        campoEd("ejemplos", forma ? "Примеры, по строке, форма на месте ___" : "Примеры, по строке", ej),
+        campoEd("nota", "Заметка", nota, true),
+        el("div", {class: "fld all2", role: "group", "aria-labelledby": "l-tags"}, el("span", {class: "cap", id: "l-tags", text: "Теги"}), lista),
+        campoEd("etiquetas", "Новый тег, Enter - добавить", nuevo), dl,
+        el("div", {class: "fld", role: "group", "aria-labelledby": "l-pausa"}, el("span", {class: "cap", id: "l-pausa", text: "На паузе"}),
+          el("label", {class: "chk"}, pausa, el("span", {text: "слово не приходит в повтор"})))),
+      error,
+      el("div", {class: "botones"}, el("button", {type: "button", class: "btn prim", text: "Сохранить", onclick: guardarFicha}),
+        el("button", {type: "button", class: "btn", text: "К списку", onclick: () => { location.hash = "tab-palabras"; }}))));
   return h;
+}
+
+function pista(oculta) {   // «Скажи репетитору: повторим трудные слова» не к месту при правке слова
+  const p = document.querySelector("#palabras .say");
+  if (p) p.hidden = oculta;
 }
 
 async function abrirFicha(pid) {
@@ -402,6 +577,7 @@ async function abrirFicha(pid) {
     const [f, m] = await Promise.all([api("/api/palabra/" + pid), meta()]);
     D.ficha = pid;
     $("d-lista").hidden = true;
+    pista(true);
     $("d-ficha").hidden = false;
     pintarFicha(f, m).focus();
   } catch (e) {
@@ -415,8 +591,9 @@ function cerrarFicha() {
   D.ficha = null;
   $("d-ficha").hidden = true;
   $("d-lista").hidden = false;
+  pista(false);
   const a = $("d-filas").querySelector(`a[href="#palabra:${pid}"]`);
-  if (a) a.focus();
+  (a || q).focus();
 }
 
 function ruta() {
@@ -428,13 +605,8 @@ function ruta() {
 if (q) {
   let espera;
   q.addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(() => buscar(false), 250); });
+  $("d-f").addEventListener("change", () => buscar(false));
   $("d-mas").addEventListener("click", () => buscar(true));
-  for (const b of document.querySelectorAll("#d-lista [data-f]")) b.addEventListener("click", () => {
-    const partes = q.value.split(/\s+/).filter(Boolean), i = partes.indexOf(b.dataset.f);
-    if (i >= 0) partes.splice(i, 1); else partes.push(b.dataset.f);
-    q.value = partes.join(" ");
-    buscar(false);
-  });
   addEventListener("hashchange", ruta);
   buscar(false);
   ruta();

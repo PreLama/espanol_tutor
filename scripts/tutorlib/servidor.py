@@ -88,7 +88,7 @@ function aviso() {
   if (!p) {
     p = document.createElement("p");
     p.id = "servidor-aviso";
-    p.className = "msg";
+    p.className = "net";
     p.setAttribute("role", "status");
     document.querySelector("header").append(p);
   }
@@ -132,9 +132,9 @@ addEventListener("pageshow", (e) => { if (e.persisted) pulso(); });
 addEventListener("pagehide", () => navigator.sendBeacon("/api/adios", JSON.stringify({pagina: PAGINA, k: LLAVE})));
 window.tutor = {api, guardar, sinGuardar};
 api("/api/estado").then((e) => {
-  if (!e.hoy) return;
+  if (!e.hoy || document.getElementById("r-cabecera")) return;   // панель уже пишет счет сама, с повторами проваленных
   const p = document.createElement("p");
-  p.className = "meta";
+  p.className = "cap stat";
   p.id = "r-cabecera";
   p.setAttribute("role", "status");
   p.textContent = "Карточки: " + (e.terminado ? "на сегодня все" : "на сегодня " + e.hoy.en_cola);

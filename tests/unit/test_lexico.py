@@ -1,4 +1,5 @@
 import json
+import re
 from tutorlib import anki, estado, lexico, render, store
 from fakes import sembrar
 
@@ -66,8 +67,8 @@ def test_anki_subcolumna_tags_y_lapsos(ctx, fake_anki, run):
     assert run("anki", "actualizar")[1].strip() == "данные из Anki обновлены"      # повтор ничего не двигает
     assert not {"changeDeck", "addTags", "removeTags", "addNote"} & set(fake_anki.acciones()[n:])
     html = render.dashboard_html(ctx, store.load(ctx), __import__("tutorlib.curriculum").curriculum.load(ctx.curriculum_path))
-    assert 'id="f-campo"' in html and '<option value="irregular">' in html and 'id="f-dificil"' in html
-    assert 'data-dificil="1"><span class="k"><span lang="es">el viejo</span>' in html
+    assert 'id="f-campo"' in html and 'id="f-dificil"' in html and re.search(r'data-tags="[^"]*irregular', html)   # теги - для поиска
+    assert 'data-dificil="1"><div><div class="es wd" lang="es">el viejo</div><div class="cap mk">' in html
 
 
 def test_anki_cerrado_no_rompe_marcar(ctx, fake_anki, run):
