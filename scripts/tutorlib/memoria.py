@@ -358,6 +358,18 @@ def reconstruir(p: dict, t: str, filas: list[dict], ctx, base: dict | None = Non
     return card, dias_
 
 
+def reconstruir_sobre(p: dict, t: str, filas: list[dict], ctx) -> tuple[dict | None, set[date]]:
+    """reconstruir с сохраненным состоянием: если журнал до его last_review его не дает (aproximar), прогон идет поверх него."""
+    card, dias_ = reconstruir(p, t, filas, ctx)
+    c = p.get(CAMPO[t])
+    if c and c.get("last_review"):
+        corte = dias.parse_iso(c["last_review"])
+        previo, _ = reconstruir(p, t, [r for r in filas if dias.parse_iso(r["t"]) <= corte], ctx)
+        if not previo or abs(previo["stability"] - c["stability"]) > 1e-6:
+            card, dias_ = reconstruir(p, t, filas, ctx, base=c)
+    return card, dias_
+
+
 def aproximar(pid: int, intervalo: int, ahora: datetime) -> dict:
     """Карточка из Anki без истории ответов: стабильность - интервал Anki, прошлый ответ - интервал назад, срок сегодня.
     shortcut: дата прошлого ответа и сложность неизвестны (сложность 5 - середина); точнее - due карточки и дата коллекции Anki."""

@@ -571,13 +571,8 @@ def importar(vocab: dict, datos, ctx, programar: bool) -> dict[str, int]:
         for tj in ("rec", "prod"):
             if tj not in tjs:
                 continue
-            card, dias_ = memoria.reconstruir(p, tj, por.get(pid, []), ctx)
+            card, dias_ = memoria.reconstruir_sobre(p, tj, por.get(pid, []), ctx)
             c = p.get(memoria.CAMPO[tj])
-            if c and c.get("last_review"):   # состояние без строк журнала за ним (aproximar): полный прогон его затер бы
-                corte = dias.parse_iso(c["last_review"])
-                previo, _ = memoria.reconstruir(p, tj, [r for r in por.get(pid, []) if dias.parse_iso(r["t"]) <= corte], ctx)
-                if not previo or abs(previo["stability"] - c["stability"]) > 1e-6:
-                    card, dias_ = memoria.reconstruir(p, tj, por.get(pid, []), ctx, base=c)
             if tj == "rec" and card and not memoria.abierta(p) and memoria.abre_prod(card["stability"], len(dias_)):
                 abrir(p)
             if not programar:

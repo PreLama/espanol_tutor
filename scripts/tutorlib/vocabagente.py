@@ -96,7 +96,7 @@ def _virtual(p: dict, rows: list[dict], ctx) -> dict:
     q = dict(p)
     q["prod_abierta"] = any(memoria.de_fila(r, p) == "prod" for r in rows)   # карточка без ответов в журнале не открыта
     for t in memoria.tarjetas(q):
-        c, _ = memoria.reconstruir(q, t, rows, ctx)
+        c, _ = memoria.reconstruir_sobre(q, t, rows, ctx)
         if c:
             q[memoria.CAMPO[t]] = c
     return q

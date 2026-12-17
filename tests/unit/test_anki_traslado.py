@@ -183,3 +183,15 @@ def test_vuelta_estado_aproximado_no_se_pisa_con_filas_nuevas(ctx, fake_anki, ru
     assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
     f = ps(ctx)["el tren"]["fsrs"]
     assert f["stability"] > 60 and len(filas(ctx)) == 1   # ответ лег поверх 60, а не заменил состояние трехдневным
+
+
+def test_analisis_anki_no_pisa_estado_aproximado(ctx, fake_anki, run):
+    nid = con_nota(fake_anki, "el tren")
+    fake_anki.tarjetas[-1]["interval"] = 60
+    sembrar(ctx, [{"es": "el tren", "anki_id": nid}], **A)
+    assert run("perfil", "set", "vocab_modo=builtin")[0] == 0   # состояние по интервалу, без строк журнала
+    assert run("perfil", "set", "vocab_modo=anki")[0] == 0
+    fake_anki.tarjetas[0]["reviews"] = [rv(0, 3, 2, horas=1)]
+    assert run("anki", "repaso")[0] == 0   # ответ из Anki - в журнал, fsrs остается прежним
+    code, out = run("vocab", "analisis")
+    assert code == 0 and "состояния: новые 0, учатся 0, зрелые 1;" in out, out   # не заново с одного ответа

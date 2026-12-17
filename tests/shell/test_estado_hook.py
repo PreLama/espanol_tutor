@@ -212,3 +212,9 @@ def test_hook_resume_no_rompe_tarea(ctx, plug, monkeypatch):   # приложе�
     texto = hook(ctx, src("resume"))["hookSpecificOutput"]["additionalContext"]
     assert "ждет ответа ученика" in texto and "скажи дословно: «Проблема X.»" in texto
     assert "Чат продолжен" not in hook(ctx, src("startup"))["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize("n, palabra", [(1, "карточку"), (3, "карточки"), (5, "карточек"), (11, "карточек"),
+                                        (12, "карточек"), (21, "карточку"), (22, "карточки"), (114, "карточек")])
+def test_tarjeta_plural(n, palabra):
+    assert estado._tarjeta(n) == palabra
