@@ -36,13 +36,14 @@ _PS = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L_LNK);"
 
 def _escribir(path: Path, data: bytes, modo: int | None = None) -> bool:
     """Пишет файл, только если содержимое другое; True - записано."""
-    if path.is_file() and path.read_bytes() == data:
-        return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    if modo is not None:
+    igual = path.is_file() and path.read_bytes() == data
+    if not igual:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    if modo is not None and path.stat().st_mode & 0o777 != modo:   # chmod прерванного прошлого раза тоже чинится
         path.chmod(modo)
-    return True
+        igual = False
+    return not igual
 
 
 def _mac(ctx) -> None:
@@ -62,9 +63,9 @@ def _mac(ctx) -> None:
                            "CFBundleIdentifier": "es.espanol.dashboard", "CFBundleName": "DASHBOARD",
                            "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "LSUIElement": True, MARCA: True})
     icono = (ctx.plugin / "assets/dashboard.icns").read_bytes()
-    cambios = [_escribir(app / "Contents/MacOS/DASHBOARD", sh.encode("utf-8"), 0o755),
-               _escribir(app / "Contents/Resources/dashboard.icns", icono),
-               _escribir(plist, info)]
+    cambios = [_escribir(plist, info),   # первым: метка в plist, иначе прерванная запись оставит бандл «чужим» навсегда
+               _escribir(app / "Contents/MacOS/DASHBOARD", sh.encode("utf-8"), 0o755),
+               _escribir(app / "Contents/Resources/dashboard.icns", icono)]
     if any(cambios):
         os.utime(app)   # Finder перечитывает иконку по времени папки
 
@@ -78,9 +79,11 @@ def _uv() -> str | None:
 
 
 def _powershell(env: dict) -> None:
-    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS], env={**os.environ, **env},
-                   timeout=8, check=True, capture_output=True,
-                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    """Без ожидания: холодный старт PowerShell дольше, чем хук живет до принудительной остановки (около 5 с).
+    Не сработал - ярлыка нет, и следующий старт сессии запустит его снова."""
+    subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS], env={**os.environ, **env},
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200))
 
 
 def _windows(ctx) -> None:
@@ -90,7 +93,7 @@ def _windows(ctx) -> None:
     firma = ctx.tdir / FIRMA
     lnk = ctx.root / LNK
     env = {"L_LNK": str(lnk), "L_TARGET": uv, "L_CWD": str(ctx.root),
-           "L_ARGS": f'run --quiet --offline --script "{ctx.plugin / "scripts/tutor.py"}" panel',
+           "L_ARGS": f'run --quiet --script "{ctx.plugin / "scripts/tutor.py"}" panel',
            "L_ICON": str(ctx.plugin / "assets/dashboard.ico")}
     nuevo = {k: v for k, v in env.items() if k != "L_LNK"}
     viejo = None

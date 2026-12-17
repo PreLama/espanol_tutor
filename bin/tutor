@@ -2,7 +2,8 @@
 # Обертка tutor (5.5): uv без сети, при промахе кеша один повтор с сетью
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 12
 uv=
-for c in "$HOME/.local/bin/uv" "$HOME/.local/bin/uv.exe" /opt/homebrew/bin/uv "$(command -v uv 2>/dev/null)"; do
+# из DASHBOARD.app PATH минимальный: Homebrew на Intel и cargo - явно
+for c in "$HOME/.local/bin/uv" "$HOME/.local/bin/uv.exe" /opt/homebrew/bin/uv /usr/local/bin/uv "$HOME/.cargo/bin/uv" "$(command -v uv 2>/dev/null)"; do
     if [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ]; then uv=$c; break; fi
 done
 if [ -z "$uv" ]; then

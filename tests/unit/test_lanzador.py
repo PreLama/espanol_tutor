@@ -102,7 +102,7 @@ def test_windows_crea_y_no_repite(ctx, tmp_path, win):
     assert len(llamadas) == 1
     e = llamadas[0]
     assert e["L_TARGET"] == str(uv) and e["L_CWD"] == str(c.root) and e["L_ICON"].endswith("dashboard.ico")
-    assert e["L_ARGS"] == f'run --quiet --offline --script "{c.plugin / "scripts/tutor.py"}" panel'
+    assert e["L_ARGS"] == f'run --quiet --script "{c.plugin / "scripts/tutor.py"}" panel'
     assert "L_LNK" not in json.loads((c.tdir / "lanzador.json").read_text(encoding="utf-8"))
     lanzador.asegurar(con_plugin(ctx, tmp_path, "v2"))
     assert len(llamadas) == 2
@@ -121,8 +121,18 @@ def test_windows_ajeno_y_sin_uv(ctx, tmp_path, win, monkeypatch):
 
 def test_windows_powershell_args(monkeypatch):
     visto = {}
-    monkeypatch.setattr(subprocess, "run", lambda a, **kw: visto.update(a=a, **kw))
+    monkeypatch.setattr(subprocess, "Popen", lambda a, **kw: visto.update(a=a, **kw))
     lanzador.powershell_real({"L_LNK": "x"})
     assert visto["a"][:4] == ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
     assert "CreateShortcut($env:L_LNK)" in visto["a"][4] and "WindowStyle=7" in visto["a"][4]
-    assert visto["timeout"] <= 8 and visto["creationflags"] and visto["env"]["L_LNK"] == "x"
+    assert "timeout" not in visto and visto["creationflags"] and visto["env"]["L_LNK"] == "x"   # хук не ждет PowerShell
+
+
+def test_mac_chmod_y_plist_primero(ctx, tmp_path, mac):
+    c = con_plugin(ctx, tmp_path)
+    lanzador.asegurar(c)
+    sh = ctx.root / "DASHBOARD.app/Contents/MacOS/DASHBOARD"
+    sh.chmod(0o644)   # прерванный chmod прошлого раза
+    (ctx.root / "DASHBOARD.app/Contents/Resources/dashboard.icns").unlink()   # и недописанный бандл
+    lanzador.asegurar(c)
+    assert sh.stat().st_mode & 0o777 == 0o755 and (ctx.root / "DASHBOARD.app/Contents/Resources/dashboard.icns").is_file()
