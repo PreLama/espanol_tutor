@@ -5,7 +5,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
-from tutorlib import anki, cli, curriculum, dias, errores, lexico, libros, novedades, perfil, store, temas, vocab
+from tutorlib import anki, cli, curriculum, dias, errores, lanzador, lexico, libros, novedades, perfil, store, temas, vocab
 from tutorlib.codigos import INTERNAL, TutorError, log_failure, log_path
 
 PERFIL_KEYS = ("nombre", "genero", "trato", "nivel", "espanol", "vocab_modo", "objetivos", "trabajo")
@@ -350,6 +350,7 @@ def _orden(aviso, oferta, resume: bool = False) -> str:
 
 def apertura_chat(ctx) -> str:
     """Начало чата в Codex: то же, что дает хук Claude, но без правил - они лежат в AGENTS.md."""
+    lanzador.asegurar(ctx)
     estado_txt, aviso, oferta = _dinamico_seguro(ctx, True)
     return estado_txt + _orden(aviso, oferta)
 
@@ -359,6 +360,7 @@ def hook(ctx, stdin_text: str) -> str:
         source = json.loads(stdin_text).get("source")
     except (ValueError, AttributeError):
         source = None
+    lanzador.asegurar(ctx)
     rules = (ctx.plugin / "rules" / "tutor.md").read_text(encoding="utf-8")
     abre = source in ctx.cfg.APERTURA_SOURCES
     estado_txt, aviso, oferta = _dinamico_seguro(ctx, abre)

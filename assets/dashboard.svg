@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#15151a"/>
+  <rect x="64.5" y="64.5" width="895" height="895" rx="199.5" fill="none" stroke="#26262c" stroke-width="8"/>
+  <circle cx="512" cy="512" r="290" fill="none" stroke="#3b3b47" stroke-width="72"/>
+  <circle cx="512" cy="512" r="290" fill="none" stroke="#6b8afd" stroke-width="72"
+          stroke-dasharray="1366 1822" transform="rotate(-90 512 512)"/>
+  <text x="512" y="512" dy="0.35em" text-anchor="middle" font-family="-apple-system, Helvetica Neue, Helvetica, Arial, sans-serif"
+        font-weight="700" font-size="300" fill="#e8e8ea">ñ</text>
+</svg>

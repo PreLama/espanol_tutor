@@ -46,6 +46,13 @@ def sin_servidor(monkeypatch):   # tutor panel в тестах не подним
 
 
 @pytest.fixture(autouse=True)
+def sin_powershell(monkeypatch):   # ярлык DASHBOARD в Windows создает PowerShell: из тестов он не запускается
+    from tutorlib import lanzador
+    lanzador.powershell_real = getattr(lanzador, "powershell_real", lanzador._powershell)
+    monkeypatch.setattr(lanzador, "_powershell", lambda env: pytest.fail("powershell: " + env["L_LNK"]))
+
+
+@pytest.fixture(autouse=True)
 def sin_red(monkeypatch):   # проверка обновления в хуке не ходит на GitHub из тестов
     from tutorlib import novedades
     monkeypatch.setattr(novedades, "bajar_sha", lambda repo, ref, timeout: None)
