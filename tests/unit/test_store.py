@@ -655,8 +655,8 @@ def test_paso_de_esquema_un_premig(ctx, monkeypatch):   # шаг PASOS (этап
     assert store.load(ctx).vocab["palabras"][0]["paso"] == 1
     store.write_cycle(ctx, lambda d: None)
     assert escritas == [1] and filas(ctx, "SELECT v FROM meta WHERE k = 'schema'") == [("2",)]
-    [premig2] = [n for n in snaps(ctx) if n.endswith("-premig")]
-    assert premig2 != premig and (ctx.tdir / "backups" / premig2 / "vocab.db").exists()
+    premig_, premig2 = [n for n in snaps(ctx) if n.endswith("-premig")]   # снимок с vocab.json остается рядом с новым
+    assert premig_ == premig and premig2 != premig and (ctx.tdir / "backups" / premig2 / "vocab.db").exists()
 
 
 def test_fallo_de_la_base_no_toca_errores_ni_state(ctx, monkeypatch):   # база - первый шаг: повтор не задвоит ошибки
@@ -717,3 +717,14 @@ def test_lectura_durante_la_migracion(ctx, monkeypatch):   # читатель б
         return True if p.name == "vocab.json" else real(p)
     monkeypatch.setattr(Path, "exists", exists)
     assert store.load(ctx).vocab["next_id"] == 1 and len(vistos) == 2
+
+
+def test_premig_con_vocab_json_no_se_vacia(ctx):
+    seed(ctx)
+    store.snapshot(ctx, premig=True)
+    (ctx.tdir / "backups/20261211T100000Z-premig/vocab.json").write_text("{}")   # снимок до переноса в базу
+    at(ctx, 1)
+    store.snapshot(ctx, premig=True)   # следующий шаг схемы
+    at(ctx, 2)
+    store.snapshot(ctx, premig=True)
+    assert [n for n in snaps(ctx) if n.endswith("-premig")] == ["20261211T100000Z-premig", "20261211T120000Z-premig"]

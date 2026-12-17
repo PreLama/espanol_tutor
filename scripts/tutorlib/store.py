@@ -404,7 +404,8 @@ def snapshot(ctx: Ctx, premig: bool = False) -> Path:
     _replace(tmp, final)   # Windows: свежую копию держит антивирус - те же повторы, что у файлов
     if premig:
         for old in _snaps(ctx):
-            if old.name.endswith(PREMIG) and old != final:
+            # снимок с исходным vocab.json - единственная копия словаря до базы: следующий шаг схемы его не вытесняет
+            if old.name.endswith(PREMIG) and old != final and not (old / _paths(ctx)[1].name).exists():
                 shutil.rmtree(old, ignore_errors=True)
     return final
 
