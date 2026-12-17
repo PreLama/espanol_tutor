@@ -27,12 +27,20 @@ FIELDS = ("es", "ru", "ejemplo", "fuente")
 TAG = "tutor"
 PREFIJO_UNIDAD = "unidad_"
 PLANTILLA = {"Name": "es-ru", "Front": "{{es}}", "Back": "{{FrontSide}}<hr id=answer>{{ru}}<br>{{ejemplo}}"}
+# карточка RU-ES с вводом: Anki создает ее, только когда лицо не пустое, то есть когда prod заполнено (произведение открыто);
+# ejemplo только на обороте: completar вписывает в него ответ
+PROD = "prod"
+PLANTILLA_RUES = {"Name": "ru-es", "Front": "{{#prod}}{{ru}}<br><br>{{type:es}}{{/prod}}",
+                  "Back": "{{ru}}<hr id=answer>{{type:es}}<br>{{ejemplo}}"}
+SIN_RUES = ("в Anki не добавилась карточка RU-ES (ввод слова по-испански): обнови AnkiConnect "
+            "(Инструменты - Дополнения - Проверить обновления) и перезапусти Anki")
 # формы глаголов (разбор 2026-12-14): первое поле - ключ, иначе fui ser и fui ir склеились бы как дубли
 MODEL_FORMA = "Espanol tutor verbo"
 FIELDS_FORMA = ("clave", "etiqueta", "frase", "forma", "nota", "fuente")
 PLANTILLA_FORMA = {"Name": "forma", "Front": "{{frase}}<br><br>{{etiqueta}}",
                    "Back": "{{FrontSide}}<hr id=answer>{{forma}}<br>{{nota}}"}
-MODELOS = ((MODEL, FIELDS, PLANTILLA), (MODEL_FORMA, FIELDS_FORMA, PLANTILLA_FORMA))
+MODELOS = ((MODEL, (*FIELDS, PROD), (PLANTILLA, PLANTILLA_RUES)), (MODEL_FORMA, FIELDS_FORMA, (PLANTILLA_FORMA,)))
+EASE = {1: "fallo", 2: "pista", 3: "ok", 4: "facil"}   # кнопки Anki: Снова, Трудно, Хорошо, Легко
 FALLOS_SEGUIDOS = 3   # столько слов подряд не нашлись поиском - остальные пропавшие не ищем: их заметки удалены
 OTRA_MIN = 2          # меньше двух слов пропажа ничего не говорит о коллекции
 FORMA_RARA = (TypeError, KeyError, AttributeError, ValueError, IndexError)   # ответ AnkiConnect не той формы
@@ -165,8 +173,26 @@ def check_perfil(ctx, d, timeout, pgrep=True) -> str:
     return name
 
 
-def ensure_ready(ctx, d) -> set[str]:
-    """Колода и тип заметок на месте; возвращает имена колод - _enviar не спрашивает их второй раз."""
+def _mejorar(ctx, nombres: list[str]) -> str | None:
+    """Старый тип заметки слова получает поле prod и шаблон ru-es; шаблоны ученика не переписываются.
+    Нет нужного действия в AnkiConnect - строка для ученика, слова отправляются без RU-ES."""
+    t = ctx.cfg.ANKI_TIMEOUT_S
+    try:
+        if PROD not in nombres:
+            ctx.anki.call("modelFieldAdd", t, modelName=MODEL, fieldName=PROD, index=len(nombres))
+        if PLANTILLA_RUES["Name"] not in (ctx.anki.call("modelTemplates", t, modelName=MODEL) or {}):
+            ctx.anki.call("modelTemplateAdd", t, modelName=MODEL, template=PLANTILLA_RUES)
+    except AnkiError as e:
+        if e.kind != "accion":
+            raise
+        _log(ctx, e)
+        return SIN_RUES
+    return None
+
+
+def ensure_ready(ctx, d, avisos: list[str] | None = None) -> set[str]:
+    """Колода и тип заметок на месте; возвращает имена колод - _enviar не спрашивает их второй раз.
+    avisos получает SIN_RUES, если тип заметки не обновился: тогда поле prod не отправляется."""
     t = ctx.cfg.ANKI_TIMEOUT_S
     check_acceso(ctx, t)
     name = check_perfil(ctx, d, t)
@@ -177,14 +203,16 @@ def ensure_ready(ctx, d) -> set[str]:
         ctx.anki.call("createDeck", t, deck=_mazo(d))
         mazos.add(_mazo(d))
     tipos = ctx.anki.call("modelNames", t)
-    for modelo, fields, plantilla in MODELOS:
+    for modelo, fields, plantillas in MODELOS:
         if modelo not in tipos:
-            ctx.anki.call("createModel", t, modelName=modelo, inOrderFields=list(fields), cardTemplates=[plantilla])
-        else:
-            nombres = ctx.anki.call("modelFieldNames", t, modelName=modelo)
-            # первое поле Anki берет для проверки дублей: es (clave) должно остаться первым
-            if not set(fields) <= set(nombres) or nombres[0] != fields[0]:
-                raise AnkiError("accion", "campos" if modelo == MODEL else "campos_forma")
+            ctx.anki.call("createModel", t, modelName=modelo, inOrderFields=list(fields), cardTemplates=list(plantillas))
+            continue
+        nombres = ctx.anki.call("modelFieldNames", t, modelName=modelo)
+        # первое поле Anki берет для проверки дублей: es (clave) должно остаться первым; prod дописывает _mejorar
+        if not set(fields) - {PROD} <= set(nombres) or nombres[0] != fields[0]:
+            raise AnkiError("accion", "campos" if modelo == MODEL else "campos_forma")
+        if modelo == MODEL and (aviso := _mejorar(ctx, nombres)) and avisos is not None:
+            avisos.append(aviso)
     return mazos
 
 
@@ -192,13 +220,15 @@ def modelo(p: dict) -> str:
     return MODEL_FORMA if p.get("forma") else MODEL
 
 
-def campos(p: dict) -> dict[str, str]:
+def campos(p: dict, prod: bool = True) -> dict[str, str]:
+    """Поля заметки; prod - только у слова с открытым произведением: у прочих отпечаток прежний, правки ученика целы."""
     e = html.escape
     if f := p.get("forma"):
         return {"clave": e(textin.clave_forma(f)), "etiqueta": e(p["ru"][0]), "frase": e(p["ejemplos"][0]), "forma": e(p["es"]),
                 "nota": e(f.get("nota") or ""), "fuente": e(p.get("fuente") or "")}
     return {"es": e(p["es"]), "ru": e(", ".join(p["ru"])),
-            "ejemplo": e(textin.completar(p["ejemplos"][0], p["es"])) if p.get("ejemplos") else "", "fuente": e(p.get("fuente") or "")}
+            "ejemplo": e(textin.completar(p["ejemplos"][0], p["es"])) if p.get("ejemplos") else "", "fuente": e(p.get("fuente") or ""),
+            **({PROD: "1"} if prod and p.get("prod_abierta") else {})}
 
 
 def termino(campo: str, valor: str) -> str:
@@ -262,7 +292,7 @@ def _tags(p: dict) -> list[str]:
     return [t for t in p.get("tags") or [] if t in lexico.CERRADAS]
 
 
-def _enviar(ctx, d, mazos: set[str]) -> tuple[int, int]:
+def _enviar(ctx, d, mazos: set[str], prod: bool = True) -> tuple[int, int]:
     """Отправлено и оставлено: Anki назвал слово дублем, а поиск его заметку не нашел."""
     t = ctx.cfg.ANKI_TIMEOUT_S
     base = _tags_base(d)
@@ -281,7 +311,7 @@ def _enviar(ctx, d, mazos: set[str]) -> tuple[int, int]:
             if destino not in mazos:   # подколода появляется, только когда в нее приходит слово
                 ctx.anki.call("createDeck", t, deck=destino)
                 mazos.add(destino)
-            quiere = campos(p)
+            quiere = campos(p, prod)
             try:
                 nid = ctx.anki.call("addNote", t, note={"deckName": destino, "modelName": modelo(p),
                                                         "fields": quiere, "tags": base + _tags(p)})
@@ -302,7 +332,7 @@ def _enviar(ctx, d, mazos: set[str]) -> tuple[int, int]:
     return n, sin_nota
 
 
-def _sincronizar(ctx, d, conocidas: dict | None = None) -> int:
+def _sincronizar(ctx, d, conocidas: dict | None = None, prod: bool = True) -> int:
     """Подколода и теги уже отправленных слов - по теме и тегам репетитора; забывания (lapses) - в словарь.
     conocidas: notesInfo по id, уже полученные вызывающим."""
     t = ctx.cfg.ANKI_TIMEOUT_S
@@ -334,9 +364,13 @@ def _sincronizar(ctx, d, conocidas: dict | None = None) -> int:
             lapsos[p["id"]] = max((c.get("lapses") or 0 for c in mis), default=0)
             # слово изменилось у репетитора (новый перевод, пример) - поля заметки догоняют; правку ученика в Anki
             # при неизменном слове не трогаем: сравниваем с отпечатком того, что отправили в прошлый раз
-            quiere_c = campos(p)
+            quiere_c = campos(p, prod)
             huella = _huella(quiere_c)
             if p.get("anki_huella") != huella:
+                # открылось произведение при прежнем слове: уходит одно поле prod, правки ученика в остальных целы
+                base = {k: v for k, v in quiere_c.items() if k != PROD}
+                if PROD in quiere_c and p.get("anki_huella") == _huella(base):
+                    quiere_c = {PROD: quiere_c[PROD]}
                 if any((n.get("fields", {}).get(k) or {}).get("value") != v for k, v in quiere_c.items()):
                     ctx.anki.call("updateNoteFields", t, note={"id": n["noteId"], "fields": quiere_c})
                 huellas[p["id"]] = huella
@@ -380,17 +414,18 @@ def send_pending(ctx, siempre: bool = False) -> list[str]:
     # anki_cambio - слово правили в панели: заметку надо догнать, даже если новых слов нет
     if not _anki(d) or not (siempre or pendientes(d.vocab) or any(p.get("anki_cambio") for p in d.vocab["palabras"])):
         return []
+    avisos: list[str] = []
     try:
-        mazos = ensure_ready(ctx, d)
-        n, sin_nota = _enviar(ctx, store.load(ctx), mazos)
-        movidas = _sincronizar(ctx, store.load(ctx))
+        mazos = ensure_ready(ctx, d, avisos)
+        n, sin_nota = _enviar(ctx, store.load(ctx), mazos, not avisos)
+        movidas = _sincronizar(ctx, store.load(ctx), prod=not avisos)
     except AnkiError as e:
         _log(ctx, e)
         return [linea(e, "слова отправятся в Anki позже" if pendientes(d.vocab) else "Anki закрыта: данные из нее обновятся позже")]
     except Exception as e:  # занятый замок или нестандартный ответ: урок уже записан, код остается 0
         _log(ctx, e)
         return ["слова отправятся в Anki позже"]
-    return _cuenta(n, sin_nota) + ([f"в Anki карточек перенесено в подколоды по темам: {movidas}"] if movidas else [])
+    return avisos + _cuenta(n, sin_nota) + ([f"в Anki карточек перенесено в подколоды по темам: {movidas}"] if movidas else [])
 
 
 def _olvidar_notas(x) -> None:
@@ -407,9 +442,10 @@ def repasar(ctx, reenviar: bool = False) -> str:
         store.write_cycle(ctx, _olvidar_notas)
         d = store.load(ctx)
     t = ctx.cfg.ANKI_TIMEOUT_S
+    avisos: list[str] = []
     try:
-        mazos = ensure_ready(ctx, d)
-        n, sin_nota = _enviar(ctx, store.load(ctx), mazos)
+        mazos = ensure_ready(ctx, d, avisos)
+        n, sin_nota = _enviar(ctx, store.load(ctx), mazos, not avisos)
         d = store.load(ctx)
         words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
         infos = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
@@ -432,7 +468,7 @@ def repasar(ctx, reenviar: bool = False) -> str:
                     p["anki_id"], p["anki_borrada"] = fixes[p["id"]]
         if fixes:
             store.write_cycle(ctx, mutate)
-        _sincronizar(ctx, store.load(ctx), conocidas)
+        _sincronizar(ctx, store.load(ctx), conocidas, not avisos)
         ctx.anki.call("guiDeckReview", t, name=_mazo(d))
     except AnkiError as e:
         _log(ctx, e)
@@ -443,32 +479,147 @@ def repasar(ctx, reenviar: bool = False) -> str:
         _log(ctx, e)
         return linea(AnkiError("accion"), "")
     return "\n".join([f"открыл повторение колоды {_mazo(d)} в Anki" + (f", отправлено слов: {n}" if n else ""),
-                      *_cuenta(0, sin_nota)])
+                      *_cuenta(0, sin_nota), *avisos])
+
+
+def _leer(ctx, d, historia: bool = True) -> tuple[list[tuple[dict, list[dict]]], dict]:
+    """Слова с карточками в Anki: [(слово, cardsInfo его карточек)] и ответы getReviewsOfCards по id карточки (строкой)."""
+    t = ctx.cfg.ANKI_TIMEOUT_S
+    words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
+    notas = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
+    cards = [c for n in notas if n for c in n.get("cards") or []]
+    if not cards:
+        return [], {}
+    info = {c["cardId"]: c for c in ctx.anki.call("cardsInfo", t, cards=cards) or [] if c}
+    hist = (ctx.anki.call("getReviewsOfCards", t, cards=cards) or {}) if historia else {}
+    pares = [(p, [info[c] for c in (n or {}).get("cards") or [] if c in info]) for p, n in zip(words, notas, strict=True)]
+    return [x for x in pares if x[1]], hist
+
+
+def _tarjeta(p: dict, c: dict) -> str | None:
+    """Карточка репетитора по карточке Anki: у формы одна (prod), у слова es-ru - rec, ru-es - prod."""
+    if p.get("forma"):
+        return "prod"
+    # shortcut: шаблон по номеру ord (0 - es-ru, 1 - ru-es, в порядке, как их ставит репетитор); свой шаблон ученика
+    # перед ru-es их спутает - тогда сверять имена из modelTemplates
+    return {0: "rec", 1: "prod"}.get(c.get("ord", 0))
+
+
+def _datos(pares, historia: dict) -> list[tuple[int, str, int, list[dict]]]:
+    """(id слова, карточка, интервал Anki в днях, ответы) - простые данные: читаются до замка, применяются под ним."""
+    return [(p["id"], tj, c.get("interval") or 0, historia.get(str(c["cardId"])) or [])
+            for p, mis in pares for c in mis if (tj := _tarjeta(p, c))]
+
+
+def _util(e: dict) -> bool:
+    """Ответ, который идет в FSRS: кнопка 1-4 (ease) в изучении, повторе или переучивании (type 0, 1, 2).
+    Не идут: ease 0, type 3 (фильтрованная колода без переноса), 4 (ручной: setDueDate, сброс), 5 (перенос)."""
+    return e.get("ease") in EASE and e.get("type", 0) in (0, 1, 2)
+
+
+def importar(vocab: dict, datos, ctx, programar: bool) -> dict[str, int]:
+    """Ответы Anki - строки журнала src=anki с ключом anki:<id ответа>: повторный импорт их не удваивает.
+
+    В FSRS идет первая оценка карточки за день, остальные - practica, как в панели. Карточка, по которой есть ответы,
+    прогоняется по всему своему журналу (панель и Anki вместе): строкам из Anki - rr перед ответом, узнаванию - открытие RU-ES.
+    programar (возврат в панель): прогон становится состоянием FSRS, если в журнале есть оценки новее состояния;
+    карточка без оценок и без состояния - по интервалу Anki. Иначе (режим anki) FSRS не трогается: расписание ведет Anki."""
+    from tutorlib import memoria
+    por_id = {p["id"]: p for p in vocab["palabras"]}
+    datos = [x for x in datos if x[0] in por_id]
+    cartas: dict[int, dict[str, int]] = {}
+    for pid, tj, ivl, _ in datos:
+        cartas.setdefault(pid, {})[tj] = ivl
+    claves = {r["clave"] for r in vocab["repasos"] if r.get("clave")}
+    hechos = {(r["palabra"], memoria.de_fila(r, por_id[r["palabra"]]), memoria._dia(r, ctx))
+              for r in memoria.vivas(vocab["repasos"]) if r["palabra"] in cartas and memoria._calificada(r)}
+    n = {"palabras": len(cartas), "historia": 0, "aprox": 0, "omitidas": 0, "filas": 0, "abiertas": 0}
+    nuevas: set[int] = set()
+    for pid, tj, _, revlog in datos:
+        for e in sorted(revlog, key=lambda e: e["id"]):
+            if not _util(e):
+                n["omitidas"] += 1
+                continue
+            clave = f"anki:{e['id']}"
+            if clave in claves:
+                continue
+            cuando = datetime.fromtimestamp(e["id"] / 1000, timezone.utc)
+            r = EASE[e["ease"]]
+            fila = {"t": dias.utc_iso(cuando), "palabra": pid, "tarjeta": tj, "r": r, "rating": memoria.RATING[r].name.lower(),
+                    "src": "anki", "clave": clave}
+            k = (pid, tj, dias.local_day(cuando, ctx.tz, ctx.cfg.DAY_START_H))
+            if k in hechos:
+                fila["practica"] = True
+            hechos.add(k)
+            claves.add(clave)
+            vocab["repasos"].append(fila)
+            nuevas.add(pid)
+            n["filas"] += 1
+    por = memoria.por_palabra([r for r in vocab["repasos"] if r["palabra"] in cartas])
+
+    def abrir(p):
+        p["prod_abierta"] = True
+        n["abiertas"] += 1
+        if not programar:
+            p["anki_cambio"] = True   # заметка получит prod при следующей сверке, Anki создаст карточку ru-es
+    for pid, tjs in cartas.items():
+        if not (programar or pid in nuevas):
+            continue
+        p = por_id[pid]
+        if "prod" in tjs and not memoria.abierta(p):   # на RU-ES в Anki уже отвечали
+            abrir(p)
+        for tj in ("rec", "prod"):
+            if tj not in tjs:
+                continue
+            card, dias_ = memoria.reconstruir(p, tj, por.get(pid, []), ctx)
+            if tj == "rec" and card and not memoria.abierta(p) and memoria.abre_prod(card["stability"], len(dias_)):
+                abrir(p)
+            if not programar:
+                continue
+            c = p.get(memoria.CAMPO[tj])
+            if card and (not (c or {}).get("last_review")
+                         or dias.parse_iso(card["last_review"]) > dias.parse_iso(c["last_review"])):
+                p[memoria.CAMPO[tj]] = card
+                n["historia"] += 1
+            elif card is None and c is None and tjs[tj] > 0:
+                p[memoria.CAMPO[tj]] = memoria.aproximar(pid, tjs[tj], ctx.clock())
+                n["aprox"] += 1
+                dias_ = {dias.today(ctx)}
+            else:
+                continue
+            if not p.get("primer_repaso"):
+                p["primer_repaso"] = min(dias_).isoformat()
+    return n
+
+
+def _al_diario(ctx, d, pares, historia) -> None:
+    """Режим anki: новые ответы из Anki - в журнал репетитора; сбой записи не мешает ответу команды."""
+    datos = _datos(pares, historia)
+    claves = {r["clave"] for r in d.vocab["repasos"] if r.get("clave")}
+    if not any(_util(e) and f"anki:{e['id']}" not in claves for *_, revlog in datos for e in revlog):
+        return
+    try:
+        store.write_cycle(ctx, lambda x: importar(x.vocab, datos, ctx, programar=False) if _anki(x) else None)
+    except TutorError as e:
+        _log(ctx, e)
 
 
 def repaso(ctx) -> str:
-    """Что ученик ответил в Anki сегодня, какие слова идут хуже и лучше; только чтение."""
+    """Что ученик ответил в Anki сегодня, какие слова идут хуже и лучше; новые ответы дописываются в журнал."""
     d = store.load(ctx)
     if not _anki(d):
         raise TutorError(BAD_CALL, "словарь ведется в чате: вместо anki repaso вызови tutor estado")
     t, cfg = ctx.cfg.ANKI_TIMEOUT_S, ctx.cfg
     hoy = dias.today(ctx)
     desde = hoy - timedelta(days=cfg.ERRORS_DAYS - 1)
-    words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
     hoy_n, hoy_mal, malas, buenas = 0, [], [], []
     try:
         check_acceso(ctx, t)
         check_perfil(ctx, d, t)
-        notas = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
-        cards = [c for n in notas if n for c in n.get("cards") or []]
-        if not cards:
+        pares, historia = _leer(ctx, d)
+        if not pares:
             return "в Anki не нашлось карточек твоих слов"
-        info = {c["cardId"]: c for c in ctx.anki.call("cardsInfo", t, cards=cards) if c}
-        historia = ctx.anki.call("getReviewsOfCards", t, cards=cards)
-        for p, n in zip(words, notas, strict=True):
-            mis = [info[c] for c in (n or {}).get("cards") or [] if c in info]
-            if not mis:
-                continue
+        for p, mis in pares:
             # ease 0 - перенос карточки вручную, а не ответ
             res = [(dias.local_day(datetime.fromtimestamp(r["id"] / 1000, timezone.utc), ctx.tz, cfg.DAY_START_H), r["ease"])
                    for c in mis for r in historia.get(str(c["cardId"])) or [] if r["ease"]]
@@ -489,6 +640,7 @@ def repaso(ctx) -> str:
     except FORMA_RARA as e:
         _log(ctx, e)
         return linea(AnkiError("accion"), "")
+    _al_diario(ctx, d, pares, historia)
 
     def lista(xs) -> str:
         return "; ".join(x[-1] for x in sorted(xs)[:cfg.REPASO_MAX]) or "-"
@@ -517,13 +669,46 @@ def poll_due(ctx, d, timeout) -> int | None:
         return None
 
 
-def precheck_switch(ctx) -> None:
+def precheck_switch(ctx, leer: bool = False) -> list | None:
+    """Anki открыта со своим профилем, иначе отказ смены режима: ничего не меняется.
+    leer - возврат в панель: заодно карточки и ответы из Anki (до замка: под ним Anki не вызывается)."""
     t = ctx.cfg.ANKI_TIMEOUT_S
     try:
+        d = store.load(ctx)
         check_acceso(ctx, t)
-        check_perfil(ctx, store.load(ctx), t)
+        check_perfil(ctx, d, t)
+        return _datos(*_leer(ctx, d)) if leer else None
     except AnkiError as e:
         raise TutorError(REFUSED, linea(e, "открой Anki и попроси переключить снова")) from None
+    except FORMA_RARA as e:
+        _log(ctx, e)
+        raise TutorError(REFUSED, linea(AnkiError("accion"), "")) from None
+
+
+def exportar(ctx) -> list[str]:
+    """Переход в Anki: сроки карточек из панели - в Anki, карта в карту (rec - es-ru, prod - ru-es и форма).
+    setDueDate «N!» - срок через N дней и интервал N. Только при смене режима: обычная сверка расписание Anki не трогает."""
+    from tutorlib import memoria
+    d = store.load(ctx)
+    hoy = dias.today(ctx)
+    grupos: dict[str, list[int]] = {}
+    try:
+        pares, _ = _leer(ctx, d, historia=False)
+        for p, mis in pares:
+            for c in mis:
+                e = (tj := _tarjeta(p, c)) and p.get(memoria.CAMPO[tj])
+                if e:
+                    n = max(0, (dias.local_day(dias.parse_iso(e["due"]), ctx.tz, ctx.cfg.DAY_START_H) - hoy).days)
+                    grupos.setdefault(f"{n}!", []).append(c["cardId"])
+        for cuando, ids in grupos.items():
+            ctx.anki.call("setDueDate", ctx.cfg.ANKI_TIMEOUT_S, cards=ids, days=cuando)
+    except (AnkiError, *FORMA_RARA) as e:
+        _log(ctx, e)
+        # shortcut: сбой посреди смены режима не повторяется - карточки без срока Anki покажет новыми; повтор - отдельной командой
+        return ["сроки карточек из панели в Anki не перенеслись: " + linea(e if isinstance(e, AnkiError) else AnkiError("accion"),
+                                                                             "Anki закрылась")]
+    n = sum(map(len, grupos.values()))
+    return [f"в Anki перенесены сроки карточек из панели: {n}"] if n else []
 
 
 def delete_note(ctx, note_id: int, es: str) -> str | None:
@@ -536,10 +721,11 @@ def delete_note(ctx, note_id: int, es: str) -> str | None:
     return None
 
 
-def volver_a_builtin(vocab, t: str) -> None:
-    from tutorlib import memoria   # здесь: memoria тянет fsrs, который нужен не каждой команде anki
-    for p in vocab["palabras"]:
-        memoria.reiniciar(vocab, p, t)
+def volver_a_builtin(vocab, datos, ctx) -> str:
+    """Возврат в панель под замком: история и расписание из Anki (datos от precheck_switch) - в журнал и FSRS."""
+    n = importar(vocab, datos, ctx, programar=True)
+    return (f"из Anki перенесено слов: {n['palabras']}; карточек с историей ответов: {n['historia']}, "
+            f"по интервалу Anki без истории: {n['aprox']}; записей Anki без оценки пропущено: {n['omitidas']}")
 
 
 def cmd_repasar(ctx, args, _stdin):
@@ -553,7 +739,14 @@ def cmd_repaso(ctx, _args, _stdin):
 
 
 def cmd_actualizar(ctx, _args, _stdin):
-    print("\n".join(send_pending(ctx, siempre=True) or ["данные из Anki обновлены"]), file=ctx.out)
+    out = send_pending(ctx, siempre=True)
+    d = store.load(ctx)
+    if _anki(d):
+        try:
+            _al_diario(ctx, d, *_leer(ctx, d))
+        except (AnkiError, *FORMA_RARA) as e:   # строку о сбое уже дала send_pending
+            _log(ctx, e)
+    print("\n".join(out or ["данные из Anki обновлены"]), file=ctx.out)
     return 0
 
 

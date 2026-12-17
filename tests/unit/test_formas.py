@@ -164,9 +164,11 @@ def test_anki_duplicado_se_ata_por_clave(run, ctx, fake_anki):
     assert formas(ctx)[0]["anki_id"] == nid and len(fake_anki.notas) == 1
 
 
-def test_volver_a_builtin_forma_sigue_ru_es(run, ctx):
+def test_volver_a_builtin_forma_sigue_ru_es(run, ctx, fake_anki):   # ответ на форму в Anki - карточка произведения
+    sembrar(ctx, **A)
     clase(run, TUV)
-    run("vocab", "review", "1", "ok")
-    store.write_cycle(ctx, lambda d: anki.volver_a_builtin(d.vocab, "2026-12-11T10:00:00Z"))
     f = formas(ctx)[0]
-    assert (f["fsrs_prod"], f["prod_abierta"], memoria.tarjetas(f)) == (None, True, ("prod",))
+    next(c for c in fake_anki.tarjetas if c["nota"] == f["anki_id"])["reviews"] = [{"id": 1_765_000_000_000, "ease": 3, "type": 0}]
+    assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
+    f = formas(ctx)[0]
+    assert (f["fsrs"], f["prod_abierta"], memoria.tarjetas(f)) == (None, True, ("prod",)) and f["fsrs_prod"]["stability"]

@@ -158,17 +158,17 @@ def test_primer_envio_perfil_mazo_tipo(ctx, fake_anki):
     assert fake_anki.params("createDeck") == {"deck": "Espanol"}
     cms = [c["params"] for c, _ in fake_anki.calls if c["action"] == "createModel"]
     assert [(cm["modelName"], cm["inOrderFields"], len(cm["cardTemplates"])) for cm in cms] == \
-        [(MODEL, list(FIELDS), 1), (anki.MODEL_FORMA, list(anki.FIELDS_FORMA), 1)]
+        [(MODEL, [*FIELDS, "prod"], 2), (anki.MODEL_FORMA, list(anki.FIELDS_FORMA), 1)]
     n = len(fake_anki.calls)
     anki.ensure_ready(ctx, store.load(ctx))
     assert not {"createDeck", "createModel"} & set(fake_anki.acciones()[n:])
     assert {t for _, t in fake_anki.calls} == {ctx.cfg.ANKI_TIMEOUT_S}
 def test_tipo_existente_no_se_toca(ctx, fake_anki):
     sembrar(ctx, vocab_modo="anki", anki_perfil="Usuario 1")
-    fake_anki.modelos = {MODEL: [*FIELDS, "extra"], anki.MODEL_FORMA: list(anki.FIELDS_FORMA)}
+    fake_anki.modelos = {MODEL: [*FIELDS, "prod", "extra"], anki.MODEL_FORMA: list(anki.FIELDS_FORMA)}
     anki.ensure_ready(ctx, store.load(ctx))
     assert set(fake_anki.acciones()) == {"requestPermission", "getActiveProfile",
-                                         "deckNames", "modelNames", "modelFieldNames"}
+                                         "deckNames", "modelNames", "modelFieldNames", "modelTemplates"}
     fake_anki.modelos = {MODEL: ["Front", "Back"]}
     with pytest.raises(AnkiError) as e:
         anki.ensure_ready(ctx, store.load(ctx))

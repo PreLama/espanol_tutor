@@ -76,11 +76,8 @@ def sin_marcar(p: dict) -> bool:
 
 
 def dificiles(d, limite: int = Config.LAPSOS_DIFICIL) -> list[dict]:   # limite - только для режима anki; передается ctx.cfg.LAPSOS_DIFICIL
-    """Anki: забыто limite раз и больше. Свои карточки: слабые по memoria.analisis_palabra, пиявки первыми."""
-    if store.is_anki(d.state["perfil"]):
-        n = {p["id"]: p.get("anki_lapsos") or 0 for p in d.vocab["palabras"]}
-        out = [p for p in d.vocab["palabras"] if n.get(p["id"], 0) >= limite]
-        return sorted(out, key=lambda p: (-n[p["id"]], textin.dup_key(p["es"])[0]))
+    """Слабые по memoria.analisis_palabra (в режиме anki - по ответам из Anki в журнале), пиявки первыми;
+    в режиме anki еще и забытые в Anki limite раз и больше."""
     por = memoria.por_palabra(d.vocab["repasos"])
     ahora = datetime.now(timezone.utc)   # слабость от часов не зависит, ahora нужен только для rr сейчас
     pv = {}
@@ -89,8 +86,9 @@ def dificiles(d, limite: int = Config.LAPSOS_DIFICIL) -> list[dict]:   # limite 
             a = memoria.analisis_palabra(p, por[p["id"]], ahora)
             if "debil" in a["tags"]:
                 pv[p["id"]] = min(c["p"] for c in a["tarjetas"].values())
-    out = [p for p in d.vocab["palabras"] if p["id"] in pv]
-    return sorted(out, key=lambda p: (pv[p["id"]], textin.dup_key(p["es"])[0]))
+    n = {p["id"]: p.get("anki_lapsos") or 0 for p in d.vocab["palabras"]} if store.is_anki(d.state["perfil"]) else {}
+    out = [p for p in d.vocab["palabras"] if p["id"] in pv or n.get(p["id"], 0) >= limite]
+    return sorted(out, key=lambda p: (pv.get(p["id"], 1.0), -n.get(p["id"], 0), textin.dup_key(p["es"])[0]))
 
 
 ETIQUETA_MAX = 60

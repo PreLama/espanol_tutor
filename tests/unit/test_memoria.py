@@ -208,13 +208,21 @@ def test_deshacer(poner_palabras, run, ctx, tdir):
     assert e.value.code == 11 and arbol(tdir, SIN_LOG) == antes
 
 
-def test_deshacer_tras_volver_de_anki(poner_palabras, run, ctx):   # старое состояние не вернется поверх нового расписания
+def test_deshacer_tras_volver_de_anki(poner_palabras, run, ctx, fake_anki):   # старое состояние не вернется поверх ответа из Anki
     poner_palabras(B)
+    hora(ctx, H - timedelta(days=3))
     run("vocab", "review", "1", "ok")
-    store.write_cycle(ctx, lambda d: anki.volver_a_builtin(d.vocab, "2026-12-11T10:00:00Z"))
+    hora(ctx, H)
+    nid = fake_anki.add_nota({"es": "el billete"})
+    fake_anki.tarjetas[-1]["reviews"] = [{"id": int((H - timedelta(days=1)).timestamp()) * 1000, "ease": 3, "type": 1}]
+    store.write_cycle(ctx, lambda d: (d.vocab["palabras"][0].update(anki_id=nid),
+                                      d.state["perfil"].update(vocab_modo="anki", anki_perfil="Usuario 1")))
+    assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
+    despues = palabra(ctx)["fsrs"]
+    assert despues["last_review"].startswith("2026-12-10")
     with pytest.raises(TutorError) as e:
         store.write_cycle(ctx, lambda d: memoria.deshacer(d, 1, ctx))
-    assert e.value.code == 11 and palabra(ctx)["fsrs"] is None
+    assert e.value.code == 11 and palabra(ctx)["fsrs"] == despues
 
 
 def test_deshacer_y_repetir_en_el_mismo_segundo():   # гасится только прежняя строка, новая с тем же t остается
@@ -360,13 +368,17 @@ def test_dias_activos_sin_servicio(poner_palabras, ctx):   # отмена и г�
     assert {"2026-12-07", "2026-12-08"} <= dias_ and not {"2026-12-05", "2026-12-06"} & dias_
 
 
-def test_reinicio_es_frontera(poner_palabras, run, ctx, tdir):   # anki и обратно в тот же день: оценка после возврата идет в FSRS
+def test_reinicio_es_frontera(poner_palabras, run, ctx, tdir):   # граница reinicio старого возврата из Anki: оценка после нее идет в FSRS
     poner_palabras(B)
     run("vocab", "review", "1", "ok")
     store.write_cycle(ctx, lambda d: d.vocab["repasos"].extend(
         fila(f"2026-12-0{i}T10:00:00Z", 1, "fallo", tarjeta="rec", antes={}, rr=0.99) for i in range(1, 6)))
     assert [p["es"] for p in lexico.dificiles(store.load(ctx))] == ["el billete"]
-    store.write_cycle(ctx, lambda d: anki.volver_a_builtin(d.vocab, "2026-12-11T10:00:00Z"))
+
+    def reinicio(d):   # так возврат из Anki обнулял расписание до переноса истории; такие журналы остаются у учеников
+        d.vocab["palabras"][0].update(fsrs=None, fsrs_prod=None, prod_abierta=False, primer_repaso=None)
+        d.vocab["repasos"].append(fila("2026-12-11T10:00:00Z", 1, "reinicio", practica=True))
+    store.write_cycle(ctx, reinicio)
     assert lexico.dificiles(store.load(ctx)) == [] and cola(ctx) == [(1, "rec", True)]
     hora(ctx, H + timedelta(minutes=5))
     assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"

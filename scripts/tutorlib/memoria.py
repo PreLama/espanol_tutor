@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from itertools import islice
 
-from fsrs import Card, Rating, Scheduler
+from fsrs import Card, Rating, Scheduler, State
 
 from tutorlib import dias, store
 from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
@@ -312,7 +312,8 @@ def analisis_palabra(p: dict, rows: list[dict], ahora: datetime, cfg=Config) -> 
     rows = vivas([r for r in rows if r["palabra"] == p["id"]])
     out = {}
     for t in tarjetas(p):
-        g = [r for r in rows if de_fila(r, p) == t and _calificada(r)]
+        # по времени: ответы из Anki дописываются в журнал позже, чем даны
+        g = sorted((r for r in rows if de_fila(r, p) == t and _calificada(r)), key=lambda r: dias.parse_iso(r["t"]))
         rec = [r for i, r in enumerate(g) if not (("antes" in r and r["antes"] is None) or (i == 0 and "antes" not in r))]
         ult = rec[-cfg.VENTANA_DEBIL:]
         fallos = sum(r["r"] == "fallo" for r in ult)
@@ -341,10 +342,23 @@ def por_palabra(repasos: list[dict]) -> dict[int, list[dict]]:
     return out
 
 
-def reiniciar(d_vocab: dict, p: dict, t: str) -> None:
-    """Расписание с нуля (возврат из Anki): обе карточки новые, RU-ES снова закрыта (у формы открыта всегда).
+def reconstruir(p: dict, t: str, filas: list[dict], ctx) -> tuple[dict | None, set[date]]:
+    """Состояние карточки заново по журналу (перенос из Anki): оценки, шедшие в FSRS, по времени - тот же прогон,
+    что Scheduler.reschedule_card. Строкам из Anki без rr дописывает вспоминаемость перед ответом. Состояние и дни оценок."""
+    card, dias_ = None, set()
+    for r in sorted((r for r in vivas(filas) if r["palabra"] == p["id"] and de_fila(r, p) == t and _calificada(r)),
+                    key=lambda r: dias.parse_iso(r["t"])):
+        cuando = dias.parse_iso(r["t"])
+        if card and r.get("src") == "anki" and "rr" not in r and (x := rr(card, cuando)) is not None:
+            r["rr"] = round(x, 4)
+        c, _ = SCHEDULER.review_card(Card.from_dict(card) if card else Card(card_id=p["id"]), RATING[r["r"]], review_datetime=cuando)
+        card = c.to_dict()
+        dias_.add(_dia(r, ctx))
+    return card, dias_
 
-    Строка reinicio - граница: прежние оценки слова не идут ни в «уже оценено сегодня», ни в анализ слабости."""
-    p.update(fsrs=None, fsrs_prod=None, prod_abierta=bool(p.get("forma")), primer_repaso=None)
-    p.pop("dir", None)
-    d_vocab["repasos"].append({"t": t, "palabra": p["id"], "r": "reinicio", "practica": True})
+
+def aproximar(pid: int, intervalo: int, ahora: datetime) -> dict:
+    """Карточка из Anki без истории ответов: стабильность - интервал Anki, прошлый ответ - интервал назад, срок сегодня.
+    shortcut: дата прошлого ответа и сложность неизвестны (сложность 5 - середина); точнее - due карточки и дата коллекции Anki."""
+    return Card(card_id=pid, state=State.Review, stability=float(intervalo), difficulty=5.0,
+                last_review=ahora - timedelta(days=intervalo), due=ahora).to_dict()

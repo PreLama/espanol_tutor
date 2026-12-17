@@ -78,7 +78,8 @@ def apply_inferido(state, cur, nivel) -> None:
                 e["estado"] = "nuevo"
 
 
-def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[str]:
+def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx, anki_datos: list | None = None) -> list[str]:
+    """anki_datos - карточки и ответы из Anki для возврата в панель (anki.precheck_switch с leer, до замка)."""
     state = d.state
     temas.canon(state, cur, ctx.cfg, ctx.tz)
     vals = _parse(pairs, ctx.cfg)
@@ -103,8 +104,11 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
             raise TutorError(REFUSED, f"уровень не изменен: вверх - на один шаг и после nivel_subir: si (сейчас {temas.nivel_texto(info)}, "
                                       f"дней практики {info['dias']} из {info['dias_min']}, проверка: {temas.prueba_texto(info)}); понизить можно сразу")
     esp_viejo = ESPANOL_POR_NIVEL.get(p.get("nivel"))   # espanol, взятый по умолчанию от прежнего уровня
+    traslado = []
     if store.is_anki(p) and vals.get("vocab_modo") == "builtin":
-        anki.volver_a_builtin(d.vocab, dias.now_iso(ctx))  # под замком, вместе со сменой режима (5.6)
+        if anki_datos is None:   # режим сменился между чтением и замком: без данных Anki расписание не переносится
+            raise TutorError(REFUSED, "режим словаря сменился во время вызова: попроси переключить снова")
+        traslado = [anki.volver_a_builtin(d.vocab, anki_datos, ctx)]  # под замком, вместе со сменой режима (5.6)
     for k, v in vals.items():
         if k != "onboarding":
             p[k] = v
@@ -123,7 +127,7 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
             p.pop("prueba", None)   # проверка сдается на каждом уровне заново
     if "onboarding" in vals:
         p["onboarding"] = "listo"
-    return ["профиль записан: " + ", ".join(vals)]
+    return ["профиль записан: " + ", ".join(vals), *traslado]
 
 
 def onboarding(state) -> str:
@@ -323,11 +327,13 @@ def cmd_perfil_set(ctx, args, _stdin):
         pairs.append((k, v))
     cur = curriculum.load(ctx.curriculum_path)
     # чтение вне замка - только решение, нужен ли precheck; настоящая смена режима проверяется в set_fields под замком
-    a_anki = dict(pairs).get("vocab_modo") == "anki" and not store.is_anki(store.load(ctx).state["perfil"])
-    if a_anki:
-        anki.precheck_switch(ctx)  # до замка: отказ отменяет весь вызов
-    lines, marks = store.write_cycle(ctx, lambda d: set_fields(d, cur, pairs, ctx))
-    print("\n".join([*lines, *marks, *(anki.send_pending(ctx) if a_anki else [])]), file=ctx.out)
+    modo, es_anki = dict(pairs).get("vocab_modo"), store.is_anki(store.load(ctx).state["perfil"])
+    a_anki, a_panel = modo == "anki" and not es_anki, modo == "builtin" and es_anki
+    # до замка: отказ отменяет весь вызов; возврат в панель заодно читает историю из Anki
+    datos = anki.precheck_switch(ctx, leer=a_panel) if a_anki or a_panel else None
+    lines, marks = store.write_cycle(ctx, lambda d: set_fields(d, cur, pairs, ctx, datos))
+    # в Anki: заметки (и поле prod открытых RU-ES) отправляются, затем сроки карточек - уже с карточками ru-es
+    print("\n".join([*lines, *marks, *(anki.send_pending(ctx, siempre=True) + anki.exportar(ctx) if a_anki else [])]), file=ctx.out)
     return 0
 
 

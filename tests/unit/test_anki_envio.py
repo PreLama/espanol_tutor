@@ -60,15 +60,16 @@ def test_cambio_sin_anki(ctx, fake_anki, run, tdir, modo, linea):
     code, out = run("perfil", "set", "vocab_modo=anki")
     assert (code, out.strip()) == (11, linea)
     assert (tdir / ".tutor" / "state.json").read_bytes() == antes
-def test_anki_a_builtin(ctx, fake_anki, run):
+def test_anki_a_builtin(ctx, fake_anki, run):   # заметок нет в Anki: состояние слов не трогается
     sembrar(ctx, [{"es": f"la cosa{i}", "anki_id": 100 + i, "prod_abierta": True, "primer_repaso": "2026-12-01", "fsrs": CARD,
-                   "fsrs_prod": CARD}
-                  for i in range(12)] + [{"es": "el borrado", "anki_borrada": True}], **A)
-    assert run("perfil", "set", "vocab_modo=builtin")[0] == 0 and fake_anki.calls == []
+                   "fsrs_prod": CARD} for i in range(3)] + [{"es": "el borrado", "anki_borrada": True}], **A)
+    code, out = run("perfil", "set", "vocab_modo=builtin")
+    assert code == 0 and out.splitlines()[1] == ("из Anki перенесено слов: 0; карточек с историей ответов: 0, "
+                                                 "по интервалу Anki без истории: 0; записей Anki без оценки пропущено: 0")
     p = ps(ctx)
-    assert all((w["fsrs"], w["fsrs_prod"], w["primer_repaso"], w["prod_abierta"]) == (None, None, None, False) for w in p.values())
+    assert all((w["fsrs"], w["fsrs_prod"], w["primer_repaso"], w["prod_abierta"]) == (CARD, CARD, "2026-12-01", True)
+               for w in p.values() if w["es"] != "el borrado")
     assert p["la cosa0"]["anki_id"] == 100 and p["el borrado"]["anki_borrada"] is True
-    assert len(vocab.due(store.load(ctx), ctx)) == ctx.cfg.NUEVAS_MAX
     code, out = run("anki", "repasar")
     assert (code, out.strip()) == (10, "словарь ведется в чате: вместо anki repasar вызови tutor vocab due (код 10)")
 def test_poll_due_sin_suspendidas_ni_enterradas(ctx, fake_anki):
@@ -257,7 +258,6 @@ def test_repaso_hoy_peores_y_mejores(ctx, fake_anki, run, tdir):
     borrada = fake_anki.add_nota({"es": "el borrado"})
     del fake_anki.notas[borrada]
     sembrar(ctx, [*palabras, {"es": "el borrado", "anki_id": borrada}, "el sin enviar"], **A)
-    antes = (tdir / ".tutor" / "vocab.db").read_bytes()
     code, out = run("anki", "repaso")
     assert code == 0 and out.strip().splitlines() == [
         "сегодня повторено слов: 2",
@@ -265,8 +265,11 @@ def test_repaso_hoy_peores_y_mejores(ctx, fake_anki, run, tdir):
         "хуже всего, ответы за 14 дней: el mal (перевод) - «Снова» 2 из 3, забыто за все время 0; "
         "el viejo (перевод) - «Снова» 0 из 0, забыто за все время 3",
         "лучше всего, без забываний (слово - интервал повтора в днях): el bien (перевод) - 40"]
-    assert (tdir / ".tutor" / "vocab.db").read_bytes() == antes
     assert set(fake_anki.acciones()) == {"requestPermission", "getActiveProfile", "notesInfo", "cardsInfo", "getReviewsOfCards"}
+    filas = store.load(ctx).vocab["repasos"]   # ответы - в журнал, ease 0 - нет; FSRS не трогается: расписание ведет Anki
+    assert len(filas) == 7 and {r["src"] for r in filas} == {"anki"} and all(p["fsrs"] is None for p in ps(ctx).values())
+    antes = (tdir / ".tutor" / "vocab.db").read_bytes()
+    assert run("anki", "repaso")[0] == 0 and (tdir / ".tutor" / "vocab.db").read_bytes() == antes   # второй раз не удваивает
 
 
 def test_repaso_sin_datos(ctx, fake_anki, run):

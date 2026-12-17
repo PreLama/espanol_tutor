@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from tutorlib import store, vocab
-from tutorlib.anki import FIELDS, FIELDS_FORMA, MODEL, MODEL_FORMA, AnkiError, en_mazo
+from tutorlib.anki import FIELDS, FIELDS_FORMA, MODEL, MODEL_FORMA, PROD, AnkiError, en_mazo
 from conftest import REPO
 
 
@@ -23,7 +23,8 @@ class FakeAnki:
         self.cerrar_tras = None
         self.lock: Path | None = None
         self.mazos = {"Default", "Espanol"}
-        self.modelos = {MODEL: list(FIELDS), MODEL_FORMA: list(FIELDS_FORMA)}
+        self.modelos = {MODEL: [*FIELDS, PROD], MODEL_FORMA: list(FIELDS_FORMA)}
+        self.plantillas = {MODEL: ["es-ru", "ru-es"], MODEL_FORMA: ["forma"]}   # имена в порядке ord
         self.notas: dict[int, dict] = {}
         self.tarjetas: list[dict] = []
         self.errores: dict = {}
@@ -41,11 +42,21 @@ class FakeAnki:
     def add_nota(self, fields, mazo="Espanol", modelo=MODEL) -> int:
         nid = self._next
         self._next += 1
-        full = {f: "" for f in (FIELDS_FORMA if modelo == MODEL_FORMA else FIELDS)} | dict(fields)
+        nombres = self.modelos.get(modelo) or (FIELDS_FORMA if modelo == MODEL_FORMA else FIELDS)
+        full = {f: "" for f in nombres} | dict(fields)
         self.notas[nid] = {"modelo": modelo, "mazo": mazo, "fields": full, "tags": []}
-        self.tarjetas.append({"id": nid * 10, "nota": nid, "mazo": mazo, "due": False,
+        self.tarjetas.append({"id": nid * 10, "nota": nid, "ord": 0, "mazo": mazo, "due": False,
                               "suspended": False, "buried": False, "lapses": 0, "interval": 0, "reviews": []})
+        self._generar(nid)
         return nid
+
+    def _generar(self, nid) -> None:
+        """Как Anki: карточка ru-es появляется, когда у заметки заполнено prod и у типа есть шаблон ru-es."""
+        n = self.notas[nid]
+        if n["modelo"] == MODEL and "ru-es" in self.plantillas.get(MODEL, []) and n["fields"].get(PROD) \
+                and not any(c.get("nota") == nid and c.get("ord") == 1 for c in self.tarjetas):
+            self.tarjetas.append({"id": nid * 10 + 1, "nota": nid, "ord": 1, "mazo": n["mazo"], "due": False,
+                                  "suspended": False, "buried": False, "lapses": 0, "interval": 0, "reviews": []})
 
     # поиск
     @staticmethod
@@ -128,7 +139,29 @@ class FakeAnki:
             return sorted(self.modelos)
         if a == "createModel":
             self.modelos[p["modelName"]] = list(p["inOrderFields"])
+            self.plantillas[p["modelName"]] = [x["Name"] for x in p["cardTemplates"]]
             return {}
+        if a == "modelTemplates":
+            return {x: {"Front": "", "Back": ""} for x in self.plantillas[p["modelName"]]}
+        if a == "modelFieldAdd":
+            assert p["fieldName"] not in self.modelos[p["modelName"]]
+            self.modelos[p["modelName"]].insert(p["index"], p["fieldName"])
+            for n in self.notas.values():
+                if n["modelo"] == p["modelName"]:
+                    n["fields"][p["fieldName"]] = ""
+            return None
+        if a == "modelTemplateAdd":
+            assert p["template"]["Name"] not in self.plantillas[p["modelName"]]
+            self.plantillas[p["modelName"]].append(p["template"]["Name"])
+            for nid in list(self.notas):
+                self._generar(nid)
+            return None
+        if a == "setDueDate":   # строка дней как в Anki: «N» или «N!»
+            assert isinstance(p["days"], str)
+            for c in self.tarjetas:
+                if c["id"] in p["cards"]:
+                    c["dias"] = p["days"]
+            return True
         if a == "modelFieldNames":
             return list(self.modelos[p["modelName"]])
         if a == "addNote":
@@ -167,7 +200,8 @@ class FakeAnki:
         if a == "cardsInfo":
             por_id = {c["id"]: c for c in self.tarjetas}
             return [{} if i not in por_id else {"cardId": i, "note": por_id[i]["nota"], "deckName": por_id[i]["mazo"],
-                                                 "lapses": por_id[i]["lapses"], "interval": por_id[i]["interval"]} for i in p["cards"]]
+                                                 "lapses": por_id[i]["lapses"], "interval": por_id[i]["interval"],
+                                                 "ord": por_id[i].get("ord", 0)} for i in p["cards"]]
         if a == "getReviewsOfCards":   # ключи - строки, id - момент ответа в мс
             return {str(c["id"]): c["reviews"] for c in self.tarjetas if c["id"] in p["cards"]}
         if a == "changeDeck":
@@ -179,6 +213,7 @@ class FakeAnki:
             return None
         if a == "updateNoteFields":
             self.notas[p["note"]["id"]]["fields"].update(p["note"]["fields"])
+            self._generar(p["note"]["id"])
             return None
         if a in ("addTags", "removeTags"):
             assert isinstance(p["tags"], str)
