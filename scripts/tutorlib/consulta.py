@@ -23,7 +23,8 @@ _POR_LOG = ("debil", "sanguijuela")   # нужны строки журнала
 def analizar(q: str) -> tuple[list[str], dict[str, list]]:
     """Текст и фильтры запроса; неверный фильтр - textin.Invalid с русской строкой."""
     texto, f = [], {k: [] for k in FILTROS}
-    for tok in (q or "").split():
+    q = "".join(ch for ch in (q or "") if ch.isprintable() or ch.isspace())   # NUL и прочие управляющие ломают FTS5: 500 в панели
+    for tok in q.split():
         k, sep, v = tok.partition(":")
         k = k.casefold()
         if not sep or k not in FILTROS:

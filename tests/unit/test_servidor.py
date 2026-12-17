@@ -388,6 +388,7 @@ def test_palabras_y_filtros(srv, ctx):
     assert ids("tag:sustantivo nivel:a2 campo:14") == (1, [1]) and ids("es:pausa") == (1, [2]) and ids("es:nueva") == (3, [3, 2, 1])
     assert ids("es:hoy") == (2, [3, 1]) and ids("tarjeta:prod") == (0, []) and ids("", limit=1, offset=1) == (3, [2])
     assert ids('- AND : "x') == (0, [])   # знаки FTS5 в тексте ученика - не синтаксис
+    assert ids("bil\x00le") == (1, [1]) and ids("\x01") == (3, [3, 2, 1])   # управляющие символы выбрасываются, не 500
     st, b, _ = pedir(srv, "GET", "/api/palabras?q=bille", cookie=sesion)
     f = b["filas"][0]
     assert {k: f[k] for k in ("es", "ru", "campo", "tags", "etiquetas", "estado", "due", "forma")} == {
