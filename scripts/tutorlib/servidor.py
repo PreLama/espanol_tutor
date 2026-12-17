@@ -213,6 +213,11 @@ class Servidor(ThreadingHTTPServer):
                 self.paginas.pop(next(iter(self.paginas)))
             self.fin_en = None   # перезагрузка: новая страница отменяет выключение после прощания
 
+    def despertar(self) -> None:
+        with self.lock:
+            ahora = self.reloj()
+            self.paginas = {p: ahora for p in self.paginas}
+
     def adios(self, pagina: str | None) -> None:
         with self.lock:
             self.paginas.pop(pagina, None) if pagina else self.paginas.clear()
@@ -261,13 +266,18 @@ class Servidor(ThreadingHTTPServer):
             self.tokens[t] = ahora + self.ctx.cfg.SERVIDOR_TOKEN_S
         return t
 
-    def canjear(self, t: str) -> tuple[str, str] | None:
-        """Токен - в (cookie сессии, ключ страницы); второй раз и после срока - None."""
+    def canjear(self, t: str, cookie: str | None = None) -> tuple[str, str] | None:
+        """Токен - в (cookie сессии, ключ страницы); второй раз и после срока - None.
+        Браузер с живой сессией получает ее же: новая пара затерла бы cookie и убила бы ключ уже открытой вкладки."""
         with self.lock:
             ahora = self.reloj()
             k = next((k for k in self.tokens if hmac.compare_digest(k.encode(), t.encode())), None)
             if k is None or self.tokens.pop(k) <= ahora:
                 return None
+            if cookie:
+                for s, llave in self.sesiones.items():
+                    if hmac.compare_digest(s.encode(), cookie.encode()):
+                        return s, llave
             s, llave = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
             self.sesiones[s] = llave
             while len(self.sesiones) > SESIONES_MAX:
@@ -490,7 +500,7 @@ class Manejador(BaseHTTPRequestHandler):
                 self._json(500, {"error": INTERNO})
 
     def _canje(self, q: dict) -> None:
-        r = self.server.canjear(q["t"][-1])
+        r = self.server.canjear(q["t"][-1], self._cookie())
         if r is None and self.server.llave(self._cookie()) is None:
             return self._texto(403, ENLACE_VIEJO)
         # ключ страницы - только при обмене токена: повтор старой ссылки с cookie ключа не выдает
@@ -649,10 +659,13 @@ def _leer_palabra(srv: Servidor, pid: int):
 
 def api_deshacer(srv: Servidor, b: dict) -> tuple[int, dict]:
     pid = _int(b.get("pid"), "pid", 1)
+    clave = b.get("clave")   # с clave - отмена повтора проваленной карточки, без него - оценки дня
+    if clave is not None and not (isinstance(clave, str) and CLAVE.fullmatch(clave)):
+        raise Rechazo(400, "clave: нужна строка из букв, цифр, - и _ до 64 символов")
 
     def mutate(d):
         _sin_anki(d)
-        f = memoria.deshacer(d, pid, srv.ctx)
+        f = memoria.deshacer(d, pid, srv.ctx) if clave is None else memoria.deshacer_practica(d, pid, clave, srv.ctx)
         return {"tarjeta": f["tarjeta"], "r": f["r"], "t": f["t"]}
     return 200, _escribir(srv, mutate, [pid])
 
@@ -937,9 +950,16 @@ def servir(ctx, reloj=time.monotonic, cada: float = 1.0) -> int:
         _escribir_archivo(ctx, srv.info())
 
         def vigilar():
+            antes = reloj()
             while not srv.cerrado:
                 time.sleep(cada)
-                srv.revisar()
+                ahora = reloj()
+                if ahora - antes > 30 * cada + 30:   # сон машины (на Windows часы идут и во сне): страницам время дойти с пульсом
+                    srv.tocar()
+                    srv.despertar()
+                else:
+                    srv.revisar()
+                antes = ahora
         threading.Thread(target=vigilar, daemon=True).start()
         if threading.current_thread() is threading.main_thread():   # kill и выход из системы: панель перерисована, файл убран
             signal.signal(signal.SIGTERM, lambda *_: srv.cerrar())

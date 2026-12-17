@@ -41,11 +41,26 @@ class TutorParser(argparse.ArgumentParser):
 
 
 LIBRES = (["tema", "buscar"], ["vocab", "quitar"], ["vocab", "etiquetar"], ["vocab", "nota"])
+LIBRES_CON_OPCIONES = {("vocab", "buscar"): {"--limite": 1}, ("vocab", "para_ejercicio"): {"-n": 1, "--contraste": 0}}   # опция: сколько значений
 
 
 def libre(argv: list[str]) -> list[str]:
-    """Свободный текст в аргументах («-mente», «-marcha3») - не опции: перед ним ставится --."""
-    return [*argv[:2], "--", *argv[2:]] if argv[:2] in LIBRES and "--" not in argv else argv
+    """Свободный текст в аргументах («-mente», «-marcha3») - не опции: перед ним ставится --.
+    У команд со своими опциями они остаются опциями до и после текста: известные уходят вперед, остальное - после --."""
+    if argv[:2] in LIBRES:
+        return [*argv[:2], "--", *argv[2:]] if "--" not in argv else argv
+    if (known := LIBRES_CON_OPCIONES.get(tuple(argv[:2]))) is None or "--" in argv:
+        return argv
+    opts, rest, i = [], [], 2
+    while i < len(argv):
+        k = known.get(argv[i])
+        if k is None:
+            rest.append(argv[i])
+        else:
+            opts += argv[i:i + 1 + k]
+            i += k
+        i += 1
+    return [*argv[:2], *opts, "--", *rest] if any(x.startswith("-") and len(x) > 1 for x in rest) else argv
 
 
 def build_parser() -> argparse.ArgumentParser:

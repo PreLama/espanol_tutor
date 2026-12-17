@@ -183,11 +183,11 @@ async function calificar(r) {
 async function deshacer() {
   if (R.ocupado || !R.hechas.length) return;
   const h = R.hechas[R.hechas.length - 1];
-  // практика (повтор проваленной в тот же день) расписание не меняла: сервер отменил бы оценку дня, поэтому только здесь
-  if (h.res && !h.res.practica) {
+  // практика (повтор проваленной в тот же день) расписание не меняла: сервер гасит только ее строку, по clave
+  if (h.res) {
     R.ocupado = true;
     try {
-      if (await guardar("/api/deshacer", {pid: h.c.pid}) === null) { estado("Отмена не сохранена: нет связи с репетитором"); return; }
+      if (await guardar("/api/deshacer", h.res.practica ? {pid: h.c.pid, clave: h.cuerpo.clave} : {pid: h.c.pid}) === null) { estado("Отмена не сохранена: нет связи с репетитором"); return; }
     } catch (e) {
       estado(e.linea || "Ответ не отменен");
       return;

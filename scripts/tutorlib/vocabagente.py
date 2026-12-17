@@ -368,9 +368,9 @@ def cmd_para_ejercicio(ctx, args, _stdin):
     if not take:
         print("подходящих слов нет", file=ctx.out)
         return 0
-    cab = ", ".join(f"{k} {v}" for k, v in hechas.items() if v)
-    lines = [f"слов для упражнения: {len(take)} ({cab}" + (f"; запас {len(take) - sum(hechas.values())}" if len(take) > sum(hechas.values()) else "")
-             + ")" + (f"; по запросу: {q.strip()}" if q.strip() else "")]
+    resto = len(take) - sum(hechas.values())
+    cab = "; ".join(x for x in (", ".join(f"{k} {v}" for k, v in hechas.items() if v), f"запас {resto}" if resto > 0 else "") if x)
+    lines = [f"слов для упражнения: {len(take)} ({cab})" + (f"; по запросу: {q.strip()}" if q.strip() else "")]
     lines += [f"{i} | {_t(es[i])} | {_ru(info[i]['p'])} | {why}" for i, why in take]
     print("\n".join(lines), file=ctx.out)
     return 0

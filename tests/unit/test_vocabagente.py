@@ -295,7 +295,20 @@ def test_pausa(poner_palabras, run, ctx, cola_de):
     assert sorted(i for i, _, _ in cola_de()) == [1, 2]
 
 
+def test_consulta_con_guion_llega_a_la_busqueda(mundo, run):   # «-mente» - текст запроса, а не опция (код 10)
+    assert run("vocab", "buscar", "-mente", "--limite", "3")[0] == 0
+    assert run("vocab", "para_ejercicio", "-mente", "-n", "3")[0] == 0
+
+
 def test_libre_para_menos():
     assert cli.libre(["vocab", "etiquetar", "1", "-x"]) == ["vocab", "etiquetar", "--", "1", "-x"]
     assert cli.libre(["vocab", "etiquetar", "--", "1", "-x"]) == ["vocab", "etiquetar", "--", "1", "-x"]
     assert cli.libre(["vocab", "buscar", "--limite", "3"]) == ["vocab", "buscar", "--limite", "3"]
+    assert cli.libre(["vocab", "buscar", "-mente", "--limite", "3"]) == ["vocab", "buscar", "--limite", "3", "--", "-mente"]
+    assert cli.libre(["vocab", "para_ejercicio", "-n", "4", "-mente", "--contraste"]) == \
+        ["vocab", "para_ejercicio", "-n", "4", "--contraste", "--", "-mente"]
+    assert cli.libre(["vocab", "para_ejercicio", "--contraste", "-n", "-2"]) == ["vocab", "para_ejercicio", "--contraste", "-n", "-2"]
+
+
+def test_cabecera_solo_con_reserva(mundo, run):   # все слова из запаса: в шапке нет пустого "(; запас N)"
+    assert ids(run, "andén")[0] == "слов для упражнения: 1 (запас 1); по запросу: andén"

@@ -59,6 +59,14 @@ def rr(card: dict | None, ahora: datetime) -> float | None:
     return (1 + _FACTOR * t / card["stability"]) ** _DECAY
 
 
+def _calculo(card: dict | None, cuando: datetime) -> datetime:
+    """Время для FSRS: очередь идет по локальному дню, а py-fsrs считает прошедшее время, и вечерняя карточка с интервалом
+    в день, отвеченная утром (<24 ч), попала бы в краткосрочную ветку; такой ответ считается как ровно через сутки."""
+    if card and card.get("last_review") and (u := dias.parse_iso(card["last_review"]) + timedelta(days=1)) > cuando:
+        return u
+    return cuando
+
+
 def vivas(repasos: list[dict], reinicio: bool = True) -> list[dict]:
     """Журнал без погашенных оценок и служебных строк; гасится последняя прежняя оценка с тем же t, поэтому порядок строк важен.
 
@@ -67,6 +75,13 @@ def vivas(repasos: list[dict], reinicio: bool = True) -> list[dict]:
         return repasos
     out, idx, por = [], {}, {}
     for r in repasos:
+        if r.get("r") == "deshacer" and "anula_clave" in r:   # отмена повтора (practica): строка находится по clave, а не по t
+            k = (r["palabra"], r["anula_clave"])
+            if idx.get(k) is not None:
+                out[idx.pop(k)] = None
+            continue
+        if r.get("clave") and r.get("practica"):
+            idx[(r["palabra"], r["clave"])] = len(out)
         if r.get("r") == "reinicio":
             for i in por.pop(r["palabra"], []) if reinicio else ():
                 out[i] = None
@@ -233,7 +248,10 @@ def review(d, pid: int, outcome: str, ctx, tarjeta: str | None = None, src: str 
             now = max(now, card.last_review)   # часы Mac ушли назад: расписание не откатывается
             if (x := rr(antes, now)) is not None:
                 fila["rr"] = round(x, 4)
-        card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=now)
+        calc = _calculo(antes, now)
+        if calc != now:
+            fila["calc"] = dias.utc_iso(calc)   # last_review ушел вперед от t: отмене нужно прежнее время расчета
+        card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=calc)
         p[CAMPO[t]] = card.to_dict()
         fila["antes"] = antes
         if antes is None and t == tarjetas(p)[0]:   # первая карточка слова: день первого повтора, для отмены - прежнее значение
@@ -256,9 +274,20 @@ def deshacer(d, pid: int, ctx) -> dict:
     f = next((r for r in reversed(vivas(d.vocab["repasos"])) if r["palabra"] == pid and _calificada(r) and "antes" in r), None)
     c = estado(p, f["tarjeta"]) if f else None
     # расписание сменилось после оценки (возврат из Anki): прежнее состояние вернуло бы старое расписание
-    if not (c and c.get("last_review") and abs((dias.parse_iso(c["last_review"]) - dias.parse_iso(f["t"])).total_seconds()) < 1):
+    if not (c and c.get("last_review") and abs((dias.parse_iso(c["last_review"]) - dias.parse_iso(f.get("calc", f["t"]))).total_seconds()) < 1):
         raise TutorError(REFUSED, "у этого слова нет оценки, которую можно отменить")
     _anular(d, p, f, ctx.clock())
+    return f
+
+
+def deshacer_practica(d, pid: int, clave: str, ctx) -> dict:
+    """Отмена повтора проваленной карточки (practica): расписание он не менял, гасится только его строка журнала."""
+    _palabra(d, pid)
+    f = next((r for r in vivas(d.vocab["repasos"]) if r["palabra"] == pid and r.get("clave") == clave and r.get("practica")), None)
+    if f is None:
+        raise TutorError(REFUSED, "у этого слова нет повтора, который можно отменить")
+    d.vocab["repasos"].append({"t": dias.utc_iso(ctx.clock()), "palabra": pid, "tarjeta": f["tarjeta"], "r": "deshacer",
+                               "anula_clave": clave, "practica": True})
     return f
 
 
@@ -352,7 +381,7 @@ def reconstruir(p: dict, t: str, filas: list[dict], ctx, base: dict | None = Non
             continue
         if card and r.get("src") == "anki" and "rr" not in r and (x := rr(card, cuando)) is not None:
             r["rr"] = round(x, 4)
-        c, _ = SCHEDULER.review_card(Card.from_dict(card) if card else Card(card_id=p["id"]), RATING[r["r"]], review_datetime=cuando)
+        c, _ = SCHEDULER.review_card(Card.from_dict(card) if card else Card(card_id=p["id"]), RATING[r["r"]], review_datetime=cuando if r.get("src") == "anki" else _calculo(card, cuando))
         card = c.to_dict()
         dias_.add(_dia(r, ctx))
     return card, dias_

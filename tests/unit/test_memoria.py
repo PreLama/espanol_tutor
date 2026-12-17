@@ -174,6 +174,24 @@ def test_primera_nota_del_dia_y_practica(poner_palabras, run, ctx, tdir, rev):
     assert r["antes"] == tras_fallo and 0 < r["rr"] < 1 and "practica" not in r
 
 
+def test_respuesta_de_manana_cuenta_como_un_dia(poner_palabras, ctx, rev):   # вечерняя карточка, ответ <24 ч: не краткосрочная ветка FSRS
+    poner_palabras(B)
+    rev(1, "ok")
+    tras = palabra(ctx)["fsrs"]
+    hora(ctx, H + timedelta(hours=20))
+    f = rev(1, "ok")
+    manana = palabra(ctx)["fsrs"]
+    hora(ctx, H + timedelta(days=1))
+    otra = Card.from_dict(tras)
+    otra, _ = memoria.SCHEDULER.review_card(otra, memoria.RATING["ok"], review_datetime=H + timedelta(days=1))
+    assert manana["stability"] == otra.stability and manana["last_review"] == otra.to_dict()["last_review"]
+    assert f["t"] == memoria.dias.utc_iso(H + timedelta(hours=20)) and f["calc"] == memoria.dias.utc_iso(H + timedelta(days=1))
+    por_log, _ = memoria.reconstruir(palabra(ctx), "rec", store.load(ctx).vocab["repasos"], ctx)
+    assert por_log == manana   # повтор журнала дает то же состояние
+    store.write_cycle(ctx, lambda d: memoria.deshacer(d, 1, ctx))   # отмена работает и со сдвинутым временем расчета
+    assert palabra(ctx)["fsrs"] == tras
+
+
 def test_clave_idempotente(poner_palabras, ctx, tdir):
     poner_palabras(B)
     def panel(d, res="ok"):

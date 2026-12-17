@@ -253,6 +253,17 @@ def test_fallidas_vuelven_tras_recargar(srv, ctx):   # перезагрузка 
     assert st == 200 and c["tarjetas"] == [] and [(x["pid"], x["tarjeta"]) for x in c["repetir"]] == [(1, "rec")]
 
 
+def test_deshacer_repeticion_tras_recargar(srv, ctx):   # отмена верного повтора проваленной карточки доходит до сервера
+    sesion = entrar(srv)
+    for r, k in (("fallo", "a"), ("ok", "b")):
+        assert pedir(srv, "POST", "/api/responder", {"pid": 1, "tarjeta": "rec", "r": r, "clave": k}, cookie=sesion)[0] == 200
+    assert pedir(srv, "GET", "/api/cola", cookie=sesion)[1]["repetir"] == []
+    assert pedir(srv, "POST", "/api/deshacer", {"pid": 1, "clave": "b"}, cookie=sesion)[0] == 200
+    assert [(x["pid"], x["tarjeta"]) for x in pedir(srv, "GET", "/api/cola", cookie=sesion)[1]["repetir"]] == [(1, "rec")]
+    assert pedir(srv, "POST", "/api/deshacer", {"pid": 1, "clave": "b"}, cookie=sesion)[0] == 409   # повторно нечего отменять
+    assert pedir(srv, "POST", "/api/deshacer", {"pid": 1, "clave": "a b"}, cookie=sesion)[0] == 400
+
+
 @pytest.mark.parametrize("cambio", [{"pid": "1"}, {"pid": True}, {"tarjeta": "x"}, {"r": "bien"}, {"clave": ""},
                                     {"clave": "a b"}, {"clave": None}, {"ms": "5"}, {"ms": -1}, {"resp": 5}, {"resp": "x" * 201}])
 def test_responder_valida(srv, cambio):
@@ -837,3 +848,11 @@ def test_veredicto_cirilica_y_pares():
     assert v("el/la estudiante", ["el estudiante", "la estudiante"]) == "exacto"
     assert v("el/la estudiante", ["el/la estudiante"]) == "exacto" and v("la estudiante", ["el/la estudiante"]) == "exacto"
     assert v("el/la libro", ["el libro"]) == "articulo" and v("el/la mesa", ["el billete"]) == "no"
+
+
+def test_entrada_repetida_no_rompe_primera_vkladka(srv):
+    galleta, llave = entrar(srv)
+    st, b, _ = pedir(srv, "POST", "/api/token", {"secreto": srv.secreto})
+    st, _, r = pedir(srv, "GET", "/?t=" + b["t"], cookie=galleta)
+    assert st == 303 and r.getheader("Location") == "/#k=" + llave
+    assert pedir(srv, "GET", "/api/estado", cookie=(galleta, llave))[0] == 200
