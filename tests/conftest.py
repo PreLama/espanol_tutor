@@ -37,6 +37,15 @@ def sin_pgrep(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sin_servidor(monkeypatch):   # tutor panel в тестах не поднимает отвязанный сервер и не открывает браузер
+    from tutorlib import servidor
+    def lanzar(_ctx):
+        raise OSError("servidor: sin procesos en pruebas")
+    monkeypatch.setattr(servidor, "lanzar", lanzar)
+    monkeypatch.setattr(servidor, "navegador", lambda url: pytest.fail("navegador: " + url))
+
+
+@pytest.fixture(autouse=True)
 def sin_red(monkeypatch):   # проверка обновления в хуке не ходит на GitHub из тестов
     from tutorlib import novedades
     monkeypatch.setattr(novedades, "bajar_sha", lambda repo, ref, timeout: None)

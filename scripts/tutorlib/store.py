@@ -60,7 +60,7 @@ ICLOUD = ("файлы репетитора выгружены в iCloud: пап�
 class Datos:
     state: dict
     vocab: dict
-    errores: list[dict]
+    errores: list[dict] | None   # None - частичная загрузка: файл ошибок не читался и не пишется
     extra: dict[Path, str] = field(default_factory=dict)
     raw: dict[Path, str] = field(default_factory=dict)  # текст файлов при load: данные не изменились - файл не переписываем
     vprev: dict | None = None   # прочитанное из vocab.db для записи разницы; None - базы нет (vocab.json или новый ученик)
@@ -117,14 +117,15 @@ def _forma(x, **claves) -> bool:
     return isinstance(x, dict) and all(isinstance(x.get(k), t) for k, t in claves.items())
 
 
-def load(ctx: Ctx) -> Datos:
+def load(ctx: Ctx, ids: list[int] | None = None) -> Datos:
+    """ids - частичная загрузка для сервера панели: только эти слова и их повторы, без errores.jsonl; база схемы SCHEMA."""
     try:
-        return _leer(ctx)
+        return _leer(ctx, ids)
     except PermissionError:   # iCloud или права: та же строка, что при записи, а не код 13
         raise TutorError(REFUSED, NO_ACCESS) from None
 
 
-def _leer(ctx: Ctx) -> Datos:
+def _leer(ctx: Ctx, ids: list[int] | None = None) -> Datos:
     s, v, e = _paths(ctx)
     db = _db(ctx)
     if not s.exists():
@@ -145,7 +146,9 @@ def _leer(ctx: Ctx) -> Datos:
         raise _falta(ctx, db.name)
     if not e.exists():
         raise _falta(ctx, e.name)
-    vocab, vprev = _vocab(ctx, v, db)
+    vocab, vprev = _vocab(ctx, v, db, ids)
+    if ids is not None:
+        return Datos(state, vocab, None, raw={s: s_txt}, vprev=vprev)
     try:
         e_txt = e.read_text(encoding="utf-8-sig")
         errores = _jsonl(e_txt)
@@ -156,7 +159,9 @@ def _leer(ctx: Ctx) -> Datos:
     return Datos(state, vocab, errores, raw={s: s_txt, e: e_txt}, vprev=vprev)
 
 
-def _vocab(ctx: Ctx, v: Path, db: Path) -> tuple[dict, dict | None]:
+def _vocab(ctx: Ctx, v: Path, db: Path, ids: list[int] | None = None) -> tuple[dict, dict | None]:
+    if ids is not None and not db.exists():
+        raise _falta(ctx, db.name)
     if not db.exists():
         if (ctx.tdir / f".{db.name}.icloud").exists():   # база выгружена в iCloud: vocab.json рядом - старый остаток переноса
             raise TutorError(REFUSED, ICLOUD)
@@ -171,7 +176,7 @@ def _vocab(ctx: Ctx, v: Path, db: Path) -> tuple[dict, dict | None]:
             if not db.exists():
                 raise _falta(ctx, db.name) from None
     try:
-        vocab, vprev = vocabdb.leer(db)
+        vocab, vprev = vocabdb.leer(db, ids)
     except sqlite3.Error as ex:
         if getattr(ex, "sqlite_errorname", "") == "SQLITE_BUSY":   # ошибки самого модуля sqlite3 без этого поля
             raise TutorError(REFUSED, BUSY) from None
@@ -356,7 +361,7 @@ def commit(ctx: Ctx, d: Datos) -> None:
             rotate(ctx)
     files = list(d.extra.items())
     for p, x in ((e, d.errores), (s, d.state)):
-        if not _igual(d.raw.get(p), x, p == e):
+        if x is not None and not _igual(d.raw.get(p), x, p == e):
             files.append((p, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in x) if p == e else dump_json(x)))
     for p, text in files:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -412,10 +417,25 @@ def rotate(ctx: Ctx) -> None:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def write_cycle(ctx: Ctx, mutate: Callable[[Datos], T]) -> tuple[T, list[str]]:
-    load(ctx)  # отказ 11/12 до создания lock: «ничего не создано» (9.1); второй load под замком нужен: данные могли измениться за время ожидания
+def parcial_posible(ctx: Ctx) -> bool:
+    """Частичная загрузка годится: база есть и ее схема текущая (перенос и шаги PASOS идут только полным циклом)."""
+    db = _db(ctx)
+    try:
+        return db.exists() and vocabdb.esquema(db) == vocabdb.SCHEMA
+    except (sqlite3.Error, TypeError, ValueError):
+        return False   # полный цикл даст свой отказ с понятной строкой
+
+
+def write_cycle(ctx: Ctx, mutate: Callable[[Datos], T], ids: list[int] | None = None,
+                render: bool = True) -> tuple[T, list[str]]:
+    """ids - частичная загрузка (сервер панели): mutate видит только эти слова и их повторы, errores нет.
+    render=False - без after_commit (панель, блок CLAUDE.md): сервер перерисует один раз в конце сессии."""
+    if ids is not None and not parcial_posible(ctx):
+        ids = None   # старая схема или vocab.json: один полный цикл переносит, дальше частичные
+    render = render and ids is None   # частичный словарь не должен попасть в панель
+    load(ctx, ids)  # отказ 11/12 до создания lock: «ничего не создано» (9.1); второй load под замком нужен: данные могли измениться за время ожидания
     with locked(ctx):
-        d = load(ctx)  # проверка «данных нет» повторяется под замком (5.2)
+        d = load(ctx, ids)  # проверка «данных нет» повторяется под замком (5.2)
         legado = d.vprev is None and _paths(ctx)[1].exists()
         if legado or (d.vprev and d.vprev["schema"] < vocabdb.SCHEMA):
             # перенос только под замком, один снимок -premig на всю цепочку: vocab.json в базу и шаги PASOS
@@ -434,7 +454,7 @@ def write_cycle(ctx: Ctx, mutate: Callable[[Datos], T]) -> tuple[T, list[str]]:
         with _disco(ctx):
             commit(ctx, d)
         marks = []
-        for f in after_commit:
+        for f in after_commit if render else ():
             try:
                 f(ctx, d)
             except Exception as e:

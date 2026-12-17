@@ -207,6 +207,19 @@ def _tarjeta(p: dict, t: str = "rec", n: int = 0) -> dict:
             "ejemplo": textin.completar(ej, es) if ej and t == "rec" else textin.hueco(ej)}
 
 
+def respuestas(p: dict, t: str, n: int = 0) -> list[str]:
+    """Верные ответы карточки для проверки ввода: при узнавании - переводы; при произведении - слово, форма из пропуска
+    примера (ее и пишут в пропуск) и оба рода у «el/la estudiante»."""
+    if t == "rec":
+        return list(p["ru"])
+    es = p["es"]
+    out = textin.variantes_articulo(es)
+    ej = p["ejemplos"][n % len(p["ejemplos"])] if p["ejemplos"] else ""
+    if (f := textin.forma_en(ej)) and f.casefold() not in es.casefold():
+        out.append(f)
+    return out
+
+
 def due(d: store.Datos, ctx: Ctx) -> list[dict]:
     if _anki(d):
         cards = [(p, memoria.tarjetas(p)[0]) for p in sorted(d.vocab["palabras"], key=lambda p: -p["id"])]

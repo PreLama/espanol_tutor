@@ -61,19 +61,30 @@ def subir(vocab: dict, desde: int) -> dict:
     return vocab
 
 
-def leer(path: Path) -> tuple[dict, dict]:
-    """Словарь и previo для escribir; одна транзакция чтения: писатель не вклинится между таблицами."""
+def leer(path: Path, ids: list[int] | None = None) -> tuple[dict, dict]:
+    """Словарь и previo для escribir; одна транзакция чтения: писатель не вклинится между таблицами.
+
+    ids - частичная загрузка (сервер панели): только эти слова и их повторы; escribir с таким previo трогает только их
+    и только дописывает журнал. Схема старше SCHEMA частично не читается: шаги PASOS идут по всему словарю."""
     with closing(_con(path)) as con:
         con.execute("BEGIN")
         meta = dict(con.execute("SELECT k, v FROM meta"))
-        filas = dict(con.execute("SELECT id, datos FROM palabras ORDER BY id"))
-        reps = [t for (t,) in con.execute("SELECT datos FROM repasos ORDER BY n")]
+        if ids is None:
+            filas = dict(con.execute("SELECT id, datos FROM palabras ORDER BY id"))
+            reps = [t for (t,) in con.execute("SELECT datos FROM repasos ORDER BY n")]
+        else:
+            q = ",".join("?" * len(ids))
+            filas = dict(con.execute(f"SELECT id, datos FROM palabras WHERE id IN ({q}) ORDER BY id", ids))
+            reps = [t for (t,) in con.execute(f"SELECT datos FROM repasos WHERE palabra IN ({q}) ORDER BY n", ids)]
         con.execute("COMMIT")
     schema = int(meta["schema"])
+    if ids is not None and schema < SCHEMA:
+        raise ValueError("parcial: schema")   # write_cycle сначала смотрит esquema; новее SCHEMA - отказ NEWER в store
     # один разбор склеенного массива вчетверо быстрее разбора по строке
     vocab = {"palabras": json.loads("[" + ",".join(filas.values()) + "]"), "repasos": json.loads("[" + ",".join(reps) + "]"),
              "next_id": int(meta["next_id"]), **json.loads(meta.get("resto", "{}"))}
-    previo = {"filas": filas, "n": len(reps), "next_id": vocab["next_id"], "resto": meta.get("resto", "{}"), "schema": schema}
+    previo = {"filas": filas, "n": len(reps), "next_id": vocab["next_id"], "resto": meta.get("resto", "{}"), "schema": schema,
+              "parcial": ids is not None}
     return (subir(vocab, schema) if schema < SCHEMA else vocab), previo
 
 
@@ -95,6 +106,9 @@ def escribir(path: Path, vocab: dict, previo: dict | None) -> int:
     viejas = previo["filas"] if previo else {}
     n0 = previo["n"] if previo else 0
     reps = vocab["repasos"]
+    if previo and previo.get("parcial") and (len(reps) < n0 or any(i not in viejas for i in filas)):
+        # частичная загрузка не видит остальных слов и строк: новый id затер бы чужую строку, короткий журнал стер бы таблицу
+        raise ValueError("parcial: solo se anade")
     poner = [i for i, t in filas.items() if viejas.get(i) != t]
     quitar = [(i,) for i in viejas if i not in filas]   # частичная загрузка: удаляются только прочитанные id
     # shortcut: журнал только дописывается (правок старых повторов в коде нет), поэтому сравнивается длина, а не содержимое; правка старых строк - сравнивать префикс
@@ -124,6 +138,11 @@ def escribir(path: Path, vocab: dict, previo: dict | None) -> int:
         con.executemany("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", meta)
         con.execute("COMMIT")
     return len(poner) + len(quitar)
+
+
+def esquema(path: Path) -> int:
+    with closing(_con(path)) as con:
+        return int(con.execute("SELECT v FROM meta WHERE k = 'schema'").fetchone()[0])
 
 
 def copiar(path: Path, dest: Path) -> None:

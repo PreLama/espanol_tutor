@@ -298,6 +298,12 @@ def cola_p(rrs: list[float], fallos: int) -> float:
     return sum(dist[fallos:])
 
 
+def etapa(p: dict, cfg=Config) -> str:
+    """nueva, madura (все карточки слова прочные) или aprendiendo; журнал не нужен."""
+    s = [(estado(p, t) or {}).get("stability") for t in tarjetas(p)]
+    return "nueva" if nueva(p) else "madura" if None not in s and min(s) >= cfg.MADURA_S else "aprendiendo"
+
+
 def analisis_palabra(p: dict, rows: list[dict], ahora: datetime, cfg=Config) -> dict:
     """Память слова по карточкам и автотеги (не хранятся): nueva, aprendiendo, madura, debil, sanguijuela, en_pausa.
 
@@ -321,7 +327,7 @@ def analisis_palabra(p: dict, rows: list[dict], ahora: datetime, cfg=Config) -> 
                   "debil": pv < cfg.DEBIL_P, "sanguijuela": pv < cfg.SANGUIJUELA_P}
     s = [out[t]["s"] for t in out]
     brecha = out["rec"]["s"] - out["prod"]["s"] if not p.get("forma") and len(s) == 2 and None not in s else None
-    tags = ["nueva"] if nueva(p) else ["madura"] if None not in s and min(s) >= cfg.MADURA_S else ["aprendiendo"]
+    tags = [etapa(p, cfg)]
     tags += [x for x in ("debil", "sanguijuela") if any(c[x] for c in out.values())]
     tags += ["en_pausa"] if p.get("suspendida") else []
     return {"tarjetas": out, "brecha_s": brecha, "tags": tags}

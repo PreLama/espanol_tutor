@@ -235,8 +235,8 @@ def _carrera(monkeypatch, cambiar):
     """Вторая запись успела между проверкой урока и замком: первая загрузка отдает снимок до нее."""
     real = cl.store.load
     llamadas = []
-    def load(ctx):
-        d = real(ctx)
+    def load(ctx, *a):
+        d = real(ctx, *a)
         if not llamadas:
             cambiar(d)
         llamadas.append(1)

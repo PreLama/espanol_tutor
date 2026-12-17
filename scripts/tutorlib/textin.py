@@ -104,3 +104,68 @@ def slug(es: str) -> str:
     if not s:
         raise Invalid("es: в названии нужны латинские буквы или цифры")
     return s
+
+
+VEREDICTOS = ("exacto", "tilde", "articulo", "casi", "no")
+
+
+def _resp(s: str) -> str:
+    """Ответ для сравнения: без пометок в скобках и знаков препинания, «йо» = е; ударения остаются."""
+    s = search_key(_PARENS.sub(" ", s)).replace("ё", "е")
+    return " ".join("".join(" " if unicodedata.category(c)[0] in "PS" else c for c in s).split())
+
+
+def _sin(s: str) -> str:
+    """Без ударений, тильды и умлаута у латинских букв (á, ñ, ü); кириллица как есть: й - не и."""
+    return "".join(d[0] if (d := unicodedata.normalize("NFD", c))[0].isascii() and d[0].isalpha() else c for c in s)
+
+
+def variantes_articulo(s: str) -> list[str]:
+    """«el/la estudiante» - оба рода по отдельности; без пары артиклей - сама строка."""
+    s = s.strip()
+    if not (m := _ART_PAR_INICIO.match(s)):
+        return [s]
+    return [f"{a} {s[m.end():]}" for a in re.split(r"\s*/\s*", m.group().strip())]
+
+
+def _art(s: str) -> tuple[str | None, str]:
+    w = s.split(" ", 1)
+    return (w[0], w[1]) if len(w) == 2 and w[0] in ARTICLES else (None, s)
+
+
+def _una(a: str, b: str) -> bool:
+    """Расстояние Левенштейна не больше 1."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    i = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
+
+
+def veredicto(resp: str, esperadas: list[str]) -> str:
+    """Введенный ответ против верных: exacto, tilde (разница только в ударениях и ñ), articulo (не тот артикль или его нет),
+    casi (одна буква), no. Из нескольких верных берется лучший вердикт; пара «el/la x» в ответе - каждый род отдельно,
+    итог - худший из них."""
+    esperadas = [v for e in esperadas for v in variantes_articulo(e)]
+    return max((_veredicto(r, esperadas) for r in variantes_articulo(resp)), key=VEREDICTOS.index)
+
+
+def _veredicto(resp: str, esperadas: list[str]) -> str:
+    r = _resp(resp)
+    mejor = len(VEREDICTOS) - 1
+    for e in esperadas:
+        x = _resp(e)
+        if not r or not x:
+            continue
+        (ar, nr), (ax, nx) = _art(r), _art(x)
+        if r == x:
+            v = 0
+        elif _sin(r) == _sin(x):
+            v = 1
+        elif ax is not None and ar != ax and _sin(nr) == _sin(nx):
+            v = 2
+        elif _una(r, x) or _una(_sin(r), _sin(x)):
+            v = 3
+        else:
+            continue
+        mejor = min(mejor, v)
+    return VEREDICTOS[mejor]

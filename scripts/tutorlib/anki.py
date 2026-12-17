@@ -324,6 +324,8 @@ def _sincronizar(ctx, d, conocidas: dict | None = None) -> int:
                 p["anki_lapsos"] = lapsos[p["id"]]
             if p["id"] in huellas:
                 p["anki_huella"] = huellas[p["id"]]
+            if p["id"] in lapsos:   # сверено с Anki: правка из панели дошла
+                p.pop("anki_cambio", None)
     try:
         for p, n in zip(words, notas, strict=True):
             if not n:
@@ -356,7 +358,8 @@ def _sincronizar(ctx, d, conocidas: dict | None = None) -> int:
         for tags, ids in quitar.items():
             ctx.anki.call("removeTags", t, notes=ids, tags=tags)
     finally:   # отпечаток уже переписанных полей не теряем, даже если дальнейший вызов оборвался
-        if huellas or any(p.get("anki_lapsos") != lapsos.get(p["id"], p.get("anki_lapsos")) for p in words):
+        if huellas or any(p.get("anki_lapsos") != lapsos.get(p["id"], p.get("anki_lapsos"))
+                          or (p.get("anki_cambio") and p["id"] in lapsos) for p in words):
             store.write_cycle(ctx, mutate)
     return len({c for ids in mover.values() for c in ids})
 
@@ -374,7 +377,8 @@ def _log(ctx, e) -> None:
 def send_pending(ctx, siempre: bool = False) -> list[str]:
     """Новые слова - в Anki, затем подколоды, теги и забывания. Без новых слов - только по просьбе (siempre)."""
     d = store.load(ctx)
-    if not _anki(d) or not (siempre or pendientes(d.vocab)):
+    # anki_cambio - слово правили в панели: заметку надо догнать, даже если новых слов нет
+    if not _anki(d) or not (siempre or pendientes(d.vocab) or any(p.get("anki_cambio") for p in d.vocab["palabras"])):
         return []
     try:
         mazos = ensure_ready(ctx, d)

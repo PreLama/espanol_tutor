@@ -632,7 +632,8 @@ def _tab_palabras(v: _Vista, pal) -> list[str]:
     return out
 
 
-def dashboard_html(ctx, d, cur, mapa=None, pal=None) -> str:
+def dashboard_html(ctx, d, cur, mapa=None, pal=None, servido: bool = False) -> str:
+    """servido - страница сервера панели: CSS и JS отдельными адресами (CSP без inline), в файле - внутри страницы."""
     e = html.escape
     v = _Vista(ctx, d, cur)
     p = v.p
@@ -641,7 +642,8 @@ def dashboard_html(ctx, d, cur, mapa=None, pal=None) -> str:
     out = ["<!DOCTYPE html>", f"<!-- {WARNING} -->", '<html lang="ru">', "<head>", '<meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width, initial-scale=1">',
            '<meta name="color-scheme" content="dark light">',
-           f"<title>{e(p.get('nombre') or 'Прогресс')}</title>", f"<style>\n{CSS}\n</style>", "</head>", "<body>", "<main>", "<header>",
+           f"<title>{e(p.get('nombre') or 'Прогресс')}</title>",
+           '<link rel="stylesheet" href="/static/panel.css">' if servido else f"<style>\n{CSS}\n</style>", "</head>", "<body>", "<main>", "<header>",
            f"<h1>{e(p.get('nombre') or 'Прогресс')}</h1>", f'<p class="meta">Обновлено {when}</p>']
     if p.get("objetivos"):
         out.append(f'<p class="meta">Цели: {e(", ".join(OBJ_RU.get(o, o) for o in p["objetivos"]))}</p>')
@@ -656,7 +658,7 @@ def dashboard_html(ctx, d, cur, mapa=None, pal=None) -> str:
     for k, cuerpo in (("hoy", _tab_hoy(v)), ("temas", _tab_temas(v, mapa or _mapa(d.state, cur))),
                       ("errores", _tab_errores(v)), ("palabras", _tab_palabras(v, pal))):
         out += [f'<div id="p-{k}" class="panel">', *cuerpo, "</div>"]
-    out += [f"<script>\n{JS}\n</script>", "</main>", "</body>", "</html>"]
+    out += ['<script src="/static/panel.js"></script>' if servido else f"<script>\n{JS}\n</script>", "</main>", "</body>", "</html>"]
     return "\n".join(out) + "\n"
 
 
@@ -695,12 +697,25 @@ def abrir(path: Path) -> bool:
         return False
 
 
-def cmd_panel(ctx, _args, _stdin):
-    with store.locked(ctx):
-        render_all(ctx, store.load(ctx))
-    ok = abrir(ctx.root / "dashboard.html")
-    print("Панель открыта." if ok else "Не получилось открыть панель: открой dashboard.html в папке репетитора.",
-          file=ctx.out)
+def cmd_panel(ctx, args, _stdin):
+    """Панель с карточками через локальный сервер; сервер не поднялся - статичная панель и строка с причиной."""
+    from tutorlib import servidor   # здесь: servidor импортирует render
+    destino = servidor.validar_ir(getattr(args, "ir", None))
+    store.load(ctx)   # отказ 11/12 до замка запуска и servidor.json: при отказе ничего не создано
+    try:
+        url = servidor.url_panel(ctx, destino)
+    except servidor.Fallo as e:
+        with store.locked(ctx):
+            render_all(ctx, store.load(ctx))
+        ok = abrir(ctx.root / "dashboard.html")
+        print(f"Карточки в панели не запустились: {e.line}. "
+              + ("Открыта панель без карточек; " if ok else "Открой dashboard.html в папке занятий; ")
+              + "повтори «открой панель», а если не поможет - напиши «диагностика».", file=ctx.out)
+        return 0
+    if servidor.navegador(url):
+        print(f"Панель открыта в браузере. Если окно не появилось, открой ссылку: {url}", file=ctx.out)
+    else:
+        print(f"Браузер не открылся: открой ссылку на панель: {url}", file=ctx.out)
     return 0
 
 
@@ -709,4 +724,10 @@ def _bloque(ctx, _d) -> None:
 
 
 store.after_commit.extend([render_all, _bloque])
-cli.register("panel", lambda sub: sub.add_parser("panel").set_defaults(_func=cmd_panel))
+def _setup_panel(sub):
+    p = sub.add_parser("panel")
+    p.add_argument("--ir", default=None)
+    p.set_defaults(_func=cmd_panel)
+
+
+cli.register("panel", _setup_panel)

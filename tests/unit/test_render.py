@@ -78,6 +78,11 @@ def test_dashboard(ctx, cur_sint):
     # единственный скрипт - постоянный: данные ученика в него не попадают
     assert re.findall(r"<script>\n(.*?)\n</script>", html, re.S) == [render.JS] and html.count("<script") == 1
     assert not any(s in html for s in ("://", "@import", "url(", "style=", "осталось", "просроч"))
+    # страница сервера панели (CSP без inline): та же панель, CSS и JS - постоянные адреса; проверки CSS ниже - и для нее
+    servida = render.dashboard_html(ctx, datos(), cur_sint, servido=True)
+    assert servida == html.replace(f"<style>\n{render.CSS}\n</style>", '<link rel="stylesheet" href="/static/panel.css">') \
+        .replace(f"<script>\n{render.JS}\n</script>", '<script src="/static/panel.js"></script>')
+    assert "<style" not in servida and servida.count("<script") == 1 and "://" not in servida
     css = html.split("<style>")[1].split("</style>")[0]
     tokens = re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", css)  # токены цвета: только #rrggbb, в темной и светлой схеме
     assert tokens and all(re.fullmatch(r"#[0-9a-f]{6}", v.strip()) for _, v in tokens), tokens
@@ -154,8 +159,12 @@ def test_panel(ctx, run, monkeypatch):
         held.append(True)
     monkeypatch.setattr(render, "render_all", fake_render)
     monkeypatch.setattr(render, "abrir", lambda p: opened.append(p) or True)
-    code, out = run("panel")
-    assert code == 0 and out.strip() == "Панель открыта." and held == [True] and opened == [ctx.root / "dashboard.html"]
+    code, out = run("panel")   # сервер панели не запустился (conftest.sin_servidor): статичная панель и причина одной строкой
+    assert code == 0 and held == [True] and opened == [ctx.root / "dashboard.html"]
+    assert out == ("Карточки в панели не запустились: не удалось запустить сервер панели. Открыта панель без карточек; "
+                   "повтори «открой панель», а если не поможет - напиши «диагностика».\n")
+    monkeypatch.setattr(render, "abrir", lambda p: False)
+    assert "Открой dashboard.html в папке занятий; " in run("panel")[1]
 def test_newer_major_changes_nothing(ctx, run, plugin_tpl, monkeypatch):
     monkeypatch.setattr(ctx, "plugin", plugin_tpl)
     monkeypatch.setattr(render, "abrir", lambda _p: pytest.fail("abrir"))

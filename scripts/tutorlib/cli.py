@@ -11,7 +11,8 @@ from tutorlib.ctx import Config, Ctx, make_ctx
 from tutorlib.codigos import BAD_CALL, INTERNAL, TutorError, log_failure
 
 _SUBCOMMANDS: dict[str, Callable] = {}
-COMMAND_MODULES: tuple[str, ...] = ("tutorlib.temas", "tutorlib.perfil", "tutorlib.errores", "tutorlib.vocab", "tutorlib.clase", "tutorlib.render", "tutorlib.estado", "tutorlib.anki", "tutorlib.reporte", "tutorlib.libros")
+COMMAND_MODULES: tuple[str, ...] = ("tutorlib.temas", "tutorlib.perfil", "tutorlib.errores", "tutorlib.vocab", "tutorlib.clase", "tutorlib.render", "tutorlib.estado", "tutorlib.anki", "tutorlib.reporte", "tutorlib.libros", "tutorlib.servidor")
+OCULTAS = ("servidor",)   # служебные команды: в списке команд для модели их нет
 
 
 def register(name: str, setup: Callable[[argparse._SubParsersAction], None]) -> None:
@@ -26,13 +27,13 @@ class TutorParser(argparse.ArgumentParser):
 
     def error(self, _message):  # английский текст argparse ученику не показывается
         if self.prog == "tutor":
-            raise TutorError(BAD_CALL, "неизвестная команда. Команды: " + ", ".join(_SUBCOMMANDS))
+            raise TutorError(BAD_CALL, "неизвестная команда. Команды: " + ", ".join(k for k in _SUBCOMMANDS if k not in OCULTAS))
         form = " ".join(self.format_usage().removeprefix("usage: ").split())
         raise TutorError(BAD_CALL, "неверный вызов. Форма: " + form)
 
     def parse_known_args(self, args=None, namespace=None):
         if self.prog == "tutor" and args is not None and not args:
-            raise TutorError(BAD_CALL, "не указана команда. Команды: " + ", ".join(_SUBCOMMANDS))
+            raise TutorError(BAD_CALL, "не указана команда. Команды: " + ", ".join(k for k in _SUBCOMMANDS if k not in OCULTAS))
         ns, extra = super().parse_known_args(args, namespace)
         if extra and self.prog != "tutor":  # иначе о лишних аргументах сообщит корень и форма потеряется
             self.error("extra")
