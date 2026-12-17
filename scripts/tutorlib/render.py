@@ -9,7 +9,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
-from tutorlib import bloque, cli, curriculum, dias, errores, lexico, store, temas, textin
+from tutorlib import bloque, cli, curriculum, dias, errores, lexico, memoria, store, temas, textin
 
 WARNING = "Файл создается автоматически. Правки - через чат, ручные правки будут перезаписаны"
 # те же слова, что у скилла progreso: «уверенно», «тренируем», «начаты»
@@ -310,7 +310,8 @@ def _dias_activos(ctx, d) -> set[date]:
     """Дни занятий: урок или слова, блок заданий, ошибки (у задания на слова темы нет), повтор слов в чате. Повторы в самом Anki не видны."""
     ts = [x["t"] for x in (*d.state["clases"], *d.errores)]
     ts += [r["t"] for e in d.state["temas"].values() for r in e.get("res") or []]
-    ts += [r["t"] for r in d.vocab["repasos"]]
+    # оценки и слова из упражнений; отмены, границы reinicio и погашенные оценки - не занятие
+    ts += [r["t"] for r in memoria.vivas(d.vocab["repasos"], reinicio=False) if r.get("r") in memoria.RATING or r.get("src") == "ejercicio"]
     return {_dia(ctx, t) for t in ts}
 
 
@@ -474,7 +475,8 @@ def _tab_hoy(v: _Vista) -> list[str]:
     out += ['<section id="clases"><h2>Занятия</h2>', *_rows([
         (f"Уроков за {ndias} дней", "", sum(_desde(ctx, c["t"], corte) for c in clases)),
         ("Всего уроков", "", len(clases)), ("Последний урок", "", ult), *filas,
-        (f"Повторений слов за {ndias} дней", "", sum(_desde(ctx, r["t"], corte) for r in v.d.vocab["repasos"]))]),
+        (f"Повторений слов за {ndias} дней", "", sum(_desde(ctx, r["t"], corte) for r in memoria.vivas(v.d.vocab["repasos"], reinicio=False)
+                                                    if r.get("r") in memoria.RATING))]),   # без упражнений и отмен
         "</section>"]
     return out
 
@@ -584,13 +586,14 @@ def _tab_palabras(v: _Vista, pal) -> list[str]:
     if store.is_anki(v.p):
         filas.append(("Повторение", "", "в Anki"))
     else:
-        nuevas = sum(1 for w in pal if w.get("fsrs") is None)
+        nuevas = sum(1 for w in pal if memoria.nueva(w))
         filas += [("Новых", "", nuevas), ("В повторении", "", len(pal) - nuevas)]
-        duras = sum(1 for w in pal if w.get("fsrs") is not None and w["id"] in dif)
+        duras = sum(1 for w in pal if not memoria.nueva(w) and w["id"] in dif)
         grafico = _dona([("g-nuevo", "новые", nuevas), ("g-practicando", "в повторении", len(pal) - nuevas - duras),
                          ("g-dificil", "трудные", duras)], "Слова", str(len(pal)))
     if dif:
-        filas.append(("Трудных", f"забывались {cfg.LAPSOS_DIFICIL} раза и больше", len(dif)))
+        filas.append(("Трудных", f"забывались {cfg.LAPSOS_DIFICIL} раза и больше" if store.is_anki(v.p)
+                      else "забываются чаще, чем ожидалось", len(dif)))
     out = ['<section id="palabras"><h2>Словарь</h2>', *grafico, *_rows(filas)]
     if pal:
         lista = []

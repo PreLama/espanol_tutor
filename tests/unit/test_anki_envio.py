@@ -61,13 +61,14 @@ def test_cambio_sin_anki(ctx, fake_anki, run, tdir, modo, linea):
     assert (code, out.strip()) == (11, linea)
     assert (tdir / ".tutor" / "state.json").read_bytes() == antes
 def test_anki_a_builtin(ctx, fake_anki, run):
-    sembrar(ctx, [{"es": f"la cosa{i}", "anki_id": 100 + i, "dir": "ru_es", "primer_repaso": "2026-12-01", "fsrs": CARD}
+    sembrar(ctx, [{"es": f"la cosa{i}", "anki_id": 100 + i, "prod_abierta": True, "primer_repaso": "2026-12-01", "fsrs": CARD,
+                   "fsrs_prod": CARD}
                   for i in range(12)] + [{"es": "el borrado", "anki_borrada": True}], **A)
     assert run("perfil", "set", "vocab_modo=builtin")[0] == 0 and fake_anki.calls == []
     p = ps(ctx)
-    assert all((w["fsrs"], w["primer_repaso"], w["dir"]) == (None, None, "es_ru") for w in p.values())
+    assert all((w["fsrs"], w["fsrs_prod"], w["primer_repaso"], w["prod_abierta"]) == (None, None, None, False) for w in p.values())
     assert p["la cosa0"]["anki_id"] == 100 and p["el borrado"]["anki_borrada"] is True
-    assert len(vocab.due(store.load(ctx), ctx)) == ctx.cfg.NEW_PER_DAY
+    assert len(vocab.due(store.load(ctx), ctx)) == ctx.cfg.NUEVAS_MAX
     code, out = run("anki", "repasar")
     assert (code, out.strip()) == (10, "словарь ведется в чате: вместо anki repasar вызови tutor vocab due (код 10)")
 def test_poll_due_sin_suspendidas_ni_enterradas(ctx, fake_anki):

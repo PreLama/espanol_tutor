@@ -20,13 +20,6 @@ def test_listas():
         {"campo": 4, "tags": ["sustantivo", "nivel_a1"]})
 
 
-def test_lapsos_chat_como_en_anki():
-    def rep(pid, r): return {"palabra": pid, "r": r}
-    v = {"repasos": [rep(1, "fallo"), rep(1, "fallo"), rep(1, "ok"), rep(1, "fallo"), rep(1, "fallo"), rep(1, "fallo"),
-                     rep(2, "ok"), rep(2, "fallo")]}
-    assert lexico.lapsos_chat(v) == {1: 3, 2: 1}                                 # провалы до первого успеха не в счет
-
-
 def test_clase_tema_y_tags(ctx, run):
     sembrar(ctx, [])
     w = {"es": "el billete", "ru": ["билет"], "campo": 14, "tags": ["sustantivo", "nivel_a1"]}
@@ -98,8 +91,12 @@ def test_anki_campos_siguen_al_diccionario(ctx, fake_anki, run):
     assert fake_anki.notas[nid]["fields"]["ru"] == "моя правка" and "updateNoteFields" not in fake_anki.acciones()[n:]
 
 
-def test_dificiles_umbral_configurable(ctx):
-    sembrar(ctx, ["el uno"])
+def test_dificiles_umbral_configurable(ctx):   # anki: порог провалов; свои карточки: неожиданные провалы
+    sembrar(ctx, ["el uno", "el dos"], **A)
+    store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(anki_lapsos=2))
     d = store.load(ctx)
-    d.vocab["repasos"] = [{"palabra": 1, "r": "ok"}] + [{"palabra": 1, "r": "fallo"}] * 2
     assert lexico.dificiles(d) == [] and [p["es"] for p in lexico.dificiles(d, ctx.cfg.LAPSOS_DIFICIL - 1)] == ["el uno"]
+    d.state["perfil"]["vocab_modo"] = "builtin"
+    d.vocab["repasos"] = [{"t": "2026-12-01T10:00:00Z", "palabra": 1, "r": r} for r in ("fallo", "ok", "fallo", "fallo", "fallo")]
+    d.vocab["repasos"] += [{"t": "2026-12-01T10:00:00Z", "palabra": 2, "r": r} for r in ("ok", "ok", "fallo", "ok")]
+    assert [p["es"] for p in lexico.dificiles(d)] == ["el uno"]   # старые строки без rr - по 0,9; первая оценка не в счет

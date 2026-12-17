@@ -24,7 +24,7 @@ PERFIL = {
     "objetivos": [], "trabajo": None,
     "nivel": None, "espanol": None,
     "vocab_modo": "builtin", "anki_mazo": "Espanol", "anki_perfil": None,
-    "onboarding": None,
+    "onboarding": None, "minutos_dia": 15, "respuesta": "auto",
 }
 HOLD = """
 import fcntl, os, sys, time
@@ -465,6 +465,7 @@ def test_ramas_windows(ctx, monkeypatch, tmp_path):   # сама Windows зде�
 LEGADO = {"palabras": [{"id": 2, "es": "el niño", "ru": ["реб\u0451нок"], "ejemplos": ["El niño come."], "nuevo": 1},
                        {"id": 1, "es": "la casa", "ru": ["дом"], "ejemplos": [], "fsrs": None}],
           "repasos": [{"t": "2026-12-10T10:00:00Z", "palabra": 1, "r": "ok", "rating": "good"}], "next_id": 3, "otro": [1]}
+LEIDO = vocabdb.subir(json.loads(json.dumps(LEGADO)), 1)   # vocab.json после шагов PASOS в памяти
 
 
 def legado(ctx, vocab=LEGADO, version="1.7"):
@@ -487,7 +488,7 @@ def test_lectura_sin_cambios_no_crea_nada(ctx):   # читатель без за
     legado(ctx)
     before = arbol(ctx.root)
     d = store.load(ctx)
-    assert d.vocab == LEGADO and d.vprev is None and arbol(ctx.root) == before
+    assert d.vocab == LEIDO and d.vprev is None and arbol(ctx.root) == before
 
 
 def test_migracion_en_la_primera_escritura(ctx):
@@ -500,7 +501,7 @@ def test_migracion_en_la_primera_escritura(ctx):
     assert json.loads((t / "backups" / premig / "state.json").read_text())["schema_version"] == "1.7"
     d = store.load(ctx)
     assert d.state["schema_version"] == "2.0" and d.state["futuro"] == {"x": 1} and d.state["perfil"]["unidad"] == "3"
-    assert d.vocab == {**LEGADO, "palabras": LEGADO["palabras"][::-1]}   # порядок слов - по id
+    assert d.vocab == {**LEIDO, "palabras": LEIDO["palabras"][::-1]}   # порядок слов - по id
     assert sorted(p.name for p in t.iterdir()) == ["backups", "errores.jsonl", "lock", "state.json", "vocab.db"]
     store.write_cycle(ctx, put)
     assert [n for n in snaps(ctx) if n.endswith("-premig")] == [premig]   # второй записи перенос не нужен
@@ -526,7 +527,7 @@ def test_migracion_cortada_deja_vocab_json(ctx, monkeypatch, donde):
     assert (t / "vocab.json").read_bytes() == bytes_json and not (t / "vocab.db").exists()
     assert not list(t.glob(".tmp-*"))
     monkeypatch.undo()
-    assert store.load(ctx).vocab == LEGADO   # state.json мог стать 2.0: vocab.json при нем читается
+    assert store.load(ctx).vocab == LEIDO   # state.json мог стать 2.0: vocab.json при нем читается
     store.write_cycle(ctx, put)
     assert store.load(ctx).vocab["palabras"][0]["id"] == 1 and not (t / "vocab.json").exists()
 
@@ -621,7 +622,7 @@ def test_10k_palabras_una_tarjeta_rapido(ctx, capsys):
     from tutorlib import vocab
     d = store.blank()
     d.vocab["palabras"] = [{"id": i, "es": f"la cosa{i}", "ru": ["вещь"], "ejemplos": [f"Tengo la cosa{i}."], "fsrs": None,
-                            "dir": "es_ru", "primer_repaso": None, "tags": []} for i in range(1, 10001)]
+                            "fsrs_prod": None, "prod_abierta": False, "primer_repaso": None, "tags": []} for i in range(1, 10001)]
     d.vocab["repasos"] = [{"t": "2026-12-10T10:00:00Z", "palabra": i, "r": "ok", "rating": "good"} for i in range(1, 30001)]
     d.vocab["next_id"] = 10001
     store.commit(ctx, d)

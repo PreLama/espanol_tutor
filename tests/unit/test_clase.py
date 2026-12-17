@@ -215,7 +215,7 @@ def test_aviso_de_muchas_palabras_una_vez_al_cruzar(run, cfg):
     code, out = clase(run, {"palabras": cosas(lim, lim + 1)})
     assert code == 0 and out.splitlines()[1] == (
         f"новых слов за сегодня: {lim + 1} - это много: за день мозг обычно не успевает столько обработать "
-        f"и закрепить в памяти; в повтор они придут по {cfg.NEW_PER_DAY} в день")
+        f"и закрепить в памяти; в повтор они придут по {cfg.NUEVAS_MAX} в день")
     code, out = clase(run, {"palabras": cosas(lim + 1, lim + 2)})   # порог уже пройден: на каждом слове не повторяем
     assert code == 0 and AVISO not in out
 def test_aviso_cuenta_el_dia_desde_las_4(run, ctx, cfg):

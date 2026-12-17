@@ -34,6 +34,12 @@ def _text(v: str) -> str:
     return v
 
 
+def _minutos(v: str) -> int:
+    if not (v.isascii() and v.isdigit() and 5 <= int(v) <= 120):
+        raise textin.Invalid("допустимо целое число минут от 5 до 120")
+    return int(v)
+
+
 FIELDS: dict[str, Callable[[str], object]] = {
     "nombre": _text, "genero": _one_of("f", "m"), "trato": _one_of("ty", "vy"),
     "escuela": _text, "nivel_curso": _one_of(*temas.LEVELS), "unidad": _text, "estudia": _text,
@@ -41,6 +47,7 @@ FIELDS: dict[str, Callable[[str], object]] = {
     "nivel": _one_of(*temas.LEVELS), "espanol": _one_of("ru", "mixto", "es"),
     "vocab_modo": _one_of("builtin", "anki"), "anki_mazo": _text, "anki_perfil": _text,
     "onboarding": _one_of("listo", "repetir"),
+    "minutos_dia": _minutos, "respuesta": _one_of("auto", "botones", "escribir"),
 }
 
 
@@ -97,7 +104,7 @@ def set_fields(d: store.Datos, cur, pairs: list[tuple[str, str]], ctx) -> list[s
                                       f"дней практики {info['dias']} из {info['dias_min']}, проверка: {temas.prueba_texto(info)}); понизить можно сразу")
     esp_viejo = ESPANOL_POR_NIVEL.get(p.get("nivel"))   # espanol, взятый по умолчанию от прежнего уровня
     if store.is_anki(p) and vals.get("vocab_modo") == "builtin":
-        anki.volver_a_builtin(d.vocab)  # под замком, вместе со сменой режима (5.6)
+        anki.volver_a_builtin(d.vocab, dias.now_iso(ctx))  # под замком, вместе со сменой режима (5.6)
     for k, v in vals.items():
         if k != "onboarding":
             p[k] = v

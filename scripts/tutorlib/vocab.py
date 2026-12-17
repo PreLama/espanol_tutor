@@ -2,14 +2,11 @@
 import json
 from collections import Counter
 
-from fsrs import Card, Rating, Scheduler
-
-from tutorlib import anki, cli, dias, lexico, store, textin
+from tutorlib import anki, cli, dias, lexico, memoria, store, textin
 from tutorlib.ctx import Ctx
 from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
+from tutorlib.memoria import RATING, SCHEDULER  # noqa: F401 (SCHEDULER - для тестов и прежних вызовов)
 
-SCHEDULER = Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
-RATING = {"ok": Rating.Good, "pista": Rating.Hard, "fallo": Rating.Again, "facil": Rating.Easy}
 GENERO = {a: "m" if a in ("el", "un", "los", "unos") else "f" for a in textin.ARTICLES}  # el billete = un billete
 ANKI_REVIEW = "в режиме anki повтор в чате не записывается"
 
@@ -68,7 +65,8 @@ def add_forma(vocab: dict, item: dict, t: str, fuente: str, clase_id: str | None
     if p is None:
         p = {"id": vocab["next_id"], "es": item["forma"], "ru": [etiqueta(f)], "ejemplos": [item["frase"]],
              "fuente": fuente, "tags": ["verbo"], "t": t, "clase_id": clase_id,
-             "fsrs": None, "dir": "ru_es", "primer_repaso": None, "anki_id": None, "anki_borrada": False, "forma": f}
+             "fsrs": None, "fsrs_prod": None, "prod_abierta": True, "primer_repaso": None, "anki_id": None,
+             "anki_borrada": False, "etiquetas": [], "suspendida": False, "forma": f}
         vocab["palabras"].append(p)
         vocab["next_id"] += 1
         return p, True
@@ -122,7 +120,8 @@ def add_or_merge(vocab: dict, item: dict, t: str, fuente: str, clase_id: str | N
              "ru": [],
              "ejemplos": [item["ejemplo"]] if item.get("ejemplo") else [], "fuente": fuente,
              "tags": list(dict.fromkeys(item.get("tags") or [])), "t": t, "clase_id": clase_id,
-             "fsrs": None, "dir": "es_ru", "primer_repaso": None, "anki_id": None, "anki_borrada": False}
+             "fsrs": None, "fsrs_prod": None, "prod_abierta": False, "primer_repaso": None, "anki_id": None,
+             "anki_borrada": False, "etiquetas": [], "suspendida": False}
         vocab["palabras"].append(p)
         vocab["next_id"] += 1
         if idx is not None:
@@ -142,7 +141,7 @@ def add_or_merge(vocab: dict, item: dict, t: str, fuente: str, clase_id: str | N
         else:
             p["ejemplos"].append(ej)
     marcar(p, item.get("campo"), item.get("tags") or [])
-    if p["fsrs"] is None:
+    if memoria.nueva(p):
         p["clase_id"] = clase_id
     return p
 
@@ -176,13 +175,17 @@ def _unico(p: dict, m: list[dict]) -> str:
     return next((n for n in _nombres_forma(p) if not any(n in _nombres_forma(x) for x in otros)), _nombres_forma(p)[-1])
 
 
+def varias_formas(m: list[dict], con_id: bool = False) -> str:
+    return ("несколько форм подходят: " + ", ".join(f"{p['es']} ({p['ru'][0]})" + (f" - id {p['id']}" if con_id else "") for p in m)
+            + "; укажи одну так: " + ", ".join(_unico(p, m) for p in m))
+
+
 def quitar(vocab: dict, es: str) -> dict:
     m = buscar(vocab, es)
     if not m:
         raise TutorError(REFUSED, "такого слова нет в словаре: " + es)
     if len(m) > 1 and all(p.get("forma") for p in m):
-        raise TutorError(REFUSED, "несколько форм подходят: " + ", ".join(f"{p['es']} ({p['ru'][0]})" for p in m)
-                         + "; укажи одну так: " + ", ".join(_unico(p, m) for p in m))
+        raise TutorError(REFUSED, varias_formas(m))
     if len(m) > 1:
         raise TutorError(REFUSED, varias(m))
     vocab["palabras"].remove(m[0])
@@ -193,107 +196,79 @@ def _anki(d: store.Datos) -> bool:
     return store.is_anki(d.state["perfil"])
 
 
-def _split(d: store.Datos, ctx: Ctx) -> tuple[list[dict], list[dict], int]:
-    """Слова со сроком по (срок, id), новые по порядку показа и остаток лимита новых."""
-    today = dias.today(ctx)
-    con_plazo, nuevas = [], []
-    for p in d.vocab["palabras"]:
-        if p["fsrs"] is None:
-            nuevas.append(p)
-        else:
-            due = Card.from_dict(p["fsrs"]).due
-            if dias.local_day(due, ctx.tz, ctx.cfg.DAY_START_H) <= today:
-                con_plazo.append((due, p["id"], p))
-    ids = {p["clase_id"] for p in d.vocab["palabras"]}
-    ultimo = next((c["id"] for c in reversed(d.state["clases"]) if c["id"] in ids), None)
-    nuevas.sort(key=lambda p: (p["clase_id"] != ultimo, -p["id"]))
-    hoy = sum(p["primer_repaso"] == today.isoformat() for p in d.vocab["palabras"])
-    hoy_f = sum(p["primer_repaso"] == today.isoformat() and bool(p.get("forma")) for p in d.vocab["palabras"])
-    # формы первыми, но не больше своей квоты: их пул конечен, а слова идут потоком
-    nuevas = [p for p in nuevas if p.get("forma")][:max(0, ctx.cfg.NEW_FORMAS_PER_DAY - hoy_f)] + \
-             [p for p in nuevas if not p.get("forma")]
-    return [x[2] for x in sorted(con_plazo, key=lambda x: x[:2])], nuevas, max(0, ctx.cfg.NEW_PER_DAY - hoy)
-
-
-def _tarjeta(p: dict, n: int = 0) -> dict:
+def _tarjeta(p: dict, t: str = "rec", n: int = 0) -> dict:
     es, ru = p["es"], ", ".join(p["ru"])
-    pregunta, respuesta = (es, ru) if p["dir"] == "es_ru" else (ru, es)
-    # примеры по очереди, чтобы слово не запоминалось одной фразой; при es_ru слово уже в вопросе - пример целиком
+    pregunta, respuesta = (es, ru) if t == "rec" else (ru, es)
+    # примеры по очереди, чтобы слово не запоминалось одной фразой; при узнавании слово уже в вопросе - пример целиком
     ej = p["ejemplos"][n % len(p["ejemplos"])] if p["ejemplos"] else ""
-    if p["dir"] == "ru_es" and (f := textin.forma_en(ej)) and f.casefold() not in es.casefold():
+    if t == "prod" and (f := textin.forma_en(ej)) and f.casefold() not in es.casefold():
         respuesta += f" (во фразе: {f})"   # в пропуск ученик пишет форму из фразы, а не словарную
-    return {"id": p["id"], "dir": p["dir"], "pregunta": pregunta, "respuesta": respuesta,
-            "ejemplo": textin.completar(ej, es) if ej and p["dir"] == "es_ru" else textin.hueco(ej)}
+    return {"id": p["id"], "tarjeta": t, "pregunta": pregunta, "respuesta": respuesta,
+            "ejemplo": textin.completar(ej, es) if ej and t == "rec" else textin.hueco(ej)}
 
 
 def due(d: store.Datos, ctx: Ctx) -> list[dict]:
     if _anki(d):
-        cards = sorted(d.vocab["palabras"], key=lambda p: -p["id"])
+        cards = [(p, memoria.tarjetas(p)[0]) for p in sorted(d.vocab["palabras"], key=lambda p: -p["id"])]
     else:
-        con_plazo, nuevas, resto = _split(d, ctx)
-        cards = con_plazo + nuevas[:resto]
+        cards = [(e["p"], e["tarjeta"]) for e in memoria.cola(d, ctx)]
     vistos = Counter(r["palabra"] for r in d.vocab["repasos"])
-    return [_tarjeta(p, vistos[p["id"]]) for p in cards[:ctx.cfg.SESSION_MAX]]
+    return [_tarjeta(p, t, vistos[p["id"]]) for p, t in cards[:ctx.cfg.SESSION_MAX]]
 
 
 def count_due(d: store.Datos, ctx: Ctx) -> int:
-    if _anki(d):
-        return 0
-    con_plazo, nuevas, resto = _split(d, ctx)
-    return len(con_plazo) + min(len(nuevas), resto)
+    return 0 if _anki(d) else len(memoria.cola(d, ctx))
 
 
-def review(d: store.Datos, pid: int, outcome: str, ctx: Ctx) -> str | None:
+def review(d: store.Datos, pid: int, outcome: str, ctx: Ctx, tarjeta: str | None = None) -> dict | None:
+    """Оценка из чата; строка журнала или None - дубль вызова."""
     if _anki(d):
         raise TutorError(REFUSED, ANKI_REVIEW)
-    p = next((x for x in d.vocab["palabras"] if x["id"] == pid), None)
-    if p is None:
-        raise TutorError(REFUSED, f"слова с номером {pid} нет в словаре: возможно, его убрали")
-    now = ctx.clock()
-    prev = next((r for r in reversed(d.vocab["repasos"]) if r["palabra"] == pid), None)
-    if prev and prev["r"] == outcome and abs((now - dias.parse_iso(prev["t"])).total_seconds()) < ctx.cfg.REPETIDO_S:
-        return None  # двойной вызов за одну реплику: вторая оценка исказила бы интервал; другой исход - это исправление
-    if p["fsrs"] is None:
-        card = Card(card_id=pid)
-        p["primer_repaso"] = dias.today(ctx).isoformat()
+    return memoria.review(d, pid, outcome, ctx, tarjeta)
+
+
+def poner_nota(p: dict, texto: str | None, cfg) -> None:
+    """Заметка ученика к слову; пустая убирает. У формы своя подсказка forma.nota, эта - отдельно."""
+    if texto in (None, ""):
+        p.pop("nota", None)
     else:
-        card = Card.from_dict(p["fsrs"])
-        if card.last_review:
-            now = max(now, card.last_review)  # часы Mac ушли назад: расписание не откатывается
-    card, _ = SCHEDULER.review_card(card, RATING[outcome], review_datetime=now)
-    p["fsrs"] = card.to_dict()
-    if outcome != "fallo" and not p.get("forma"):   # после провала то же направление: иначе узнавание маскирует провал в продуктивную сторону; форма всегда RU→ES
-        p["dir"] = "ru_es" if p["dir"] == "es_ru" else "es_ru"
-    rating = RATING[outcome].name.lower()
-    d.vocab["repasos"].append({"t": dias.utc_iso(now), "palabra": pid, "r": outcome, "rating": rating})
-    return rating
+        p["nota"] = textin.field(texto, "nota", cfg.FIELD_MAX, multiline=True)
+
+
+def suspender(p: dict, si: bool = True) -> None:
+    """Пауза: карточки слова не идут в очередь, история и расписание остаются."""
+    p["suspendida"] = bool(si)
 
 
 def cmd_due(ctx: Ctx, _args, _stdin):
     d = store.load(ctx)
     lines = ["режим anki: этот повтор в Anki не засчитается"] if _anki(d) else []
-    fallos = Counter()   # провалы подряд, до последнего успеха
-    for r in d.vocab["repasos"]:
-        fallos[r["palabra"]] = fallos[r["palabra"]] + 1 if r["r"] == "fallo" else 0
+    por_id = {p["id"]: p for p in d.vocab["palabras"]}
+    fallos = Counter()   # провалы карточки подряд, до последнего успеха
+    for r in memoria.vivas(d.vocab["repasos"]):
+        if r.get("r") in RATING and not r.get("practica") and (p := por_id.get(r["palabra"])):
+            k = (p["id"], memoria.de_fila(r, p))
+            fallos[k] = fallos[k] + 1 if r["r"] == "fallo" else 0
     cards = due(d, ctx)
-    formas = {p["id"] for p in d.vocab["palabras"] if p.get("forma")}
-    lines += [f"{c['id']} | {'ФОРМА' if c['id'] in formas else 'ES→RU' if c['dir'] == 'es_ru' else 'RU→ES'} | {c['pregunta']} | "
-              f"{c['respuesta']} | {c['ejemplo'] or '-'}"
-              + (f" | провалов: {fallos[c['id']]}" if fallos[c["id"]] >= ctx.cfg.LAPSOS_DIFICIL else "")
+    lines += [f"{c['id']} | {'ФОРМА' if por_id[c['id']].get('forma') else 'ES→RU' if c['tarjeta'] == 'rec' else 'RU→ES'} | "
+              f"{c['pregunta']} | {c['respuesta']} | {c['ejemplo'] or '-'}"
+              + (f" | провалов: {n}" if (n := fallos[c["id"], c["tarjeta"]]) >= ctx.cfg.LAPSOS_DIFICIL else "")
               for c in cards]
     if not cards:
         lines.append("сейчас повторять нечего")
-        _, nuevas, resto = _split(d, ctx)   # иначе «нечего» при исчерпанном лимите читается как «слов нет»
-        esperan = sum(p["fsrs"] is None for p in d.vocab["palabras"]) - min(len(nuevas), resto)   # и формы сверх своей квоты
-        if not _anki(d) and esperan > 0:
-            lines.append(f"новых слов в очереди: {esperan}, придут в следующие дни, по {ctx.cfg.NEW_PER_DAY} в день")
+        # иначе «нечего» при исчерпанном лимите читается как «слов нет»
+        esperan = 0 if _anki(d) else memoria.nuevas_pendientes(d)
+        if esperan > 0:
+            lines.append(f"новых слов в очереди: {esperan}, придут в следующие дни, не больше {ctx.cfg.NUEVAS_MAX} в день")
     print("\n".join(lines), file=ctx.out)
     return 0
 
 
 def cmd_review(ctx: Ctx, args, _stdin):
-    rating, marks = store.write_cycle(ctx, lambda d: review(d, args.id, args.resultado, ctx))
-    print("\n".join([f"записано: {rating}" if rating else "уже записано", *marks]), file=ctx.out)
+    fila, marks = store.write_cycle(ctx, lambda d: review(d, args.id, args.resultado, ctx, args.tarjeta))
+    linea = "уже записано" if fila is None else f"записано: {fila['rating']}" + (
+        ", без расписания: карточка уже оценена сегодня" if fila.get("practica") else "")
+    print("\n".join([linea, *marks]), file=ctx.out)
     return 0
 
 
@@ -393,6 +368,7 @@ def setup_cli(sub):
     r = g.add_parser("review")
     r.add_argument("id", type=int)
     r.add_argument("resultado", choices=RATING)
+    r.add_argument("--tarjeta", choices=memoria.CAMPO, default=None)
     r.set_defaults(_func=cmd_review)
     g.add_parser("campos").set_defaults(_func=cmd_campos)
     g.add_parser("sin_marcar").set_defaults(_func=cmd_sin_marcar)

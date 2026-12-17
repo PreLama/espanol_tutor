@@ -47,7 +47,7 @@ PERFIL = {
     "objetivos": [], "trabajo": None,
     "nivel": None, "espanol": None,
     "vocab_modo": "builtin", "anki_mazo": DEFAULT_DECK, "anki_perfil": None,
-    "onboarding": None,
+    "onboarding": None, "minutos_dia": 15, "respuesta": "auto",
 }
 SNAP_FMT = "%Y%m%dT%H%M%SZ"
 PREMIG = "-premig"

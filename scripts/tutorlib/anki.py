@@ -532,9 +532,10 @@ def delete_note(ctx, note_id: int, es: str) -> str | None:
     return None
 
 
-def volver_a_builtin(vocab) -> None:
+def volver_a_builtin(vocab, t: str) -> None:
+    from tutorlib import memoria   # здесь: memoria тянет fsrs, который нужен не каждой команде anki
     for p in vocab["palabras"]:
-        p.update(fsrs=None, primer_repaso=None, dir="ru_es" if p.get("forma") else "es_ru")
+        memoria.reiniciar(vocab, p, t)
 
 
 def cmd_repasar(ctx, args, _stdin):

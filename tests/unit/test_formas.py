@@ -5,7 +5,7 @@ import pytest
 
 from conftest import SIN_LOG, arbol
 from fakes import sembrar
-from tutorlib import anki, lexico, store
+from tutorlib import anki, lexico, memoria, store
 
 TUV = {"inf": "tener", "tiempo": "indefinido", "persona": "ellos", "forma": "tuvieron",
        "frase": "Ayer mis padres no ___ tiempo de cenar.", "nota": "tuv- как estuv-"}
@@ -25,8 +25,8 @@ def test_clase_registra_formas(run, ctx, tdir):
     code, out = clase(run, TUV, HECHO)
     assert code == 0 and out.splitlines()[0] == "урок записан: формы 2 (новых 2)"
     t, h = formas(ctx)
-    assert (t["es"], t["ru"], t["ejemplos"], t["dir"], t["tags"]) == (
-        "tuvieron", ["tener - indefinido (прош. законч.), ellos"], [TUV["frase"]], "ru_es", ["verbo"])
+    assert (t["es"], t["ru"], t["ejemplos"], t["fsrs"], t["fsrs_prod"], t["prod_abierta"], t["tags"]) == (
+        "tuvieron", ["tener - indefinido (прош. законч.), ellos"], [TUV["frase"]], None, None, True, ["verbo"])
     assert t["forma"] == {"inf": "tener", "tiempo": "indefinido", "persona": "ellos", "nota": "tuv- как estuv-"}
     assert h["ru"] == ["hacer - participio (причастие)"] and "persona" not in h["forma"]
     md = next((tdir / "clases").iterdir()).read_text()
@@ -77,7 +77,7 @@ def test_due_formas_primero_con_cuota_y_sin_giro(run, ctx, cfg, poner_palabras):
     assert (pregunta, ejemplo) == ("tener - indefinido (прош. законч.), ellos", TUV["frase"])
     assert run("vocab", "review", pid, "ok")[0] == 0
     p = next(x for x in formas(ctx) if x["id"] == int(pid))
-    assert p["dir"] == "ru_es" and p["fsrs"]   # форма всегда спрашивает воспроизведение
+    assert p["fsrs"] is None and p["fsrs_prod"]   # у формы только карточка воспроизведения
     for ln in lineas[1:cfg.NEW_FORMAS_PER_DAY]:
         run("vocab", "review", ln.split(" | ")[0], "ok")
     assert [ln.split(" | ")[1] for ln in run("vocab", "due")[1].splitlines()] == ["ES→RU"]   # квота форм на сегодня исчерпана
@@ -117,7 +117,7 @@ def test_persona_nfd_y_cola_de_formas(run, ctx, cfg):
     for ln in run("vocab", "due")[1].splitlines():
         run("vocab", "review", ln.split(" | ")[0], "ok")
     assert run("vocab", "due")[1].splitlines() == [
-        "сейчас повторять нечего", f"новых слов в очереди: 2, придут в следующие дни, по {cfg.NEW_PER_DAY} в день"]
+        "сейчас повторять нечего", f"новых слов в очереди: 2, придут в следующие дни, не больше {cfg.NUEVAS_MAX} в день"]
 
 
 def test_estado_dificiles_con_etiqueta(run, ctx):
@@ -166,5 +166,7 @@ def test_anki_duplicado_se_ata_por_clave(run, ctx, fake_anki):
 
 def test_volver_a_builtin_forma_sigue_ru_es(run, ctx):
     clase(run, TUV)
-    store.write_cycle(ctx, lambda d: anki.volver_a_builtin(d.vocab))
-    assert formas(ctx)[0]["dir"] == "ru_es"
+    run("vocab", "review", "1", "ok")
+    store.write_cycle(ctx, lambda d: anki.volver_a_builtin(d.vocab, "2026-12-11T10:00:00Z"))
+    f = formas(ctx)[0]
+    assert (f["fsrs_prod"], f["prod_abierta"], memoria.tarjetas(f)) == (None, True, ("prod",))

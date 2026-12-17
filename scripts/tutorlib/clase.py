@@ -315,7 +315,7 @@ def cmd_clase(ctx, args, _stdin):
     lim = ctx.cfg.PALABRAS_DIA_AVISO
     if n["hoy"] - n["nuevas"] <= lim < n["hoy"]:   # один раз за день: на пересечении порога, а не на каждом слове после
         como = (f"учи их в Anki по частям, не больше {lim} в день" if store.is_anki(d.state["perfil"])
-                else f"в повтор они придут по {ctx.cfg.NEW_PER_DAY} в день")
+                else f"в повтор они придут по {ctx.cfg.NUEVAS_MAX} в день")
         nota.append(f"новых слов за сегодня: {n['hoy']} - это много: за день мозг обычно не успевает "
                     f"столько обработать и закрепить в памяти; {como}")
     print("\n".join([_resumen(n), *nota, *marks, *anki.send_pending(ctx, siempre=bool(n["palabras"] or n["formas"]))]), file=ctx.out)  # Anki - вне замка; слитое слово догоняет заметку

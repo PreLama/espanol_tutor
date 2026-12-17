@@ -2,15 +2,44 @@
 from collections import Counter
 from datetime import date
 
-from tutorlib import cli, curriculum, dias, perfil, store, temas, textin
+from tutorlib import cli, curriculum, dias, memoria, perfil, store, temas, textin, vocab
 from tutorlib.dias import local_day, parse_iso
 from tutorlib.codigos import BAD_CALL, TutorError
 
 SUBTIPOS = ("forma", "uso", "eleccion_tiempo", "concordancia", "regimen", "lexico", "calco", "ortografia")
 
 
-def add(d: store.Datos, items: list[tuple[str, str | None]], t: str, clase_id: str | None) -> None:
-    d.errores.extend({"t": t, "sub": s, "tema": tm, "clase_id": clase_id} for s, tm in items)
+def add(d: store.Datos, items: list[tuple[str, str | None]], t: str, clase_id: str | None, palabras: list[int] = ()) -> None:
+    extra = {"palabras": list(palabras)} if palabras else {}
+    d.errores.extend({"t": t, "sub": s, "tema": tm, "clase_id": clase_id, **extra} for s, tm in items)
+
+
+def _palabras(d, raws: list[str], cfg) -> list[int]:
+    """--palabra: id или слово, как оно записано в словаре; неизвестное - отказ до записи."""
+    out = []
+    for raw in raws:
+        try:
+            m = ([p for p in d.vocab["palabras"] if p["id"] == int(raw)] if raw.isascii() and raw.isdigit()
+                 else vocab.buscar(d.vocab, textin.field(raw, "--palabra", cfg.FIELD_MAX)))
+        except textin.Invalid as e:
+            raise TutorError(BAD_CALL, e.msg) from None
+        if not m:
+            raise TutorError(BAD_CALL, f"слова {raw} нет в словаре: в --palabra - id или слово, как оно записано в словаре")
+        if len(m) > 1:
+            raise TutorError(BAD_CALL, vocab.varias_formas(m, con_id=True) + " или id" if all(p.get("forma") for p in m)
+                             else vocab.varias(m) + " или его id")
+        out.append(m[0]["id"])
+    return list(dict.fromkeys(out))
+
+
+def _a_palabras(d, ids: list[int], r: str, ctx) -> str:
+    """Слова упражнения: ошибка ставит карточку на ближайший повтор, ok - только строка журнала."""
+    if store.is_anki(d.state["perfil"]):   # расписание в Anki: связь со словом - только в записи ошибки
+        return ""
+    por_id = {p["id"]: p for p in d.vocab["palabras"]}
+    # новая карточка (и любая в режиме anki) срока не имеет: ее в строку не пишем
+    pal = [por_id[i]["es"] for i in ids if memoria.estado(por_id[i], memoria.ejercicio(d, i, r, ctx)["tarjeta"]) is not None]
+    return "; на ближайший повтор: " + ", ".join(pal) if r != "ok" and pal else ""
 
 
 def por_tema(d, desde: date, tz, start_hour: int, cur: dict | None = None) -> dict[str, int]:
@@ -46,6 +75,7 @@ def cmd_resultado(ctx, args, _stdin):
 
     def mutate(d):
         tid = _tema(d.state, cur, args.tema)
+        ids = _palabras(d, args.palabra, ctx.cfg)
         for s in args.error + args.extra:
             _check_sub(s)
         if args.placement and tid.startswith("p:"):
@@ -68,8 +98,9 @@ def cmd_resultado(ctx, args, _stdin):
         t = dias.now_iso(ctx)
         estado = temas.add_result(d.state, tid, args.r, t, args.placement, ctx.cfg, ctx.tz, extra)
         items = [(s, tid) for s in args.error] + [(s, None) for s in args.extra]
-        add(d, items, t, None)
-        line = f"записано: {tid} {args.r}, статус {estado}" + (f", ошибок {len(items)}" if items else "")
+        add(d, items, t, None, ids)
+        line = f"записано: {tid} {args.r}, статус {estado}" + (f", ошибок {len(items)}" if items else "") + \
+            _a_palabras(d, ids, args.r, ctx)
         return line + ("\n" + perfil.lesenka_texto(perfil.lesenka(d.state, cur)) if args.placement else "")
 
     line, marks = store.write_cycle(ctx, mutate)
@@ -81,6 +112,7 @@ def cmd_error(ctx, args, _stdin):
     cur = curriculum.load(ctx.curriculum_path)
 
     def mutate(d):
+        ids = _palabras(d, args.palabra, ctx.cfg)
         items = []
         for raw in args.items:
             s, at, tm = raw.partition("@")
@@ -88,8 +120,8 @@ def cmd_error(ctx, args, _stdin):
             if at and not tm:
                 raise TutorError(BAD_CALL, "пустая тема после @; форма: tutor error подтип[@тема] ...")
             items.append((s, _tema(d.state, cur, tm) if at else None))
-        add(d, items, dias.now_iso(ctx), None)
-        return f"записано ошибок: {len(items)}"
+        add(d, items, dias.now_iso(ctx), None, ids)
+        return f"записано ошибок: {len(items)}" + _a_palabras(d, ids, "fallo", ctx)
 
     line, marks = store.write_cycle(ctx, mutate)
     print("\n".join([line, *marks]), file=ctx.out)
@@ -98,11 +130,13 @@ def cmd_error(ctx, args, _stdin):
 
 def _setup_resultado(sub):
     p = sub.add_parser("resultado", usage="tutor resultado <тема> ok|fallo|pista [--error подтип ...] "
-                       "[--extra подтип ...] [--placement --item ... --clave ... --respuesta ...] (тема и результат - первыми)")
+                       "[--extra подтип ...] [--palabra id|слово ...] [--placement --item ... --clave ... --respuesta ...] "
+                       "(тема и результат - первыми)")
     p.add_argument("tema")
     p.add_argument("r", choices=("ok", "fallo", "pista"))
     p.add_argument("--error", nargs="+", action="extend", default=[])
     p.add_argument("--extra", nargs="+", action="extend", default=[])
+    p.add_argument("--palabra", nargs="+", action="extend", default=[])
     p.add_argument("--placement", action="store_true")
     for k in ("--item", "--clave", "--respuesta"):
         p.add_argument(k)
@@ -112,6 +146,7 @@ def _setup_resultado(sub):
 def _setup_error(sub):
     p = sub.add_parser("error")
     p.add_argument("items", nargs="+")
+    p.add_argument("--palabra", nargs="+", action="extend", default=[])
     p.set_defaults(_func=cmd_error)
 
 

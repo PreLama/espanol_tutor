@@ -6,7 +6,7 @@ import pytest
 from fsrs import Card, State
 
 from conftest import SIN_LOG, arbol, vocab_de
-from tutorlib import dias, store, textin, vocab
+from tutorlib import dias, memoria, store, textin, vocab
 from tutorlib.codigos import TutorError
 
 B = {"es": "el billete", "ru": ["билет"], "ejemplo": "Compré el ___ en la estación."}
@@ -17,7 +17,9 @@ def test_tarjeta_nueva(poner_palabras, tdir):
     poner_palabras(B, clase_id="c1")
     v = leer(tdir); p = v["palabras"][0]
     assert (p["id"], v["next_id"], p["ejemplos"], p["tags"]) == (1, 2, [B["ejemplo"]], [])
-    assert (p["fsrs"], p["dir"], p["primer_repaso"], p["anki_id"], p["anki_borrada"]) == (None, "es_ru", None, None, False)
+    assert (p["fsrs"], p["fsrs_prod"], p["prod_abierta"], p["primer_repaso"], p["anki_id"], p["anki_borrada"]) == (
+        None, None, False, None, None, False)
+    assert (p["etiquetas"], p["suspendida"], "dir" in p) == ([], False, False)
     assert (p["fuente"], p["clase_id"], p["t"]) == ("clase 2026-12-11", "c1", "2026-12-11T10:00:00Z")
 def test_fusion_sin_duplicar(poner_palabras, tdir):
     poner_palabras(B, clase_id="c1")
@@ -37,10 +39,10 @@ def test_varias_coincidencias(poner_palabras, tdir):
     assert e.value.msg == "несколько слов подходят: el capital, la capital; укажи слово с артиклем"
 def test_fusion_conserva_estado(poner_palabras, tdir, ctx):
     poner_palabras(B)
-    store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(fsrs={"x": 1}, dir="ru_es", anki_id=7))
+    store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(fsrs={"x": 1}, prod_abierta=True, anki_id=7))
     poner_palabras({"es": "billete", "ru": ["проездной"]}, clase_id="c2")
     p = leer(tdir)["palabras"][0]
-    assert (p["fsrs"], p["dir"], p["anki_id"], p["fuente"], p["clase_id"]) == ({"x": 1}, "ru_es", 7, "clase 2026-12-11", None)
+    assert (p["fsrs"], p["prod_abierta"], p["anki_id"], p["fuente"], p["clase_id"]) == ({"x": 1}, True, 7, "clase 2026-12-11", None)
 def test_quitar_por_clave(poner_palabras, run, tdir):
     poner_palabras(B, CAP[1])
     code, out = run("vocab", "quitar", "billete")
@@ -81,20 +83,28 @@ def test_intervalo_en_dias(poner_palabras, run, tdir, res, rating, dias_):
     assert (code, out.splitlines()[0]) == (0, f"записано: {rating}")
     v = leer(tdir)
     assert Card.from_dict(v["palabras"][0]["fsrs"]).due == datetime(2026, 12, 11, 10, tzinfo=timezone.utc) + timedelta(days=dias_)
-    assert v["repasos"] == [{"t": "2026-12-11T10:00:00Z", "palabra": 1, "r": res, "rating": rating}]
-def test_linea_y_alternancia(poner_palabras, run, ctx, tdir):
+    assert v["repasos"] == [{"t": "2026-12-11T10:00:00Z", "palabra": 1, "tarjeta": "rec", "r": res, "rating": rating, "src": "chat",
+                             "antes": None, "primer": None}]
+    assert v["palabras"][0]["prod_abierta"] is False   # facil в первый день: S 8,3, но день с оценкой один - RU-ES закрыта
+def test_linea_y_tarjetas(poner_palabras, run, ctx, tdir):
     assert run("vocab", "due")[1].strip() == "сейчас повторять нечего"
     poner_palabras(B)
     assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete")]
-    vencer(ctx, run, [1])                       # fallo направление не меняет
+    vencer(ctx, run, [1])
     assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete")]
     run("vocab", "review", "1", "ok")
-    assert leer(tdir)["palabras"][0]["dir"] == "ru_es"
     for dia in ("12", "14", "16"):              # третий провал подряд - пометка для скилла repasar
         hora(ctx, f"2026-12-{dia}T10:00:00Z")
         run("vocab", "review", "1", "fallo")
     hora(ctx, "2026-12-20T10:00:00Z")
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete", "___") + " | провалов: 3"]
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete") + " | провалов: 3"]
+    lejos = Card(card_id=1, state=State.Review, stability=30.0, difficulty=5.0, due=datetime(2027, 3, 1, tzinfo=timezone.utc),
+                 last_review=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(fsrs=lejos.to_dict(), prod_abierta=True))
+    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete", "___")]   # новая RU-ES
+    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"   # без --tarjeta - карточка из очереди
+    p = leer(tdir)["palabras"][0]
+    assert (p["fsrs"], leer(tdir)["repasos"][-1]["tarjeta"]) == (lejos.to_dict(), "prod") and p["fsrs_prod"]
 def test_completar():
     assert textin.completar("Compré el ___ en la estación.", "el billete") == "Compré el billete en la estación."
     assert textin.completar("Bebo ___ fría.", "el agua (f.)") == "Bebo agua fría."
@@ -106,13 +116,13 @@ def test_forma_en_llaves():
     p = vocab.add_or_merge(v, {**w, "ejemplo": "En mi empresa yo {llevo las redes sociales}."}, "t", "f", None)
     assert p["ejemplos"] == ["En mi empresa yo {llevo las redes sociales}."]  # старый пример без формы уточнен, не задвоен
     assert vocab._tarjeta(p)["ejemplo"] == "En mi empresa yo llevo las redes sociales."
-    r = vocab._tarjeta({**p, "dir": "ru_es"})
+    r = vocab._tarjeta(p, "prod")
     assert (r["ejemplo"], r["respuesta"]) == ("En mi empresa yo ___.", "llevar las redes sociales (во фразе: llevo las redes sociales)")
-    b = {"id": 2, "dir": "ru_es", "es": "el billete", "ru": ["билет"], "ejemplos": ["Compré el {billete}."]}
-    assert (vocab._tarjeta(b)["ejemplo"], vocab._tarjeta(b)["respuesta"]) == ("Compré el ___.", "el billete")
+    b = {"id": 2, "es": "el billete", "ru": ["билет"], "ejemplos": ["Compré el {billete}."]}
+    assert (vocab._tarjeta(b, "prod")["ejemplo"], vocab._tarjeta(b, "prod")["respuesta"]) == ("Compré el ___.", "el billete")
 def test_ejemplos_por_turno():
-    p = {"id": 1, "dir": "ru_es", "es": "el billete", "ru": ["билет"], "ejemplos": ["A ___.", "B ___."]}
-    assert [vocab._tarjeta(p, n)["ejemplo"] for n in range(3)] == ["A ___.", "B ___.", "A ___."]
+    p = {"id": 1, "es": "el billete", "ru": ["билет"], "ejemplos": ["A ___.", "B ___."]}
+    assert [vocab._tarjeta(p, "prod", n)["ejemplo"] for n in range(3)] == ["A ___.", "B ___.", "A ___."]
 def test_limite_nuevos(poner_palabras, run):
     poner_palabras(*N(12))
     assert len(due_ids(run)) == 10
@@ -170,7 +180,7 @@ def test_due_dice_cuantas_nuevas_esperan(poner_palabras, run):   # «нечег�
     lineas = run("vocab", "due")[1].splitlines()
     assert sum(" | " in l for l in lineas) == 10 and "очереди" not in lineas[-1]   # при карточках строка не нужна
     assert all(run("vocab", "review", l.split(" | ")[0], "ok")[0] == 0 for l in lineas)
-    assert run("vocab", "due")[1].splitlines() == ["сейчас повторять нечего", "новых слов в очереди: 2, придут в следующие дни, по 10 в день"]
+    assert run("vocab", "due")[1].splitlines() == ["сейчас повторять нечего", "новых слов в очереди: 2, придут в следующие дни, не больше 10 в день"]
 
 def test_frase_no_se_funde_con_ultima_palabra(poner_palabras, tdir):
     poner_palabras({"es": "la casa blanca", "ru": ["белый дом"]}, {"es": "casa blanca", "ru": ["x"]}, {"es": "blanca", "ru": ["белая"]})
@@ -185,12 +195,15 @@ def test_indice_como_find(poner_palabras, tdir):
 def test_ru_ye_y_yo(poner_palabras, tdir):
     poner_palabras({"es": "el árbol", "ru": ["ёлка"]}, {"es": "el árbol", "ru": ["елка", "дерево"]})
     assert leer(tdir)["palabras"][0]["ru"] == ["ёлка", "дерево"]
-def test_retry_tras_fallo_se_registra(poner_palabras, run, tdir):
+def test_retry_tras_fallo_se_registra(poner_palabras, run, tdir):   # аудит #8: верный ответ сразу после провала не теряется
     poner_palabras(B)
     run("vocab", "review", "1", "fallo")
     assert run("vocab", "review", "1", "fallo")[1].splitlines()[0] == "уже записано"   # тот же исход - дубль
     assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"     # другой исход - исправление
-    assert [r["r"] for r in leer(tdir)["repasos"]] == ["fallo", "ok"]
+    v = leer(tdir)
+    assert [r["r"] for r in v["repasos"]] == ["fallo", "deshacer", "ok"]   # журнал только дописывается
+    assert [r["r"] for r in memoria.vivas(v["repasos"])] == ["ok"] and v["repasos"][-1]["antes"] is None
+    assert Card.from_dict(v["palabras"][0]["fsrs"]).due == datetime(2026, 12, 13, 10, tzinfo=timezone.utc)   # ok с нуля: 2 дня
 def MJ(ids, **kw): return json.dumps([dict({"id": i, "campo": 4, "tags": ["sustantivo", "nivel_a1"]}, **kw) for i in ids])
 @pytest.mark.parametrize("raw", ["{", "[" * 100000, "[]", '[1]'])
 def test_marcar_json_malo(poner_palabras, run, tdir, raw):

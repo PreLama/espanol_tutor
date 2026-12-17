@@ -7,8 +7,33 @@ from contextlib import closing
 from pathlib import Path
 from typing import Callable
 
+from tutorlib.ctx import Config
+
+
+def _dos_tarjetas(v: dict) -> None:
+    """Схема 2: у слова узнавание (fsrs) и произведение (fsrs_prod), dir уходит; у формы прежнее состояние - произведение.
+
+    RU-ES открыта, если узнавание прочное и проверено в разные дни (как memoria.abre_prod); старые строки журнала не меняются."""
+    # shortcut: день строки - по UTC (пояса у шага нет); у слова без строк решает одна стабильность
+    dias: dict[int, set] = {}
+    for r in v["repasos"]:
+        if r.get("r") in ("ok", "pista", "fallo", "facil"):
+            dias.setdefault(r.get("palabra"), set()).add(str(r.get("t"))[:10])
+    for p in v["palabras"]:
+        p.pop("dir", None)
+        if p.get("forma"):
+            p["fsrs_prod"], p["fsrs"], p["prod_abierta"] = p.get("fsrs"), None, True
+        else:
+            s = (p.get("fsrs") or {}).get("stability") if isinstance(p.get("fsrs"), dict) else None
+            p["fsrs_prod"] = None
+            n = len(dias.get(p["id"], ())) if p.get("id") in dias else Config.PROD_ABRE_DIAS
+            p["prod_abierta"] = isinstance(s, (int, float)) and s >= Config.PROD_ABRE_S and n >= Config.PROD_ABRE_DIAS
+        p.setdefault("etiquetas", [])
+        p.setdefault("suspendida", False)
+
+
 # шаг i переводит словарь со схемы i + 1 на i + 2; шаги идут в памяти при чтении, запись сохраняет результат
-PASOS: list[Callable[[dict], None]] = []
+PASOS: list[Callable[[dict], None]] = [_dos_tarjetas]
 SCHEMA = 1 + len(PASOS)
 CLAVES = ("palabras", "repasos", "next_id")
 TABLAS = """
