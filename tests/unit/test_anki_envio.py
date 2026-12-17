@@ -288,3 +288,17 @@ def test_repaso_respuesta_rara(ctx, fake_anki, run):
     fake_anki.tarjetas[-1]["reviews"] = [{"id": None, "ease": 3}]
     code, out = run("anki", "repaso")
     assert code == 0 and "(код A4)" in out
+def test_repasar_otra_coleccion_con_palabra_nueva(ctx, fake_anki, run):   # новое слово в том же вызове не прячет чужую коллекцию
+    sembrar(ctx, [{"es": f"la cosa{i}", "anki_id": 900 + i} for i in range(3)] + ["la nueva"], **A)
+    code, out = run("anki", "repasar")
+    assert code == 0 and "другая коллекция" in out and "guiDeckReview" not in fake_anki.acciones()
+    assert "addNote" not in fake_anki.acciones() and not fake_anki.notas
+    assert [(p["anki_id"], p["anki_borrada"]) for p in ps(ctx).values()] == [(900, False), (901, False), (902, False), (None, False)]
+def test_repasar_borrada_limpia_anki_cambio(ctx, fake_anki, run):   # заметку удалили в Anki: флаг правки не держит send_pending
+    fake_anki.add_nota({"es": "la otra"})
+    sembrar(ctx, [{"es": "el uno", "anki_id": 901, "anki_cambio": True}], **A)
+    assert run("anki", "repasar")[0] == 0
+    p = ps(ctx)["el uno"]
+    assert (p["anki_id"], p["anki_borrada"]) == (None, True) and "anki_cambio" not in p
+    n = len(fake_anki.calls)
+    assert anki.send_pending(ctx) == [] and len(fake_anki.calls) == n

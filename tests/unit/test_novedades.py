@@ -127,3 +127,12 @@ def test_bajar_sha_excepcion(bajar_real, monkeypatch, exc):
     def urlopen(req, timeout): raise exc
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     assert bajar_real("yo/fork", "main", 1.5) is None
+    assert bajar_real("yo/fork", "main", 1.5) is None
+def test_hook_tras_actualizar_no_pierde_el_estado(instalado, tdir):   # длинная заметка не вытесняет состояние ученика
+    sembrar(instalado, [f"la cosa{i}" for i in range(5)], onboarding="listo", nombre="Ana")
+    (instalado.plugin / "NOVEDADES.md").write_text("# Что нового\n\n## 2026-12-12\n" + "".join(f"- Пункт {i} " + "я" * 60 + "\n" for i in range(30)))
+    (tdir / ".tutor" / novedades.ARCHIVO).write_text(json.dumps({"visto": "000000000000", "nota": "нет"}))
+    completo = estado.compacto(instalado, estado.store.load(instalado))
+    instalado.cfg = dataclasses.replace(instalado.cfg, CONTEXT_MAX=len("ПРАВИЛА") + 2 + len(completo) + 400, APERTURA_CANAL="contexto")
+    o = json.loads(estado.hook(instalado, src("startup")))["hookSpecificOutput"]["additionalContext"]
+    assert completo in o and novedades.HECHO + "." in o and len(o) < instalado.cfg.CONTEXT_MAX

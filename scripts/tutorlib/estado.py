@@ -319,6 +319,9 @@ def _dinamico(ctx, abre: bool) -> tuple[str, str | None, str | None]:
     return estado_txt, aviso, oferta
 
 
+MIN_ESTADO = 600   # меньше этого состояние ученика не отдаем под заметку об обновлении
+
+
 def _recortar(texto: str, cupo: int, minimo: int = 2) -> str:
     """Режет по целым строкам: заголовок и строка про знакомство остаются при любом cupo."""
     keep, usado = [], 0
@@ -370,6 +373,9 @@ def hook(ctx, stdin_text: str) -> str:
     orden = _orden(aviso, oferta, source == "resume") if canal != "system" else ""
     # бюджет контекста: режется состояние, правила и строка открытия остаются целыми
     cupo = ctx.cfg.CONTEXT_MAX - len(rules) - 2 - len(orden)
+    if cupo < MIN_ESTADO and aviso and aviso.startswith(novedades.HECHO):   # длинная заметка об обновлении вытесняла состояние
+        orden = _orden(novedades.HECHO + ".", oferta, source == "resume")
+        cupo = ctx.cfg.CONTEXT_MAX - len(rules) - 2 - len(orden)
     contexto = rules + "\n\n" + _recortar(estado_txt, cupo) + orden
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": contexto}}
     if (aviso or oferta) and canal != "contexto":

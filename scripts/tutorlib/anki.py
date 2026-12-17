@@ -445,8 +445,7 @@ def repasar(ctx, reenviar: bool = False) -> str:
     avisos: list[str] = []
     try:
         mazos = ensure_ready(ctx, d, avisos)
-        n, sin_nota = _enviar(ctx, store.load(ctx), mazos, not avisos)
-        d = store.load(ctx)
+        # сверка и защита от чужой коллекции - до отправки: новое слово не прячет чужую коллекцию и не уходит в нее
         words = [p for p in d.vocab["palabras"] if p.get("anki_id")]
         infos = ctx.anki.call("notesInfo", t, notes=[p["anki_id"] for p in words]) if words else []
         conocidas, fixes, fallos = {}, {}, 0
@@ -466,8 +465,11 @@ def repasar(ctx, reenviar: bool = False) -> str:
             for p in x.vocab["palabras"]:
                 if p["id"] in fixes:
                     p["anki_id"], p["anki_borrada"] = fixes[p["id"]]
+                    if p["anki_borrada"]:
+                        p.pop("anki_cambio", None)   # заметки нет: догонять нечего, иначе send_pending срабатывает каждый вызов
         if fixes:
             store.write_cycle(ctx, mutate)
+        n, sin_nota = _enviar(ctx, store.load(ctx), mazos, not avisos)
         _sincronizar(ctx, store.load(ctx), conocidas, not avisos)
         ctx.anki.call("guiDeckReview", t, name=_mazo(d))
     except AnkiError as e:
