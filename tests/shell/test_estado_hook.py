@@ -27,10 +27,10 @@ def test_apertura_como_en_el_diseno(ctx):
     sembrar(ctx, [{"es": f"la cosa{i}", "fsrs": repaso(-1)} for i in range(7)], onboarding="listo", nivel="A2")
     store.write_cycle(ctx, lambda d: d.errores.extend(
         [{"t": "2026-12-10T10:00:00Z", "sub": "uso", "tema": t.id, "clase_id": None}] * 2))
-    assert estado.apertura(ctx, store.load(ctx), None) == f"Можно повторить 7 слов и {t.es} из прошлого раза."
+    assert estado.apertura(ctx, store.load(ctx), None) == f"Можно повторить 7 карточек в панели и {t.es} из прошлого раза."
 @pytest.mark.parametrize("palabras, perfil, anki_n, esperado", [
-    ([{"es": "el tren", "fsrs": repaso(-1)}], {}, None, "Можно повторить 1 слово."),
-    ([{"es": "el tren", "fsrs": repaso(-1)}], {"nombre": "Ana"}, None, "Можно повторить 1 слово; можно продолжить знакомство."),
+    ([{"es": "el tren", "fsrs": repaso(-1)}], {}, None, "Можно повторить 1 карточку в панели."),
+    ([{"es": "el tren", "fsrs": repaso(-1)}], {"nombre": "Ana"}, None, "Можно повторить 1 карточку в панели; можно продолжить знакомство."),
     ([], {"vocab_modo": "anki"}, 3, "Можно повторить 3 слова в Anki."),
     ([], {"vocab_modo": "anki"}, 40, "Можно повторить 10 слов в Anki."),
     (["la mesa"], {"vocab_modo": "anki"}, None, "Есть слова для Anki: открой Anki и скажи «повторим слова»."),
@@ -57,9 +57,9 @@ def test_hook_aviso_obligatorio_y_oferta_condicional(ctx, plug, monkeypatch):   
     ctx.plugin = plug
     monkeypatch.setattr(estado, "checks", lambda ctx: ["проблема X."])
     o = hook(ctx, src("startup"))
-    orden = estado.ORDEN.format("Проблема X.") + estado.ORDEN_OFERTA.format("Можно повторить 1 слово.")
+    orden = estado.ORDEN.format("Проблема X.") + estado.ORDEN_OFERTA.format("Можно повторить 1 карточку в панели.")
     assert o["hookSpecificOutput"]["additionalContext"].endswith(orden) and estado.apertura_chat(ctx).endswith(orden)
-    assert o["systemMessage"] == "Проблема X. Можно повторить 1 слово."
+    assert o["systemMessage"] == "Проблема X. Можно повторить 1 карточку в панели."
 def test_apertura_sin_temas_sobre_nivel(ctx):   # ошибки лесенки выше уровня не идут в строку открытия
     cur = curriculum.load(ctx.curriculum_path)
     a2, b1 = cur["indefinido"], cur["subj_presente"]
@@ -74,7 +74,7 @@ def test_pausa_14_dias(ctx, plug):
     sembrar(ctx, [{"es": f"la cosa{i}", "fsrs": repaso(-14 if i < 40 else 5)} for i in range(45)], onboarding="listo")
     ctx.plugin = plug
     o = hook(ctx, src("startup"))
-    assert o["systemMessage"] == "Можно повторить 10 слов."
+    assert o["systemMessage"] == "Можно повторить 10 карточек в панели."
     texto = json.dumps(o, ensure_ascii=False)
     assert "40 слов" not in texto and not any(w in texto for w in ("просроч", "долг", "пропуст", "осталось"))
 def test_hook_formato_y_fuente(ctx, plug):
@@ -84,21 +84,21 @@ def test_hook_formato_y_fuente(ctx, plug):
     texto = o["hookSpecificOutput"]["additionalContext"]
     assert o["hookSpecificOutput"]["hookEventName"] == "SessionStart" and texto.startswith(RULES)
     assert "Слова: 7" in texto and "la cosa" not in texto           # слов и переводов в контексте нет
-    assert o["systemMessage"] == "Можно повторить 7 слов."
-    assert texto.endswith(estado.ORDEN_OFERTA.format("Можно повторить 7 слов.")) and "дословно" not in texto
+    assert o["systemMessage"] == "Можно повторить 7 карточек в панели."
+    assert texto.endswith(estado.ORDEN_OFERTA.format("Можно повторить 7 карточек в панели.")) and "дословно" not in texto
     for stdin in (src("compact"), src("resume"), src("clear"), "", "не json"):
         o = hook(ctx, stdin)
         assert "systemMessage" not in o and "Можно повторить" not in o["hookSpecificOutput"]["additionalContext"]
 def test_hook_resume_por_constante(ctx, plug):
     sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
     ctx.plugin, ctx.cfg = plug, dataclasses.replace(ctx.cfg, APERTURA_SOURCES=("startup", "resume"))
-    assert hook(ctx, src("resume"))["systemMessage"] == "Можно повторить 1 слово."
+    assert hook(ctx, src("resume"))["systemMessage"] == "Можно повторить 1 карточку в панели."
 @pytest.mark.parametrize("canal, en_sm, en_ctx", [("ambos", True, True), ("system", True, False), ("contexto", False, True)])
 def test_hook_canal(ctx, plug, canal, en_sm, en_ctx):
     sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
     ctx.plugin, ctx.cfg = plug, dataclasses.replace(ctx.cfg, APERTURA_CANAL=canal)
     o = hook(ctx, src("startup"))
-    assert ("systemMessage" in o, "Можно повторить 1 слово." in o["hookSpecificOutput"]["additionalContext"]) == (en_sm, en_ctx)
+    assert ("systemMessage" in o, "Можно повторить 1 карточку в панели." in o["hookSpecificOutput"]["additionalContext"]) == (en_sm, en_ctx)
 def test_hook_anki(ctx, plug, fake_anki):
     sembrar(ctx, ["la mesa"], vocab_modo="anki", anki_perfil="Usuario 1", onboarding="listo")
     fake_anki.tarjetas = [{"id": i, "mazo": "Espanol", "due": True, "suspended": False, "buried": False} for i in range(3)]
@@ -119,7 +119,7 @@ def test_hook_no_escribe(ctx, plug, run, tdir):
     ctx.plugin = plug
     antes = {p: p.read_bytes() for p in tdir.rglob("*") if p.is_file()}
     code, out = run("estado", "--hook", stdin=src("startup"))
-    assert code == 0 and json.loads(out)["systemMessage"] == "Можно повторить 1 слово."
+    assert code == 0 and json.loads(out)["systemMessage"] == "Можно повторить 1 карточку в панели."
     assert {p: p.read_bytes() for p in tdir.rglob("*") if p.is_file()} == antes   # нет lock и log.txt
 def test_hook_sin_datos(ctx, plug, run, tdir):
     ctx.plugin = plug
@@ -193,7 +193,7 @@ def test_hook_canal_invalido_como_contexto(ctx, plug):
     sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
     ctx.plugin, ctx.cfg = plug, dataclasses.replace(ctx.cfg, APERTURA_CANAL="ambs")
     o = hook(ctx, src("startup"))
-    assert "systemMessage" not in o and "Можно повторить 1 слово." in o["hookSpecificOutput"]["additionalContext"]
+    assert "systemMessage" not in o and "Можно повторить 1 карточку в панели." in o["hookSpecificOutput"]["additionalContext"]
 def test_hook_una_vez_checks_y_curriculum(ctx, plug, monkeypatch):
     sembrar(ctx, [{"es": "el tren", "fsrs": repaso(-1)}], onboarding="listo")
     ctx.plugin = plug

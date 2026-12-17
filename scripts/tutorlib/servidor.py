@@ -564,7 +564,7 @@ def api_cola(srv: Servidor, _q) -> tuple[int, dict]:
     ctx = srv.ctx
     d = store.load(ctx)
     _sin_anki(d)
-    vistos = Counter(r["palabra"] for r in d.vocab["repasos"])   # пример по очереди, как в vocab due
+    vistos = Counter(r["palabra"] for r in d.vocab["repasos"])   # пример по очереди: слово не запоминается одной фразой
     perfil = d.state["perfil"]
     cards = [tarjeta_vista(e["p"], e["tarjeta"], vistos[e["p"]["id"]], perfil, e["nueva"]) for e in memoria.cola(d, ctx)]
     por_id = {p["id"]: p for p in d.vocab["palabras"]}

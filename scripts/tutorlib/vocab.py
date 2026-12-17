@@ -1,14 +1,12 @@
 """Карточки словаря: дубликаты, слияние, удаление (дизайн 5.6)."""
 import json
-from collections import Counter
 
 from tutorlib import anki, cli, dias, lexico, memoria, store, textin
 from tutorlib.ctx import Ctx
 from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
-from tutorlib.memoria import RATING, SCHEDULER  # noqa: F401 (SCHEDULER - для тестов и прежних вызовов)
+from tutorlib.memoria import SCHEDULER  # noqa: F401 (для тестов)
 
 GENERO = {a: "m" if a in ("el", "un", "los", "unos") else "f" for a in textin.ARTICLES}  # el billete = un billete
-ANKI_REVIEW = "в режиме anki повтор в чате не записывается"
 
 
 DEFINIDOS = ("el", "la", "los", "las")
@@ -220,24 +218,8 @@ def respuestas(p: dict, t: str, n: int = 0) -> list[str]:
     return out
 
 
-def due(d: store.Datos, ctx: Ctx) -> list[dict]:
-    if _anki(d):
-        cards = [(p, memoria.tarjetas(p)[0]) for p in sorted(d.vocab["palabras"], key=lambda p: -p["id"])]
-    else:
-        cards = [(e["p"], e["tarjeta"]) for e in memoria.cola(d, ctx)]
-    vistos = Counter(r["palabra"] for r in d.vocab["repasos"])
-    return [_tarjeta(p, t, vistos[p["id"]]) for p, t in cards[:ctx.cfg.SESSION_MAX]]
-
-
 def count_due(d: store.Datos, ctx: Ctx) -> int:
     return 0 if _anki(d) else len(memoria.cola(d, ctx))
-
-
-def review(d: store.Datos, pid: int, outcome: str, ctx: Ctx, tarjeta: str | None = None) -> dict | None:
-    """Оценка из чата; строка журнала или None - дубль вызова."""
-    if _anki(d):
-        raise TutorError(REFUSED, ANKI_REVIEW)
-    return memoria.review(d, pid, outcome, ctx, tarjeta)
 
 
 def poner_nota(p: dict, texto: str | None, cfg) -> None:
@@ -251,38 +233,6 @@ def poner_nota(p: dict, texto: str | None, cfg) -> None:
 def suspender(p: dict, si: bool = True) -> None:
     """Пауза: карточки слова не идут в очередь, история и расписание остаются."""
     p["suspendida"] = bool(si)
-
-
-def cmd_due(ctx: Ctx, _args, _stdin):
-    d = store.load(ctx)
-    lines = ["режим anki: этот повтор в Anki не засчитается"] if _anki(d) else []
-    por_id = {p["id"]: p for p in d.vocab["palabras"]}
-    fallos = Counter()   # провалы карточки подряд, до последнего успеха
-    for r in memoria.vivas(d.vocab["repasos"]):
-        if r.get("r") in RATING and not r.get("practica") and (p := por_id.get(r["palabra"])):
-            k = (p["id"], memoria.de_fila(r, p))
-            fallos[k] = fallos[k] + 1 if r["r"] == "fallo" else 0
-    cards = due(d, ctx)
-    lines += [f"{c['id']} | {'ФОРМА' if por_id[c['id']].get('forma') else 'ES→RU' if c['tarjeta'] == 'rec' else 'RU→ES'} | "
-              f"{c['pregunta']} | {c['respuesta']} | {c['ejemplo'] or '-'}"
-              + (f" | провалов: {n}" if (n := fallos[c["id"], c["tarjeta"]]) >= ctx.cfg.LAPSOS_DIFICIL else "")
-              for c in cards]
-    if not cards:
-        lines.append("сейчас повторять нечего")
-        # иначе «нечего» при исчерпанном лимите читается как «слов нет»
-        esperan = 0 if _anki(d) else memoria.nuevas_pendientes(d)
-        if esperan > 0:
-            lines.append(f"новых слов в очереди: {esperan}, придут в следующие дни, не больше {ctx.cfg.NUEVAS_MAX} в день")
-    print("\n".join(lines), file=ctx.out)
-    return 0
-
-
-def cmd_review(ctx: Ctx, args, _stdin):
-    fila, marks = store.write_cycle(ctx, lambda d: review(d, args.id, args.resultado, ctx, args.tarjeta))
-    linea = "уже записано" if fila is None else f"записано: {fila['rating']}" + (
-        ", без расписания: карточка уже оценена сегодня" if fila.get("practica") else "")
-    print("\n".join([linea, *marks]), file=ctx.out)
-    return 0
 
 
 def cmd_quitar(ctx: Ctx, args, _stdin):
@@ -377,17 +327,13 @@ def setup_cli(sub):
     q = g.add_parser("quitar")
     q.add_argument("es", nargs="+")
     q.set_defaults(_func=cmd_quitar)
-    g.add_parser("due").set_defaults(_func=cmd_due)
-    r = g.add_parser("review")
-    r.add_argument("id", type=int)
-    r.add_argument("resultado", choices=RATING)
-    r.add_argument("--tarjeta", choices=memoria.CAMPO, default=None)
-    r.set_defaults(_func=cmd_review)
     g.add_parser("campos").set_defaults(_func=cmd_campos)
     g.add_parser("sin_marcar").set_defaults(_func=cmd_sin_marcar)
     m = g.add_parser("marcar")
     m.add_argument("--json", default=None)
     m.set_defaults(_func=cmd_marcar)
+    from tutorlib import vocabagente   # здесь: vocabagente импортирует vocab
+    vocabagente.setup(g)
 
 
 cli.register("vocab", setup_cli)

@@ -105,6 +105,21 @@ def poner_palabras(ctx):
 
 
 @pytest.fixture
+def rev(ctx):
+    """Оценка карточки (как в панели: memoria.review под замком); возвращает строку журнала или None - дубль."""
+    from tutorlib import memoria, store
+    return lambda pid, outcome, tarjeta=None: store.write_cycle(
+        ctx, lambda d: memoria.review(d, int(pid), outcome, ctx, tarjeta))[0]
+
+
+@pytest.fixture
+def cola_de(ctx):
+    """Очередь дня: [(id, карточка, новая)]."""
+    from tutorlib import memoria, store
+    return lambda: [(e["p"]["id"], e["tarjeta"], e["nueva"]) for e in memoria.cola(store.load(ctx), ctx)]
+
+
+@pytest.fixture
 def plugin_tpl(tmp_path):
     p = tmp_path / "plugin"
     (p / "templates").mkdir(parents=True)

@@ -16,7 +16,7 @@ from tutorlib.ctx import Config
 SCHEDULER = Scheduler(desired_retention=0.9, learning_steps=(), relearning_steps=(), enable_fuzzing=False)
 RATING = {"ok": Rating.Good, "pista": Rating.Hard, "fallo": Rating.Again, "facil": Rating.Easy}
 CAMPO = {"rec": "fsrs", "prod": "fsrs_prod"}
-FUENTES = ("chat", "panel", "anki", "ejercicio")
+FUENTES = ("panel", "anki", "ejercicio")   # прежние строки журнала с src chat читаются, новых нет
 _DECAY = -SCHEDULER.parameters[20]
 _FACTOR = 0.9 ** (1 / _DECAY) - 1
 
@@ -204,12 +204,11 @@ def _anular(d, p: dict, f: dict, ahora: datetime) -> None:
                                "anula": f["t"], "practica": True})
 
 
-def review(d, pid: int, outcome: str, ctx, tarjeta: str | None = None, src: str = "chat",
+def review(d, pid: int, outcome: str, ctx, tarjeta: str | None = None, src: str = "panel",
            ms: int | None = None, resp: str | None = None, clave: str | None = None) -> dict | None:
-    """Оценка карточки; возвращает строку журнала, None - дубль вызова из чата.
+    """Оценка карточки; возвращает строку журнала.
 
-    В FSRS идет только первая оценка карточки за день, следующие - строки practica. Тот же clave - прежняя строка.
-    Из чата без clave: тот же исход за REPETIDO_S - дубль; другой - исправление: прежняя оценка гасится и ставится новая."""
+    В FSRS идет только первая оценка карточки за день, следующие - строки practica. Тот же clave - прежняя строка."""
     p = _palabra(d, pid)
     if clave is not None:
         prev = next((r for r in reversed(d.vocab["repasos"]) if r.get("clave") == clave and r["palabra"] == pid), None)
@@ -224,13 +223,6 @@ def review(d, pid: int, outcome: str, ctx, tarjeta: str | None = None, src: str 
         raise TutorError(BAD_CALL, "у формы глагола только карточка RU-ES" if p.get("forma") else
                          "карточка RU-ES этого слова еще закрыта: она откроется, когда слово закрепится в узнавании")
     mias = [r for r in filas if de_fila(r, p) == t and r.get("r") in RATING]
-    ult = mias[-1] if mias else None
-    if src == "chat" and clave is None and ult and abs((now - dias.parse_iso(ult["t"])).total_seconds()) < ctx.cfg.REPETIDO_S:
-        if ult["r"] == outcome:
-            return None
-        if _calificada(ult) and "antes" in ult:
-            _anular(d, p, ult, now)
-            mias.pop()
     fila = {"t": None, "palabra": pid, "tarjeta": t, "r": outcome, "rating": RATING[outcome].name.lower(), "src": src}
     if any(_calificada(r) and _dia(r, ctx) == hoy for r in mias):
         fila["practica"] = True   # провал в сессии повторяется до успеха, но интервал считает только первая оценка дня
@@ -304,6 +296,14 @@ def etapa(p: dict, cfg=Config) -> str:
     return "nueva" if nueva(p) else "madura" if None not in s and min(s) >= cfg.MADURA_S else "aprendiendo"
 
 
+def recuerdos(rows: list[dict], p: dict, t: str) -> tuple[list[dict], list[dict]]:
+    """Оценки карточки слова по времени (rows - vivas) и из них вспоминания: первая оценка - знакомство, а не вспоминание."""
+    # по времени: ответы из Anki дописываются в журнал позже, чем даны
+    g = sorted((r for r in rows if r["palabra"] == p["id"] and de_fila(r, p) == t and _calificada(r)),
+               key=lambda r: dias.parse_iso(r["t"]))
+    return g, [r for i, r in enumerate(g) if not (("antes" in r and r["antes"] is None) or (i == 0 and "antes" not in r))]
+
+
 def analisis_palabra(p: dict, rows: list[dict], ahora: datetime, cfg=Config) -> dict:
     """Память слова по карточкам и автотеги (не хранятся): nueva, aprendiendo, madura, debil, sanguijuela, en_pausa.
 
@@ -312,9 +312,7 @@ def analisis_palabra(p: dict, rows: list[dict], ahora: datetime, cfg=Config) -> 
     rows = vivas([r for r in rows if r["palabra"] == p["id"]])
     out = {}
     for t in tarjetas(p):
-        # по времени: ответы из Anki дописываются в журнал позже, чем даны
-        g = sorted((r for r in rows if de_fila(r, p) == t and _calificada(r)), key=lambda r: dias.parse_iso(r["t"]))
-        rec = [r for i, r in enumerate(g) if not (("antes" in r and r["antes"] is None) or (i == 0 and "antes" not in r))]
+        g, rec = recuerdos(rows, p, t)
         ult = rec[-cfg.VENTANA_DEBIL:]
         fallos = sum(r["r"] == "fallo" for r in ult)
         pv = cola_p([r.get("rr", cfg.RR_SIN) for r in ult], fallos) if len(ult) >= cfg.DEBIL_MIN and fallos else 1.0

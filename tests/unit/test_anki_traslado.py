@@ -91,11 +91,11 @@ def test_vuelta_igual_que_py_fsrs(ctx, fake_anki, run):
     assert store.load(ctx).state["perfil"]["vocab_modo"] == "builtin"
 
 
-def test_ida_y_vuelta_conserva_historia_sin_dobles(ctx, fake_anki, run):
+def test_ida_y_vuelta_conserva_historia_sin_dobles(ctx, fake_anki, run, rev):
     pid = sembrar(ctx, ["el tren"], **P)[0]
     for hace in (10, 5):   # ответы в панели
         ctx.clock = lambda h=hace: H - timedelta(days=h)
-        assert run("vocab", "review", str(pid), "ok")[0] == 0
+        assert rev(pid, "ok")
     ctx.clock = lambda: H
     panel = ps(ctx)["el tren"]["fsrs"]
     code, out = run("perfil", "set", "vocab_modo=anki")
@@ -107,7 +107,7 @@ def test_ida_y_vuelta_conserva_historia_sin_dobles(ctx, fake_anki, run):
     assert run("perfil", "set", "vocab_modo=builtin")[0] == 0
     revs = [{"id": int((H - timedelta(days=h)).timestamp()) * 1000, "ease": 3} for h in (10, 5, 1)]
     vuelta = ps(ctx)["el tren"]["fsrs"]
-    assert vuelta == directo(pid, revs) and [r["src"] for r in filas(ctx)] == ["chat", "chat", "anki"]
+    assert vuelta == directo(pid, revs) and [r["src"] for r in filas(ctx)] == ["panel", "panel", "anki"]
     assert run("perfil", "set", "vocab_modo=anki")[0] == 0 and run("perfil", "set", "vocab_modo=builtin")[0] == 0
     assert len(filas(ctx)) == 3 and ps(ctx)["el tren"]["fsrs"] == vuelta   # новых ответов нет - состояние то же
 

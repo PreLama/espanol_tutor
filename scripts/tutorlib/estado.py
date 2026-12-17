@@ -189,6 +189,12 @@ def _palabra(n: int) -> str:
     return "слова" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "слов"
 
 
+def _tarjeta(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return "карточку"
+    return "карточки" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "карточек"
+
+
 def _tema_errores(ctx, d, cur) -> str | None:
     """Тема с наибольшим числом ошибок в последний день с ошибками за окно ERRORS_DAYS."""
     desde = dias.today(ctx) - timedelta(days=ctx.cfg.ERRORS_DAYS)
@@ -235,7 +241,7 @@ def apertura(ctx, d, anki_n, cur=None) -> str | None:
     objs = []
     k = min(anki_n or 0, cap) if modo_anki else min(vocab.count_due(d, ctx), cap)
     if k > 0:
-        objs.append(f"{k} {_palabra(k)}" + (" в Anki" if modo_anki else ""))
+        objs.append(f"{k} {_palabra(k)} в Anki" if modo_anki else f"{k} {_tarjeta(k)} в панели")
     tema = _tema_errores(ctx, d, cur)
     if tema:
         objs.append(f"{tema} из прошлого раза")

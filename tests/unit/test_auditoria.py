@@ -36,7 +36,7 @@ def test_m1_carpeta_ajena_en_backups(ctx, run):
 def test_m1a_forma_ajena_es_codigo_11(ctx, run, archivo, texto):
     assert clase(run, P)[0] == 0
     (ctx.tdir / archivo).write_text(texto, encoding="utf-8")
-    code, out = run("vocab", "due")
+    code, out = run("vocab", "buscar", "casa")
     assert code == 11 and archivo in out and "backups" in out
 
 
@@ -66,14 +66,12 @@ def test_m14_snapshot_del_futuro_no_frena(ctx, run):
     assert len(list((ctx.tdir / "backups").iterdir())) == 2
 
 
-def test_m10_review_repetido_y_reloj_atras(ctx, run):
+def test_m10_reloj_atras(ctx, run, rev):
     assert clase(run, P)[0] == 0
-    assert run("vocab", "review", "1", "facil") == (0, "записано: easy\n")
+    assert rev(1, "facil")["rating"] == "easy"
     antes = store.load(ctx).vocab["palabras"][0]["fsrs"]
-    assert run("vocab", "review", "1", "facil") == (0, "уже записано\n")          # двойной вызов за реплику
-    assert store.load(ctx).vocab["palabras"][0]["fsrs"] == antes
     ctx.clock = lambda: datetime(2026, 12, 1, 10, tzinfo=timezone.utc)           # часы ушли назад
-    assert run("vocab", "review", "1", "ok")[0] == 0
+    assert rev(1, "ok")
     assert store.load(ctx).vocab["palabras"][0]["fsrs"]["last_review"] >= antes["last_review"]
 
 

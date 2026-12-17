@@ -60,16 +60,13 @@ def test_quitar_rechazo(poner_palabras, run, tdir, es, linea):
     code, out = run("vocab", "quitar", es)
     assert (code, out.strip(), arbol(tdir, SIN_LOG)) == (11, linea, antes)
 
-LINEA = "1 | {} | {} | {} | Compré el {} en la estación."   # при ES→RU слово уже в вопросе - пример целиком
 def N(n): return [{"es": f"palabra{i}", "ru": [f"слово{i}"]} for i in range(n)]
 def hora(ctx, iso): ctx.clock = lambda: dias.parse_iso(iso)
-def vencer(ctx, run, ids):  # «fallo» 08.12 - срок 09.12: к 11.12 слова со сроком, primer_repaso не сегодня
+def vencer(ctx, rev, ids):  # «fallo» 08.12 - срок 09.12: к 11.12 слова со сроком, primer_repaso не сегодня
     hora(ctx, "2026-12-08T10:00:00Z")
-    assert all(run("vocab", "review", str(i), "fallo")[0] == 0 for i in ids)
+    assert all(rev(i, "fallo") for i in ids)
     hora(ctx, "2026-12-11T10:00:00Z")
-def due_ids(run):
-    code, out = run("vocab", "due"); assert code == 0
-    return [int(l.split(" | ")[0]) for l in out.splitlines() if " | " in l]
+def due_ids(cola_de): return [i for i, _, _ in cola_de()]
 
 def test_planificador():
     s = vocab.SCHEDULER
@@ -77,34 +74,33 @@ def test_planificador():
 # 1/1/2/8 дня: w[0..3] = 0.212, 1.2931, 2.3065, 8.2956, при retention 0.9 первый интервал = round(S), не меньше 1;
 # числа из чтения исходников, не из прогона: при расхождении правится ожидание, а не планировщик
 @pytest.mark.parametrize("res,rating,dias_", [("ok", "good", 2), ("pista", "hard", 1), ("fallo", "again", 1), ("facil", "easy", 8)])
-def test_intervalo_en_dias(poner_palabras, run, tdir, res, rating, dias_):
+def test_intervalo_en_dias(poner_palabras, rev, tdir, res, rating, dias_):
     poner_palabras(B)
-    code, out = run("vocab", "review", "1", res)
-    assert (code, out.splitlines()[0]) == (0, f"записано: {rating}")
+    assert rev(1, res)["rating"] == rating
     v = leer(tdir)
     assert Card.from_dict(v["palabras"][0]["fsrs"]).due == datetime(2026, 12, 11, 10, tzinfo=timezone.utc) + timedelta(days=dias_)
-    assert v["repasos"] == [{"t": "2026-12-11T10:00:00Z", "palabra": 1, "tarjeta": "rec", "r": res, "rating": rating, "src": "chat",
+    assert v["repasos"] == [{"t": "2026-12-11T10:00:00Z", "palabra": 1, "tarjeta": "rec", "r": res, "rating": rating, "src": "panel",
                              "antes": None, "primer": None}]
     assert v["palabras"][0]["prod_abierta"] is False   # facil в первый день: S 8,3, но день с оценкой один - RU-ES закрыта
-def test_linea_y_tarjetas(poner_palabras, run, ctx, tdir):
-    assert run("vocab", "due")[1].strip() == "сейчас повторять нечего"
+def test_tarjeta_y_carta_por_turno(poner_palabras, rev, ctx, tdir, cola_de):
+    assert cola_de() == []
     poner_palabras(B)
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete")]
-    vencer(ctx, run, [1])
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete")]
-    run("vocab", "review", "1", "ok")
-    for dia in ("12", "14", "16"):              # третий провал подряд - пометка для скилла repasar
+    assert cola_de() == [(1, "rec", True)]
+    vencer(ctx, rev, [1])
+    assert cola_de() == [(1, "rec", False)]
+    rev(1, "ok")
+    for dia in ("12", "14", "16"):              # три провала подряд
         hora(ctx, f"2026-12-{dia}T10:00:00Z")
-        run("vocab", "review", "1", "fallo")
+        rev(1, "fallo")
     hora(ctx, "2026-12-20T10:00:00Z")
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("ES→RU", "el billete", "билет", "billete") + " | провалов: 3"]
+    assert cola_de() == [(1, "rec", False)]
     lejos = Card(card_id=1, state=State.Review, stability=30.0, difficulty=5.0, due=datetime(2027, 3, 1, tzinfo=timezone.utc),
                  last_review=datetime(2026, 12, 1, tzinfo=timezone.utc))
     store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(fsrs=lejos.to_dict(), prod_abierta=True))
-    assert run("vocab", "due")[1].splitlines() == [LINEA.format("RU→ES", "билет", "el billete", "___")]   # новая RU-ES
-    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"   # без --tarjeta - карточка из очереди
+    assert cola_de() == [(1, "prod", True)]   # новая RU-ES
+    assert rev(1, "ok")["tarjeta"] == "prod"   # без tarjeta - карточка из очереди
     p = leer(tdir)["palabras"][0]
-    assert (p["fsrs"], leer(tdir)["repasos"][-1]["tarjeta"]) == (lejos.to_dict(), "prod") and p["fsrs_prod"]
+    assert p["fsrs"] == lejos.to_dict() and p["fsrs_prod"]
 def test_completar():
     assert textin.completar("Compré el ___ en la estación.", "el billete") == "Compré el billete en la estación."
     assert textin.completar("Bebo ___ fría.", "el agua (f.)") == "Bebo agua fría."
@@ -123,65 +119,36 @@ def test_forma_en_llaves():
 def test_ejemplos_por_turno():
     p = {"id": 1, "es": "el billete", "ru": ["билет"], "ejemplos": ["A ___.", "B ___."]}
     assert [vocab._tarjeta(p, "prod", n)["ejemplo"] for n in range(3)] == ["A ___.", "B ___.", "A ___."]
-def test_limite_nuevos(poner_palabras, run):
+def test_limite_nuevos(poner_palabras, rev, cola_de):
     poner_palabras(*N(12))
-    assert len(due_ids(run)) == 10
-    for i in (1, 2, 3): run("vocab", "review", str(i), "ok")
-    assert len(due_ids(run)) == 7  # оцененные сегодня ушли в расписание до 13.12, остаток лимита 7
-def test_tamano_y_orden(poner_palabras, run, ctx):
-    poner_palabras(*N(20)); vencer(ctx, run, range(1, 21)); poner_palabras(B)
-    assert due_ids(run) == list(range(1, 16))  # 15 со сроком, новое слово 21 не влезло
-def test_nuevas_del_ultimo_clase(poner_palabras, run, ctx):
+    assert len(due_ids(cola_de)) == 10
+    for i in (1, 2, 3): rev(i, "ok")
+    assert len(due_ids(cola_de)) == 7  # оцененные сегодня ушли в расписание до 13.12, остаток лимита 7
+def test_orden_nuevas_del_ultimo_clase(poner_palabras, rev, ctx, cola_de):
     poner_palabras(*N(2), clase_id="c1"); poner_palabras(B, clase_id="c2")
     poner_palabras({"es": "la vía", "ru": ["путь"]}, clase_id="c1")
     store.write_cycle(ctx, lambda d: d.state["clases"].extend(
         {"id": c, "t": "2026-12-10T10:00:00Z", "temas": []} for c in ("c1", "c2", "c3")))
-    vencer(ctx, run, [1])
-    assert due_ids(run) == [1, 3, 4, 2]  # сначала срок; новые: последний урок со словами c2 (c3 без слов), затем по убыванию id
-def test_plazo_en_dia_local(poner_palabras, run, ctx):
+    vencer(ctx, rev, [1])
+    assert due_ids(cola_de) == [1, 3, 4, 2]  # сначала срок; новые: последний урок со словами c2 (c3 без слов), затем по убыванию id
+def test_plazo_en_dia_local(poner_palabras, ctx, cola_de):
     poner_palabras(B)
     c = Card(card_id=1, state=State.Review, stability=2.0, difficulty=5.0,
              due=datetime(2026, 12, 12, 4, 30, tzinfo=timezone.utc))
     store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(fsrs=c.to_dict()))
-    assert due_ids(run) == []  # Мадрид: срок 12.12 05:30, сегодня 11.12
+    assert due_ids(cola_de) == []  # Мадрид: срок 12.12 05:30, сегодня 11.12
     ctx.tz = ZoneInfo("America/New_York")
-    assert due_ids(run) == [1]  # Нью-Йорк: срок 11.12 23:30, сегодня 11.12
-def test_primer_repaso_0030(poner_palabras, run, ctx, tdir):
+    assert due_ids(cola_de) == [1]  # Нью-Йорк: срок 11.12 23:30, сегодня 11.12
+def test_primer_repaso_0030(poner_palabras, rev, ctx, tdir):
     poner_palabras(B); hora(ctx, "2026-12-11T23:30:00Z")  # 00:30 12.12 в Мадриде - еще день 11.12
-    run("vocab", "review", "1", "ok")
+    rev(1, "ok")
     assert leer(tdir)["palabras"][0]["primer_repaso"] == "2026-12-11"
-def test_modo_anki(poner_palabras, run, ctx, tdir):
-    poner_palabras(*N(2)); run("vocab", "review", "1", "facil")  # срок через 8 дней
-    store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
-    antes = arbol(tdir, SIN_LOG)
-    code, out = run("vocab", "review", "2", "ok")
-    assert (code, out.strip(), arbol(tdir, SIN_LOG)) == (11, "в режиме anki повтор в чате не записывается (код 11)", antes)
-    assert run("vocab", "due")[1].splitlines()[0] == "режим anki: этот повтор в Anki не засчитается"
-    assert due_ids(run) == [2, 1]
-def test_vuelta_de_anki(poner_palabras, run, ctx, tdir):  # как после миграции задачи 16: fsrs null, старый primer_repaso
-    poner_palabras(*N(12))
-    store.write_cycle(ctx, lambda d: [p.update(primer_repaso="2026-11-01") for p in d.vocab["palabras"]])
-    assert len(due_ids(run)) == 10
-    run("vocab", "review", "1", "ok")
-    assert leer(tdir)["palabras"][0]["primer_repaso"] == "2026-12-11" and len(due_ids(run)) == 9
-def test_count_due(poner_palabras, run, ctx):
-    poner_palabras(*N(32)); vencer(ctx, run, range(1, 21))
+def test_count_due(poner_palabras, rev, ctx):
+    poner_palabras(*N(32)); vencer(ctx, rev, range(1, 21))
     d = store.load(ctx)
-    assert vocab.count_due(d, ctx) == 30  # 20 со сроком + 10 новых, без SESSION_MAX
+    assert vocab.count_due(d, ctx) == 30  # 20 со сроком + 10 новых
     d.state["perfil"]["vocab_modo"] = "anki"
     assert vocab.count_due(d, ctx) == 0
-def test_review_rechazos(poner_palabras, run, tdir):
-    poner_palabras(B); antes = arbol(tdir, SIN_LOG)
-    code, out = run("vocab", "review", "9", "ok")
-    assert (code, out.strip(), arbol(tdir, SIN_LOG)) == (11, "слова с номером 9 нет в словаре: возможно, его убрали (код 11)", antes)
-    assert run("vocab", "review", "1", "bien")[0] == 10
-def test_due_dice_cuantas_nuevas_esperan(poner_palabras, run):   # «нечего» при исчерпанном лимите не значит «слов нет»
-    poner_palabras(*N(12))
-    lineas = run("vocab", "due")[1].splitlines()
-    assert sum(" | " in l for l in lineas) == 10 and "очереди" not in lineas[-1]   # при карточках строка не нужна
-    assert all(run("vocab", "review", l.split(" | ")[0], "ok")[0] == 0 for l in lineas)
-    assert run("vocab", "due")[1].splitlines() == ["сейчас повторять нечего", "новых слов в очереди: 2, придут в следующие дни, не больше 10 в день"]
-
 def test_frase_no_se_funde_con_ultima_palabra(poner_palabras, tdir):
     poner_palabras({"es": "la casa blanca", "ru": ["белый дом"]}, {"es": "casa blanca", "ru": ["x"]}, {"es": "blanca", "ru": ["белая"]})
     pal = leer(tdir)["palabras"]   # определенный артикль у фразы слово не меняет, последнее слово фразы - другое слово
@@ -195,15 +162,6 @@ def test_indice_como_find(poner_palabras, tdir):
 def test_ru_ye_y_yo(poner_palabras, tdir):
     poner_palabras({"es": "el árbol", "ru": ["ёлка"]}, {"es": "el árbol", "ru": ["елка", "дерево"]})
     assert leer(tdir)["palabras"][0]["ru"] == ["ёлка", "дерево"]
-def test_retry_tras_fallo_se_registra(poner_palabras, run, tdir):   # аудит #8: верный ответ сразу после провала не теряется
-    poner_palabras(B)
-    run("vocab", "review", "1", "fallo")
-    assert run("vocab", "review", "1", "fallo")[1].splitlines()[0] == "уже записано"   # тот же исход - дубль
-    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"     # другой исход - исправление
-    v = leer(tdir)
-    assert [r["r"] for r in v["repasos"]] == ["fallo", "deshacer", "ok"]   # журнал только дописывается
-    assert [r["r"] for r in memoria.vivas(v["repasos"])] == ["ok"] and v["repasos"][-1]["antes"] is None
-    assert Card.from_dict(v["palabras"][0]["fsrs"]).due == datetime(2026, 12, 13, 10, tzinfo=timezone.utc)   # ok с нуля: 2 дня
 def MJ(ids, **kw): return json.dumps([dict({"id": i, "campo": 4, "tags": ["sustantivo", "nivel_a1"]}, **kw) for i in ids])
 @pytest.mark.parametrize("raw", ["{", "[" * 100000, "[]", '[1]'])
 def test_marcar_json_malo(poner_palabras, run, tdir, raw):
@@ -231,15 +189,6 @@ def test_sin_marcar_truncado(poner_palabras, run, ctx):
     poner_palabras(*N(ctx.cfg.SIN_MARCAR_MAX + 2))
     out = run("vocab", "sin_marcar")[1].splitlines()
     assert out[ctx.cfg.SIN_MARCAR_MAX] == "и еще 2: после разметки вызови снова"
-def test_review_modo_anki_sin_ruido(poner_palabras, run, ctx):
-    poner_palabras(B)
-    store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
-    with pytest.raises(TutorError):
-        vocab.review(store.load(ctx), 1, "ok", ctx)
-    assert run("vocab", "due")[1].splitlines()[0].startswith("режим anki")
-    assert run("vocab", "due")[1].splitlines()[1].startswith("1 | ")   # слова есть: «нечего» не пишется
-
-
 def test_frase_con_articulo_definido():   # «los pantalones cortos» = «pantalones cortos», «un poco de» != «poco de»
     v = {"palabras": [{"id": 1, "es": "los pantalones cortos"}, {"id": 2, "es": "fin de semana"}, {"id": 3, "es": "un poco de"}],
          "repasos": [], "next_id": 4}

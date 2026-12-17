@@ -437,7 +437,7 @@ def repasar(ctx, reenviar: bool = False) -> str:
     d = store.load(ctx)
     if not _anki(d):
         # код 10: строка адресована модели, она исправит вызов сама
-        raise TutorError(BAD_CALL, "словарь ведется в чате: вместо anki repasar вызови tutor vocab due")
+        raise TutorError(BAD_CALL, "словарь ведется в панели: вместо anki repasar открой панель - tutor panel --ir repaso")
     if reenviar:  # по прямой просьбе ученика: все слова уходят заново, уцелевшие заметки привязываются как дубли
         store.write_cycle(ctx, _olvidar_notas)
         d = store.load(ctx)
@@ -613,7 +613,7 @@ def repaso(ctx) -> str:
     """Что ученик ответил в Anki сегодня, какие слова идут хуже и лучше; новые ответы дописываются в журнал."""
     d = store.load(ctx)
     if not _anki(d):
-        raise TutorError(BAD_CALL, "словарь ведется в чате: вместо anki repaso вызови tutor estado")
+        raise TutorError(BAD_CALL, "словарь ведется в панели: вместо anki repaso вызови tutor vocab analisis")
     t, cfg = ctx.cfg.ANKI_TIMEOUT_S, ctx.cfg
     hoy = dias.today(ctx)
     desde = hoy - timedelta(days=cfg.ERRORS_DAYS - 1)

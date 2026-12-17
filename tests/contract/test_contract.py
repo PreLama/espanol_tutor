@@ -17,7 +17,7 @@ from tutorlib.codigos import TutorError
 CLASE_FORMA = "json"   # 9.3 (d): heredoc спрашивает разрешение, проходит только --json '...'
 APOSTROFE = "апостроф внутри --json только как ’"
 HEREDOC = re.compile(r"""<<-?\s*('([^']*)'|"([^"]*)"|([A-Za-z_]\w*))""")
-RESULTADOS = {"resultado": {"ok", "fallo", "pista"}, "vocab review": {"ok", "pista", "fallo", "facil"}}
+RESULTADOS = {"resultado": {"ok", "fallo", "pista"}}
 
 
 @dataclass
@@ -119,8 +119,8 @@ def check(call: Call, parser, cur_real, cur_min, forma: str, cfg) -> list[str]:
         return pr + ["незакрытая кавычка (апостроф внутри '...'?)"]
     toks = [t.strip("[]") for t in crudos]
     toks = [t for t in toks if t and t != "..."]
-    cmd = " ".join(toks[:2]) if toks[:2] == ["vocab", "review"] else (toks[0] if toks else "")
-    pos_res = {"resultado": 2, "vocab review": 3}.get(cmd)
+    cmd = toks[0] if toks else ""
+    pos_res = {"resultado": 2}.get(cmd)
     args, alts = [], []
     for k, t in enumerate(toks):
         if _hueco(t):
@@ -135,7 +135,7 @@ def check(call: Call, parser, cur_real, cur_min, forma: str, cfg) -> list[str]:
         args = args[:args.index("--json") + 1] + [call.json_arg]
         alts = alts[:len(args) - 1] + [[]]
     try:
-        parser.parse_args(args)
+        parser.parse_args(cli.libre(args))
     except TutorError as e:
         return pr + [e.line]
     if toks[:2] == ["perfil", "set"]:
@@ -221,14 +221,14 @@ def test_extraccion():
     bloque("tutor clase <<EOF", '{"unidad": 5}', "EOF"), bloque('tutor clase <<"EOF"', '{"unidad": 5}', "EOF"),
     '`tutor tema buscar "por para"`', "`tutor estadoo`", "`tutor estado --foo`", "`tutor resultado`",
     "`tutor resultado <тема> bien`", "`tutor resultado <тема> facil`", "`tutor resultado <тема> ok --error mal`",
-    "`tutor vocab review <id> regular`", "`tutor perfil set espanol=poco`",
+    "`tutor vocab review 1 ok`", "`tutor vocab due`", "`tutor vocab buscar x --limite`", "`tutor vocab analisis --por x`", "`tutor vocab etiquetar 1`", "`tutor perfil set espanol=poco`",
     bloque("   $ tutor estadoo").replace(B, "~~~"), "`tutor error mal`", "`tutor error forma:indefinido_irregular`", "`tutor tema buscar 'it's'`", bloque("tutor clase <<'EOF'", "{}", "EOF"),
     bloque("""tutor clase --json '{"unidad": 5}'"""),          # не та форма при forma="heredoc"
 ])
 def test_rechaza(texto, cfg, problemas):
     assert problemas(texto, cfg) != []
 @pytest.mark.parametrize("texto", [
-    "`tutor estado --diag`", "`tutor perfil set espanol=mixto nombre='Ana'`", "`tutor tema buscar 'por para'`", "`tutor vocab review <id> facil`",
+    "`tutor estado --diag`", "`tutor perfil set espanol=mixto nombre='Ana'`", "`tutor tema buscar 'por para'`", "`tutor vocab buscar 'tag:verbo es:debil' --limite 20`", "`tutor vocab etiquetar 12 +comida -marcha3::u5`", "`tutor vocab analisis --por tag --dias 30`", "`tutor vocab para_ejercicio comida -n 8`", "`tutor vocab nota <id> 'текст'`", "`tutor vocab pausa 12 --quitar`",
     "`tutor resultado <тема> ok|fallo|pista [--error <подтип> ...] [--extra <подтип> ...] [--placement]`",
     "`tutor resultado <тема> fallo --error concordancia`", "`tutor resultado ser_estar ok --error forma`", "`tutor error concordancia`", "`tutor error forma@indefinido_irregular concordancia lexico`",
     bloque("tutor clase <<'EOF'", """{"unidad": 5, "resumen_md": "it's"}""", "EOF"),

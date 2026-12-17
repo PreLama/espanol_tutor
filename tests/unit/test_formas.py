@@ -1,4 +1,4 @@
-"""Формы глаголов: запись через clase, повтор в чате, отправка в Anki (разбор 2026-12-14)."""
+"""Формы глаголов: запись через clase, очередь дня, отправка в Anki (разбор 2026-12-14)."""
 import json
 
 import pytest
@@ -68,19 +68,18 @@ def test_validacion_participio_sin_persona_y_limites(run, ctx, cfg):
     assert formas(ctx) == []
 
 
-def test_due_formas_primero_con_cuota_y_sin_giro(run, ctx, cfg, poner_palabras):
+def test_cola_formas_primero_con_cuota_y_sin_giro(run, ctx, cfg, poner_palabras, rev, cola_de):
     poner_palabras({"es": "el billete", "ru": ["билет"]})
     clase(run, *[dict(TUV, persona=p, forma=f"f{p}") for p in ("yo", "tú", "él", "nosotros", "vosotros", "ellos")])
-    lineas = run("vocab", "due")[1].splitlines()
-    assert [ln.split(" | ")[1] for ln in lineas] == ["ФОРМА"] * cfg.NEW_FORMAS_PER_DAY + ["ES→RU"]
-    pid, _, pregunta, respuesta, ejemplo = lineas[0].split(" | ")
-    assert (pregunta, ejemplo) == ("tener - indefinido (прош. законч.), ellos", TUV["frase"])
-    assert run("vocab", "review", pid, "ok")[0] == 0
-    p = next(x for x in formas(ctx) if x["id"] == int(pid))
+    cola = cola_de()
+    assert [t for _, t, _ in cola] == ["prod"] * cfg.NEW_FORMAS_PER_DAY + ["rec"]
+    pid = cola[0][0]
+    assert rev(pid, "ok")["tarjeta"] == "prod"
+    p = next(x for x in formas(ctx) if x["id"] == pid)
     assert p["fsrs"] is None and p["fsrs_prod"]   # у формы только карточка воспроизведения
-    for ln in lineas[1:cfg.NEW_FORMAS_PER_DAY]:
-        run("vocab", "review", ln.split(" | ")[0], "ok")
-    assert [ln.split(" | ")[1] for ln in run("vocab", "due")[1].splitlines()] == ["ES→RU"]   # квота форм на сегодня исчерпана
+    for i, _, _ in cola[1:cfg.NEW_FORMAS_PER_DAY]:
+        rev(i, "ok")
+    assert [t for _, t, _ in cola_de()] == ["rec"]   # квота форм на сегодня исчерпана
 
 
 def test_quitar_forma(run, ctx):
@@ -111,13 +110,12 @@ def test_quitar_homonimo_mismo_infinitivo(run, ctx):   # veía: ver, imperfecto,
     assert [p["forma"]["persona"] for p in formas(ctx)] == ["yo", "él"]
 
 
-def test_persona_nfd_y_cola_de_formas(run, ctx, cfg):
+def test_persona_nfd_y_cola_de_formas(run, ctx, cfg, rev, cola_de):
     assert clase(run, dict(TUV, persona="tu\u0301"))[0] == 0 and formas(ctx)[0]["forma"]["persona"] == "tú"
     clase(run, *[dict(TUV, persona=p, forma=f"x{p}") for p in ("yo", "él", "nosotros", "vosotros", "ellos")])
-    for ln in run("vocab", "due")[1].splitlines():
-        run("vocab", "review", ln.split(" | ")[0], "ok")
-    assert run("vocab", "due")[1].splitlines() == [
-        "сейчас повторять нечего", f"новых слов в очереди: 2, придут в следующие дни, не больше {cfg.NUEVAS_MAX} в день"]
+    for i, _, _ in cola_de():
+        rev(i, "ok")
+    assert cola_de() == [] and memoria.nuevas_pendientes(store.load(ctx)) == 2   # остальные формы придут в следующие дни
 
 
 def test_estado_dificiles_con_etiqueta(run, ctx):

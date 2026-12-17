@@ -1,4 +1,4 @@
-"""Поиск по словарю: свободный текст через FTS5 и фильтры (панель - GET /api/palabras, позже CLI vocab buscar).
+"""Поиск по словарю: свободный текст через FTS5 и фильтры (панель - GET /api/palabras, CLI vocab buscar и para_ejercicio).
 
 Запрос - слова через пробел: текст ищется по началу слов в es, ru и примерах без учета ударений и «йо»;
 фильтры tag:verbo et:marcha3 campo:5 nivel:a2 es:debil tarjeta:prod orden:debil (одинаковые ключи - все сразу).
@@ -131,11 +131,11 @@ def _db(ctx) -> Path:
     return ctx.tdir / "vocab.db"
 
 
-def buscar(ctx, q: str, offset: int = 0, limite: int = 50, hoy: Callable[[], set[int]] = set) -> dict:
+def buscar(ctx, q: str, offset: int = 0, limite: int = 50, hoy: Callable[[], set[int]] = set, tope: int = LIMITE) -> dict:
     """Страница результатов: {total, filas}; по умолчанию новые слова первыми (id по убыванию).
     hoy - номера слов в очереди дня (нужен полный словарь, поэтому его дает вызывающий и только для es:hoy)."""
     texto, f = analizar(q)
-    limite = max(1, min(LIMITE, limite))
+    limite = max(1, min(tope, limite))   # tope больше LIMITE - для агента, которому нужны все слова запроса
     offset = max(0, offset)
     if not _db(ctx).exists():
         return {"total": 0, "filas": []}

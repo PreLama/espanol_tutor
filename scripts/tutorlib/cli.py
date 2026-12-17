@@ -40,6 +40,14 @@ class TutorParser(argparse.ArgumentParser):
         return ns, extra
 
 
+LIBRES = (["tema", "buscar"], ["vocab", "quitar"], ["vocab", "etiquetar"], ["vocab", "nota"])
+
+
+def libre(argv: list[str]) -> list[str]:
+    """Свободный текст в аргументах («-mente», «-marcha3») - не опции: перед ним ставится --."""
+    return [*argv[:2], "--", *argv[2:]] if argv[:2] in LIBRES and "--" not in argv else argv
+
+
 def build_parser() -> argparse.ArgumentParser:
     for m in COMMAND_MODULES:
         importlib.import_module(m)
@@ -55,9 +63,7 @@ def main(argv: list[str], cfg: Config, *, ctx_factory: Callable[[], Ctx] | None 
     factory = ctx_factory or (lambda: make_ctx(cfg, os.environ, Path.cwd()))
     ctx = None
     try:
-        if argv[:2] in (["tema", "buscar"], ["vocab", "quitar"]) and "--" not in argv:
-            argv = [*argv[:2], "--", *argv[2:]]  # свободный текст: «-mente» - не опция
-        args = build_parser().parse_args(argv)
+        args = build_parser().parse_args(libre(argv))
         ctx = factory()
         ctx.cmd = _sub(argv)
         s = getattr(args, "_stdin", False)

@@ -91,11 +91,11 @@ def test_orden_por_rr(poner_palabras, ctx):
     assert [e["rr"] for e in q] == sorted(e["rr"] for e in q) and q[1]["rr"] == pytest.approx(0.9)
 
 
-def test_hermanas_no_el_mismo_dia(poner_palabras, run, ctx):
+def test_hermanas_no_el_mismo_dia(poner_palabras, run, ctx, rev):
     poner_palabras(B)
     todas(ctx, lambda p: p.update(fsrs=card(1, 10.0, 10, 0), fsrs_prod=card(1, 3.0, 6, -3), prod_abierta=True))
     assert cola(ctx) == [(1, "prod", False)]   # обе к сроку: идет одна, с меньшей rr
-    assert run("vocab", "review", "1", "ok")[0] == 0
+    assert rev(1, "ok")
     p = palabra(ctx)
     assert p["fsrs"] == card(1, 10.0, 10, 0) and p["fsrs_prod"]["last_review"].startswith("2026-12-11")
     assert cola(ctx) == []   # узнавание ждет завтра
@@ -128,7 +128,7 @@ def test_presupuesto_por_tiempo_de_respuesta(poner_palabras, ctx):
     assert sum(x[2] for x in cola(ctx)) == 10
 
 
-def test_mitades_del_dia_tras_responder(poner_palabras, run, ctx):   # половины - от дня, а не от остатка после подхода
+def test_mitades_del_dia_tras_responder(poner_palabras, run, ctx, rev):   # половины - от дня, а не от остатка после подхода
     poner_palabras(*N(27))   # 12 к сроку, 10 открытых RU-ES, 5 новых слов
     def estado_(p):
         if p["id"] <= 12:
@@ -136,20 +136,20 @@ def test_mitades_del_dia_tras_responder(poner_palabras, run, ctx):   # поло�
         elif p["id"] <= 22:
             p.update(fsrs=card(p["id"], 30.0, 1, 20), prod_abierta=True)
     todas(ctx, estado_)
-    lineas = run("vocab", "due")[1].splitlines()
-    assert [ln.split(" | ")[1] for ln in lineas] == ["ES→RU"] * 12 + ["RU→ES"] * 3   # SESSION_MAX 15
-    for ln in lineas:
-        assert run("vocab", "review", ln.split(" | ")[0], "ok")[0] == 0
+    hoy = cola(ctx)
+    assert [t for _, t, _ in hoy[:15]] == ["rec"] * 12 + ["prod"] * 3   # сначала 12 к сроку, затем новые RU-ES
+    for i, _, _ in hoy[:15]:
+        rev(i, "ok")
     assert [x[1:] for x in cola(ctx)] == [("prod", True)] * 2 + [("rec", True)] * 5   # за день 5 и 5
 
 
-def test_nuevas_respondidas_no_liberan_presupuesto(poner_palabras, run, ctx):   # 15 минут: 75 карточек, 60 к сроку - 5 новых
+def test_nuevas_respondidas_no_liberan_presupuesto(poner_palabras, run, ctx, rev):   # 15 минут: 75 карточек, 60 к сроку - 5 новых
     poner_palabras(*N(80))
     todas(ctx, lambda p: p.update(fsrs=card(p["id"], 10.0, 10, 0)) if p["id"] <= 60 else None)
     nuevas = [x[0] for x in cola(ctx) if x[2]]
     assert len(nuevas) == 5
     for i in nuevas + list(range(1, 11)):
-        assert run("vocab", "review", str(i), "ok")[0] == 0
+        assert rev(i, "ok")
     assert [x for x in cola(ctx) if x[2]] == []
 
 
@@ -159,17 +159,17 @@ def test_pausa_fuera_de_la_cola(poner_palabras, ctx):
     assert cola(ctx) == [(2, "rec", True)] and memoria.nuevas_pendientes(store.load(ctx)) == 1
 
 
-def test_primera_nota_del_dia_y_practica(poner_palabras, run, ctx, tdir):
+def test_primera_nota_del_dia_y_practica(poner_palabras, run, ctx, tdir, rev):
     poner_palabras(B)
-    run("vocab", "review", "1", "fallo")
+    rev(1, "fallo")
     tras_fallo = palabra(ctx)["fsrs"]
-    hora(ctx, H + timedelta(minutes=5))   # дольше REPETIDO_S: возврат провала в сессии
-    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good, без расписания: карточка уже оценена сегодня"
+    hora(ctx, H + timedelta(minutes=5))   # возврат провала в сессии
+    assert rev(1, "ok")["practica"] is True   # без расписания: карточка уже оценена сегодня
     v = vocab_de(tdir)
     assert v["palabras"][0]["fsrs"] == tras_fallo and v["repasos"][-1]["practica"] is True and "antes" not in v["repasos"][-1]
     assert cola(ctx) == []
     hora(ctx, H + timedelta(days=1))
-    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"
+    assert rev(1, "ok")["rating"] == "good"
     r = vocab_de(tdir)["repasos"][-1]
     assert r["antes"] == tras_fallo and 0 < r["rr"] < 1 and "practica" not in r
 
@@ -187,12 +187,12 @@ def test_clave_idempotente(poner_palabras, ctx, tdir):
     assert c["practica"] is True   # панель без окна исправления: второй ответ за день - повтор без расписания
 
 
-def test_deshacer(poner_palabras, run, ctx, tdir):
+def test_deshacer(poner_palabras, run, ctx, tdir, rev):
     poner_palabras(B)
-    run("vocab", "review", "1", "ok")
+    rev(1, "ok")
     primero = palabra(ctx)["fsrs"]
     hora(ctx, H + timedelta(days=3))
-    run("vocab", "review", "1", "facil")   # S выше 7: открывает RU-ES
+    rev(1, "facil")   # S выше 7: открывает RU-ES
     assert palabra(ctx)["prod_abierta"] is True
     f = store.write_cycle(ctx, lambda d: memoria.deshacer(d, 1, ctx))[0]
     p = palabra(ctx)
@@ -208,10 +208,10 @@ def test_deshacer(poner_palabras, run, ctx, tdir):
     assert e.value.code == 11 and arbol(tdir, SIN_LOG) == antes
 
 
-def test_deshacer_tras_volver_de_anki(poner_palabras, run, ctx, fake_anki):   # старое состояние не вернется поверх ответа из Anki
+def test_deshacer_tras_volver_de_anki(poner_palabras, run, ctx, fake_anki, rev):   # старое состояние не вернется поверх ответа из Anki
     poner_palabras(B)
     hora(ctx, H - timedelta(days=3))
-    run("vocab", "review", "1", "ok")
+    rev(1, "ok")
     hora(ctx, H)
     nid = fake_anki.add_nota({"es": "el billete"})
     fake_anki.tarjetas[-1]["reviews"] = [{"id": int((H - timedelta(days=1)).timestamp()) * 1000, "ease": 3, "type": 1}]
@@ -232,13 +232,15 @@ def test_deshacer_y_repetir_en_el_mismo_segundo():   # гасится тольк
     assert [r["r"] for r in memoria.vivas(rep)] == ["fallo"]
 
 
-def test_tarjeta_explicita(poner_palabras, run, ctx, ru_line):
+def test_tarjeta_explicita(poner_palabras, run, ctx, ru_line, rev):
     poner_palabras(B)
-    code, out = run("vocab", "review", "1", "ok", "--tarjeta", "prod")
-    assert code == 10 and "еще закрыта" in ru_line(out, 10)
+    with pytest.raises(TutorError) as e:
+        rev(1, "ok", "prod")
+    assert e.value.code == 10 and "еще закрыта" in e.value.line
     store.write_cycle(ctx, lambda d: vocab.add_forma(d.vocab, dict(FORMA, forma="tuvieron", frase="No ___."), "t", "f", None))
-    code, out = run("vocab", "review", "2", "ok", "--tarjeta", "rec")
-    assert code == 10 and "только карточка RU-ES" in ru_line(out, 10)
+    with pytest.raises(TutorError) as e:
+        rev(2, "ok", "rec")
+    assert e.value.code == 10 and "только карточка RU-ES" in e.value.line
 
 
 def test_cola_p():
@@ -281,9 +283,9 @@ def test_rr_como_py_fsrs():
     assert memoria.rr(None, H) is None
 
 
-def test_ejercicio_adelanta(poner_palabras, run, ctx, tdir):
+def test_ejercicio_adelanta(poner_palabras, run, ctx, tdir, rev):
     poner_palabras(B)
-    run("vocab", "review", "1", "ok")   # срок 13.12
+    rev(1, "ok")   # срок 13.12
     antes = palabra(ctx)["fsrs"]
     hora(ctx, H + timedelta(hours=2))
     code, out = run("resultado", "indefinido", "fallo", "--error", "lexico", "--palabra", "el billete")
@@ -297,9 +299,9 @@ def test_ejercicio_adelanta(poner_palabras, run, ctx, tdir):
     assert cola(ctx) == [(1, "rec", False)]   # без ошибки срок был бы 13.12
 
 
-def test_error_y_ok_con_palabra(poner_palabras, run, ctx, tdir, ru_line):
+def test_error_y_ok_con_palabra(poner_palabras, run, ctx, tdir, ru_line, rev):
     poner_palabras(B)
-    run("vocab", "review", "1", "ok")
+    rev(1, "ok")
     due = palabra(ctx)["fsrs"]["due"]
     assert run("resultado", "indefinido", "ok", "--palabra", "1")[0] == 0
     assert palabra(ctx)["fsrs"]["due"] == due and vocab_de(tdir)["repasos"][-1]["r"] == "visto"
@@ -368,9 +370,9 @@ def test_dias_activos_sin_servicio(poner_palabras, ctx):   # отмена и г�
     assert {"2026-12-07", "2026-12-08"} <= dias_ and not {"2026-12-05", "2026-12-06"} & dias_
 
 
-def test_reinicio_es_frontera(poner_palabras, run, ctx, tdir):   # граница reinicio старого возврата из Anki: оценка после нее идет в FSRS
+def test_reinicio_es_frontera(poner_palabras, run, ctx, tdir, rev):   # граница reinicio старого возврата из Anki: оценка после нее идет в FSRS
     poner_palabras(B)
-    run("vocab", "review", "1", "ok")
+    rev(1, "ok")
     store.write_cycle(ctx, lambda d: d.vocab["repasos"].extend(
         fila(f"2026-12-0{i}T10:00:00Z", 1, "fallo", tarjeta="rec", antes={}, rr=0.99) for i in range(1, 6)))
     assert [p["es"] for p in lexico.dificiles(store.load(ctx))] == ["el billete"]
@@ -381,7 +383,7 @@ def test_reinicio_es_frontera(poner_palabras, run, ctx, tdir):   # границ�
     store.write_cycle(ctx, reinicio)
     assert lexico.dificiles(store.load(ctx)) == [] and cola(ctx) == [(1, "rec", True)]
     hora(ctx, H + timedelta(minutes=5))
-    assert run("vocab", "review", "1", "ok")[1].splitlines()[0] == "записано: good"
+    assert rev(1, "ok")["rating"] == "good"
     r = vocab_de(tdir)["repasos"][-1]
     assert r["antes"] is None and "practica" not in r
 

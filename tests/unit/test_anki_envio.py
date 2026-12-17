@@ -71,7 +71,7 @@ def test_anki_a_builtin(ctx, fake_anki, run):   # заметок нет в Anki:
                for w in p.values() if w["es"] != "el borrado")
     assert p["la cosa0"]["anki_id"] == 100 and p["el borrado"]["anki_borrada"] is True
     code, out = run("anki", "repasar")
-    assert (code, out.strip()) == (10, "словарь ведется в чате: вместо anki repasar вызови tutor vocab due (код 10)")
+    assert (code, out.strip()) == (10, "словарь ведется в панели: вместо anki repasar открой панель - tutor panel --ir repaso (код 10)")
 def test_poll_due_sin_suspendidas_ni_enterradas(ctx, fake_anki):
     sembrar(ctx, **A)
     fake_anki.tarjetas = [{"id": i, "mazo": "Espanol", "due": d, "suspended": s, "buried": b}

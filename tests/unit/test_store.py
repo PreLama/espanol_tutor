@@ -562,12 +562,12 @@ def test_base_de_esquema_nuevo_se_niega(ctx):
 
 def test_repaso_escribe_una_fila_y_anade_repaso(ctx, monkeypatch):
     from fakes import sembrar
-    from tutorlib import vocab
+    from tutorlib import memoria
     sembrar(ctx, [f"la cosa{i}" for i in range(20)])
     real, escritas = vocabdb.escribir, []
     monkeypatch.setattr(vocabdb, "escribir", lambda *a: escritas.append(real(*a)) or escritas[-1])
     for pid in (5, 6):
-        store.write_cycle(ctx, lambda d, pid=pid: vocab.review(d, pid, "ok", ctx))
+        store.write_cycle(ctx, lambda d, pid=pid: memoria.review(d, pid, "ok", ctx))
     assert escritas == [1, 1]
     assert filas(ctx, "SELECT palabra FROM repasos ORDER BY n") == [(5,), (6,)]
     assert [r["palabra"] for r in store.load(ctx).vocab["repasos"]] == [5, 6]
@@ -619,7 +619,7 @@ def test_base_solo_lectura_es_no_access(ctx):
 
 
 def test_10k_palabras_una_tarjeta_rapido(ctx, capsys):
-    from tutorlib import vocab
+    from tutorlib import memoria
     d = store.blank()
     d.vocab["palabras"] = [{"id": i, "es": f"la cosa{i}", "ru": ["вещь"], "ejemplos": [f"Tengo la cosa{i}."], "fsrs": None,
                             "fsrs_prod": None, "prod_abierta": False, "primer_repaso": None, "tags": []} for i in range(1, 10001)]
@@ -628,7 +628,7 @@ def test_10k_palabras_una_tarjeta_rapido(ctx, capsys):
     store.commit(ctx, d)
     store.snapshot(ctx)
     t = time.perf_counter()
-    store.write_cycle(ctx, lambda d: vocab.review(d, 77, "ok", ctx))
+    store.write_cycle(ctx, lambda d: memoria.review(d, 77, "ok", ctx))
     dt = time.perf_counter() - t
     with capsys.disabled():
         print(f"\n10k слов, write_cycle одной оценки: {dt * 1000:.0f} мс")
