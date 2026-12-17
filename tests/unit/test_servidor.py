@@ -269,6 +269,62 @@ def test_responder_errores_de_datos(srv):
     assert st == 400 and "закрыта" in b["error"]
 
 
+def test_ajustes(srv, ctx):   # настройки повтора из панели: проверки perfil set, только state.json, ответ - новое состояние
+    sesion = entrar(srv)
+    db = (ctx.tdir / "vocab.db").read_bytes()
+    st, e, _ = pedir(srv, "POST", "/api/ajustes", {"respuesta": "escribir", "minutos_dia": 30}, cookie=sesion)
+    assert st == 200 and (e["respuesta"], e["minutos_dia"], e["modo"]) == ("escribir", 30, "builtin") and e["hoy"]
+    assert json.loads((ctx.tdir / "state.json").read_text("utf-8"))["perfil"].items() >= {"respuesta": "escribir", "minutos_dia": 30}.items()
+    assert (ctx.tdir / "vocab.db").read_bytes() == db and srv.sucio
+    assert pedir(srv, "POST", "/api/ajustes", {"minutos_dia": "45"}, cookie=sesion)[1]["minutos_dia"] == 45
+    assert pedir(srv, "GET", "/api/cola", cookie=sesion)[1]["tarjetas"][0]["escribir"] is True   # ввод и на ES-RU
+    for malo in ({}, {"minutos_dia": 4}, {"minutos_dia": 121}, {"minutos_dia": True}, {"minutos_dia": 1.5}, {"minutos_dia": "1e2"},
+                 {"minutos_dia": "١٥"}, {"respuesta": "voz"}, {"respuesta": None}, {"respuesta": ["auto"]}, {"vocab_modo": "anki"},
+                 {"respuesta": "auto", "nombre": "x"}):
+        st, b, _ = pedir(srv, "POST", "/api/ajustes", malo, cookie=sesion)
+        assert st == 400 and b["error"], malo
+    perfil = json.loads((ctx.tdir / "state.json").read_text("utf-8"))["perfil"]
+    assert (perfil["respuesta"], perfil["minutos_dia"], perfil["vocab_modo"]) == ("escribir", 45, "builtin")
+
+
+@pytest.mark.parametrize("cambio, code", [({"X-Tutor": None}, 403), ({"Origin": "http://evil.example"}, 403),
+                                          ({"Sec-Fetch-Site": "cross-site"}, 403), ({"Content-Type": "text/plain"}, 415),
+                                          ({"Content-Length": "70000"}, 413), ({}, 200)])
+def test_ajustes_seguridad(srv, ctx, cambio, code):
+    sesion = entrar(srv)
+    st, _, _ = pedir(srv, "POST", "/api/ajustes", {"minutos_dia": 20}, cookie=sesion, h=cambio)
+    assert st == code
+    assert json.loads((ctx.tdir / "state.json").read_text("utf-8"))["perfil"]["minutos_dia"] == (20 if code == 200 else 15)
+    assert pedir(srv, "POST", "/api/ajustes", {"minutos_dia": 20}, cookie=sesion[0])[0] == 403   # cookie без ключа страницы
+    assert pedir(srv, "POST", "/api/ajustes", {"minutos_dia": 20})[0] == 403
+
+
+def test_pagina_servida_con_tarjetas(srv, ctx):
+    sesion = entrar(srv)
+    st, html, _ = pedir(srv, "GET", "/", cookie=sesion)
+    html = html.decode()
+    assert st == 200 and '<label for="tab-tarjetas">Карточки</label>' in html and 'id="repaso"' in html and 'id="d-q"' in html
+    assert 'id="lista"' not in html and "<style" not in html and "style=" not in html
+    js = pedir(srv, "GET", "/static/panel.js", cookie=sesion)[1].decode()
+    assert js == servidor.PANEL_JS and "innerHTML" not in js and "insertAdjacentHTML" not in js and "://" not in js
+    for x in ('"/api/cola"', '"/api/comprobar"', '"/api/responder"', '"/api/deshacer"', '"/api/fin"', '"/api/ajustes"',
+              '"/api/palabras?"', '"/api/palabra/"', '"/api/etiquetas"', "aria-keyshortcuts", "localStorage", 'ancla.get("ir")',
+              "e.repeat", "KeyZ", "Digit|Numpad", 'spellcheck: "false"', "ñ", "¿", "¡", "Math.round", "h.res.practica"):
+        assert x in js, x
+    assert "ё" not in js and "—" not in js and "–" not in js and "осталось" not in js and "просроч" not in js
+
+
+@pytest.mark.parametrize("ir, ok", [("repaso", True), ("palabras", True), ("palabra:12", True), ("buscar:tag:verbo es:debil", True),
+                                    ("buscar:", False), ("palabra:0", False), ("palabra:x", False), ("repasos", False),
+                                    ("buscar:" + "x" * 200, False), ("", False)])
+def test_ir(ir, ok):
+    if ok:
+        assert servidor.validar_ir(ir) == ir
+    else:
+        with pytest.raises(servidor.TutorError):
+            servidor.validar_ir(ir)
+
+
 def test_escribir_perfil_respuesta(ctx):
     p = {"id": 1, "es": "el billete", "ru": ["билет"], "ejemplos": ["Compré el {billete}."], "forma": None}
     for modo, rec, prod in (("auto", False, True), ("botones", False, False), ("escribir", True, True), (None, False, True)):

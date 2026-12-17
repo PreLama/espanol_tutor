@@ -35,6 +35,8 @@ TIPO_RU = {"tiempo": "времена", "gramatica": "грамматика", "con
            "lectura": "чтение", "propia": "свои темы"}
 GRUPOS = {"грамматика и времена": ("tiempo", "gramatica", "contraste"), "функции": ("funcion",), "чтение": ("lectura",)}
 TABS = (("hoy", "Сегодня"), ("temas", "Темы"), ("errores", "Ошибки"), ("palabras", "Словарь"))
+TABS_SERVIDO = (TABS[0], ("tarjetas", "Карточки"), *TABS[1:])   # страница сервера панели: повтор карточек
+LISTA_MAX = 2000   # слов в списке статичной панели; весь словарь - поиском в панели сервера
 MESES = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
          "ноября", "декабря")
 HITOS = (25, 50, 100, 250, 500, 1000)   # вехи словаря для похвалы
@@ -46,7 +48,7 @@ ELOGIO = {"ty": ("Молодец, продолжай в том же духе", "
 _TAB_CSS = "\n".join(
     f'#tab-{k}:checked ~ .tabs [for="tab-{k}"] {{ color: var(--txt); border-bottom-color: var(--accent); }}\n'
     f'#tab-{k}:focus-visible ~ .tabs [for="tab-{k}"] {{ outline: 2px solid var(--accent); outline-offset: -2px; }}\n'
-    f"#tab-{k}:checked ~ #p-{k} {{ display: block; }}" for k, _ in TABS)
+    f"#tab-{k}:checked ~ #p-{k} {{ display: block; }}" for k, _ in TABS_SERVIDO)
 CSS = """:root { color-scheme: dark;
   --s0: #0c0c0f; --s1: #15151a; --s2: #1c1c22; --group: #101014; --line: #26262c; --line-strong: #3b3b43; --ctl: #6a6a74;
   --txt: #e8e8ea; --soft: #c9c9cb; --mut: #9a9aa2; --faint: #80808a; --seg: #3b3b47;
@@ -131,6 +133,30 @@ summary:focus-visible, .buscar:focus-visible, .filtros select:focus-visible, .fi
 .filtros select { padding: 6px; border-radius: 4px; border: 1px solid var(--ctl); background: var(--s2);
   color: var(--txt); font: inherit; max-width: 100%; }
 .row .v .tags { color: var(--faint); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: normal; }
+.btn { min-height: 36px; padding: 6px 12px; border-radius: 4px; border: 1px solid var(--ctl); background: var(--s2);
+  color: var(--txt); font: inherit; cursor: pointer; }
+.btn:disabled { color: var(--faint); border-color: var(--line-strong); cursor: default; }
+.btn.prop, .chips .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
+.chips button.chip { background: var(--s2); color: var(--txt); cursor: pointer; }
+.btn kbd { margin-left: 8px; color: var(--mut); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.btn.prop kbd { color: var(--on-fill); }
+.sin-teclas kbd { display: none; }
+.btn:focus-visible, .chips button:focus-visible, .row a:focus-visible, #repaso:focus-visible, .ed:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+#d-ficha h3:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.acciones { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.acciones[hidden], .chips[hidden], #d-lista[hidden], #d-ficha[hidden], .btn[hidden] { display: none; }
+.cara { margin: 0; padding: 16px; border-bottom: 1px solid var(--line); }
+.cara .w { margin: 8px 0 0; font-size: 22px; font-weight: 600; line-height: 1.2; }
+.cara .ej { margin: 8px 0 0; color: var(--soft); font-size: 15px; }
+.row a { color: var(--txt); }
+.ed { width: 100%; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--ctl); background: var(--s2); color: var(--txt);
+  font: inherit; }
+.ed[aria-invalid="true"] { border-color: var(--warm); }
+.filtros.ajustes { padding-top: 12px; }
+#r-estado:empty, #aj-estado:empty, #d-ficha-estado:empty { padding: 0; border-bottom: none; }
+.filtros input[type="number"] { width: 80px; padding: 6px; border-radius: 4px; border: 1px solid var(--ctl); background: var(--s2);
+  color: var(--txt); font: inherit; }
 @media print { .tab-in, .tabs, .buscar, .filtros { display: none; } .panel { display: block; } }"""
 # единственный скрипт: вкладки и поиск. Данных ученика в нем нет, строки уже экранированы.
 # norm совпадает с _q на Python: без ударений, U+0451 = е, знаки препинания - пробел
@@ -578,7 +604,51 @@ def _tab_errores(v: _Vista) -> list[str]:
     return out
 
 
-def _tab_palabras(v: _Vista, pal) -> list[str]:
+RESPUESTA_RU = {"auto": "кнопки на ES-RU, ввод на RU-ES", "botones": "только кнопки", "escribir": "ввод ответа"}
+RAPIDOS = (("es:debil", "слабые"), ("es:sanguijuela", "пиявки"), ("es:nueva", "новые"), ("es:hoy", "к повтору сегодня"),
+           ("es:pausa", "на паузе"))
+
+
+def _tab_tarjetas(v: _Vista) -> list[str]:
+    """Повтор в панели сервера: оболочка, карточки рисует panel.js по /api/cola."""
+    out = ['<section id="tarjetas"><h2>Карточки</h2>']
+    if store.is_anki(v.p):
+        return out + ['<p class="hint">В режиме Anki слова повторяются в Anki</p>', "</section>"]
+    modo = v.p.get("respuesta") or "auto"
+    minutos = v.p.get("minutos_dia") or store.PERFIL["minutos_dia"]
+    out += ['<div id="repaso" tabindex="-1" aria-label="Повтор карточек">',
+            '<p class="hint" id="r-cuenta">Карточки загружаются</p>', '<div id="r-carta"></div>',
+            '<p class="hint" id="r-estado" role="status" aria-live="polite"></p>',
+            '<div class="acciones" id="r-botones" hidden></div>', "</div>",
+            '<noscript><p class="hint">Карточки работают только при включенном JavaScript</p></noscript>',
+            '<details id="ajustes"><summary>Настройки повтора</summary><div class="filtros ajustes">',
+            '<label>Ответ <select id="aj-respuesta">'
+            + "".join(f'<option value="{k}"{" selected" if k == modo else ""}>{t}</option>' for k, t in RESPUESTA_RU.items())
+            + "</select></label>",
+            f'<label>Минут в день <input type="number" id="aj-minutos" min="5" max="120" step="1" value="{int(minutos)}"></label>',
+            '<button type="button" class="btn" id="aj-guardar">Сохранить</button></div>',
+            '<div class="filtros"><label><input type="checkbox" id="aj-teclas" checked> Быстрые клавиши: пробел, 1-4, Z</label></div>',
+            '<p class="hint" id="aj-estado" role="status"></p></details>', "</section>"]
+    return out
+
+
+def _palabras_servido() -> list[str]:
+    """Словарь в панели сервера: поиск и карточка слова через API, список рисует panel.js."""
+    return ['<div id="d-lista">',
+            '<input type="search" id="d-q" class="buscar" placeholder="Найти слово, перевод или пример"'
+            ' aria-label="Поиск по словарю" aria-describedby="d-ayuda" autocomplete="off" spellcheck="false">',
+            '<p class="hint" id="d-ayuda">Можно уточнить: tag:verbo, et:marcha3, campo:5, nivel:a2, es:debil, tarjeta:prod,'
+            ' orden:debil</p>',
+            '<div class="chips" role="group" aria-label="Быстрые фильтры">'
+            + "".join(f'<button type="button" class="chip" data-f="{f}" aria-pressed="false">{t}</button>' for f, t in RAPIDOS)
+            + "</div>",
+            '<p class="hint" id="d-estado" role="status"></p>', '<div id="d-filas"></div>',
+            '<div class="acciones"><button type="button" class="btn" id="d-mas" hidden>Показать еще</button></div>', "</div>",
+            '<div id="d-ficha" hidden></div>',
+            '<noscript><p class="hint">Поиск по словарю работает только при включенном JavaScript</p></noscript>']
+
+
+def _tab_palabras(v: _Vista, pal, servido: bool = False) -> list[str]:
     e, es, cfg = html.escape, v.es, v.cfg
     dif = {w["id"] for w in lexico.dificiles(v.d, cfg.LAPSOS_DIFICIL)}
     filas = [("Слов в словаре", "", len(pal))]
@@ -595,7 +665,13 @@ def _tab_palabras(v: _Vista, pal) -> list[str]:
         filas.append(("Трудных", f"забывались {cfg.LAPSOS_DIFICIL} раза и больше" if store.is_anki(v.p)
                       else "забываются чаще, чем ожидалось", len(dif)))
     out = ['<section id="palabras"><h2>Словарь</h2>', *grafico, *_rows(filas)]
-    if pal:
+    if pal and servido:
+        out += _palabras_servido()
+    elif pal:
+        todas = len(pal)
+        if todas > LISTA_MAX:   # новые слова: большой словарь не тормозит файл панели
+            nuevas_ids = set(sorted((w["id"] for w in pal), reverse=True)[:LISTA_MAX])
+            pal = [w for w in pal if w["id"] in nuevas_ids]
         lista = []
         for w in pal:
             ej = w.get("ejemplos") or []
@@ -624,6 +700,9 @@ def _tab_palabras(v: _Vista, pal) -> list[str]:
                 '<noscript><p class="hint">Поиск и фильтры работают только при включенном JavaScript</p></noscript>',
                 *([f'<div class="filtros">{"".join(filtros)}</div>'] if filtros else []),
                 '<p class="hint" id="nada" role="status" hidden></p>', '<div id="lista">', *lista, "</div>"]
+        if todas > LISTA_MAX:
+            out.append(f'<p class="hint">Здесь {LISTA_MAX} новых слов из {todas}. Весь словарь с поиском - в панели,'
+                       f' которую открывает репетитор: {"скажите" if v.vy else "скажи"} ему «открой панель»</p>')
         if dif:
             out.append(v.di("повторим трудные слова"))
     else:
@@ -652,12 +731,15 @@ def dashboard_html(ctx, d, cur, mapa=None, pal=None, servido: bool = False) -> s
                    f'частые ошибки и словарь. Пока занятий не было - {"скажите" if v.vy else "скажи"} репетитору «hola».</p>')
     out.append("</header>")
     # radio стоят до .tabs и панелей: на этом держится селектор ~
-    out += [f'<input type="radio" name="tab" id="tab-{k}" class="tab-in"{" checked" if i == 0 else ""}>' for i, (k, _) in enumerate(TABS)]
-    nombres = {k: t for k, t in TABS} | {"palabras": f"Словарь {len(d.vocab['palabras'])}"}
-    out.append('<nav class="tabs">' + "".join(f'<label for="tab-{k}">{nombres[k]}</label>' for k, _ in TABS) + "</nav>")
-    for k, cuerpo in (("hoy", _tab_hoy(v)), ("temas", _tab_temas(v, mapa or _mapa(d.state, cur))),
-                      ("errores", _tab_errores(v)), ("palabras", _tab_palabras(v, pal))):
-        out += [f'<div id="p-{k}" class="panel">', *cuerpo, "</div>"]
+    tabs = TABS_SERVIDO if servido else TABS
+    out += [f'<input type="radio" name="tab" id="tab-{k}" class="tab-in"{" checked" if i == 0 else ""}>' for i, (k, _) in enumerate(tabs)]
+    nombres = {k: t for k, t in tabs} | {"palabras": f"Словарь {len(d.vocab['palabras'])}"}
+    out.append('<nav class="tabs">' + "".join(f'<label for="tab-{k}">{nombres[k]}</label>' for k, _ in tabs) + "</nav>")
+    paneles = {"hoy": lambda: _tab_hoy(v), "tarjetas": lambda: _tab_tarjetas(v),
+               "temas": lambda: _tab_temas(v, mapa or _mapa(d.state, cur)), "errores": lambda: _tab_errores(v),
+               "palabras": lambda: _tab_palabras(v, pal, servido)}
+    for k, _ in tabs:
+        out += [f'<div id="p-{k}" class="panel">', *paneles[k](), "</div>"]
     out += ['<script src="/static/panel.js"></script>' if servido else f"<script>\n{JS}\n</script>", "</main>", "</body>", "</html>"]
     return "\n".join(out) + "\n"
 

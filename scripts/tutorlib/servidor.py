@@ -45,10 +45,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from tutorlib import cli, consulta, curriculum, dias, lexico, memoria, render, store, textin, vocab
+from tutorlib import cli, consulta, curriculum, dias, lexico, memoria, perfil, render, store, textin, vocab
 from tutorlib.codigos import BAD_CALL, INTERNAL, REFUSED, TutorError, log_failure
 
-API = 1   # растет, когда меняется API: tutor panel заменяет сервер прежней версии
+API = 2   # растет, когда меняется API: tutor panel заменяет сервер прежней версии
 TUTOR = Path(__file__).resolve().parents[1] / "tutor.py"
 ARCHIVO = "servidor.json"
 CANDADO = "servidor.lock"
@@ -70,7 +70,7 @@ SIN_COOKIE = "Панель открывается через репетитор�
 ENLACE_VIEJO = "Ссылка на панель устарела или уже открыта: скажи репетитору «открой панель»"
 INTERNO = "внутренняя ошибка репетитора: подробности в .tutor/log.txt"
 
-# скрипт сервера: ключ страницы, пульс, прощание, обрыв связи; вкладки «Карточки» и «Словарь» - этап 4 (window.tutor)
+# скрипт сервера: ключ страницы, пульс, прощание, обрыв связи; за ним panel.js - вкладки «Карточки» и «Словарь»
 PANEL_JS = render.JS + """
 const PAGINA = crypto.randomUUID();
 const ancla = new URLSearchParams(location.hash.slice(1));
@@ -135,11 +135,12 @@ api("/api/estado").then((e) => {
   if (!e.hoy) return;
   const p = document.createElement("p");
   p.className = "meta";
+  p.id = "r-cabecera";
   p.setAttribute("role", "status");
   p.textContent = "Карточки: " + (e.terminado ? "на сегодня все" : "на сегодня " + e.hoy.en_cola);
   document.querySelector("header").append(p);
 }).catch(() => {});
-"""
+""" + (Path(__file__).with_name("panel.js")).read_text(encoding="utf-8")
 ESTATICOS = {"/static/panel.js": ("text/javascript; charset=utf-8", PANEL_JS.encode()),
              "/static/panel.css": ("text/css; charset=utf-8", render.CSS.encode())}
 
@@ -770,6 +771,27 @@ def api_etiquetas(srv: Servidor, _q) -> tuple[int, dict]:
     return 200, consulta.etiquetas(srv.ctx)
 
 
+AJUSTES = ("respuesta", "minutos_dia")
+
+
+def api_ajustes(srv: Servidor, b: dict) -> tuple[int, dict]:
+    """Настройки повтора из панели: проверки perfil set, запись только state.json, без перерисовки."""
+    if not b or (extra := [k for k in b if k not in AJUSTES]):
+        raise Rechazo(400, f"можно поля {', '.join(AJUSTES)}" + (f", а не {extra[0]}" if b else ""))
+    vals = {}
+    for k, v in b.items():
+        if type(v) is int:
+            v = str(v)
+        if not isinstance(v, str):
+            raise Rechazo(400, f"{k}: нужна строка или целое число")
+        try:
+            vals[k] = perfil.FIELDS[k](textin.field(v, k, srv.ctx.cfg.FIELD_MAX))
+        except textin.Invalid as e:
+            raise Rechazo(400, e.msg if e.msg.startswith(k) else f"{k}: {e.msg}") from None
+    _escribir(srv, lambda d: d.state["perfil"].update(vals), [])   # без слов: база не трогается
+    return api_estado(srv, None)
+
+
 def api_fin(srv: Servidor, _b) -> tuple[int, dict]:
     srv.render()
     return 200, {"ok": True}
@@ -785,7 +807,7 @@ def api_pulso(srv: Servidor, b: dict) -> tuple[int, dict]:
 
 GET = {"/api/estado": api_estado, "/api/cola": api_cola, "/api/palabras": api_palabras, "/api/etiquetas": api_etiquetas}
 POST = {"/api/responder": api_responder, "/api/comprobar": api_comprobar, "/api/deshacer": api_deshacer,
-        "/api/fin": api_fin, "/api/pulso": api_pulso}
+        "/api/fin": api_fin, "/api/pulso": api_pulso, "/api/ajustes": api_ajustes}
 
 
 # --- процесс сервера ----------------------------------------------------------------------------------------------

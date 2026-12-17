@@ -80,9 +80,25 @@ def test_dashboard(ctx, cur_sint):
     assert not any(s in html for s in ("://", "@import", "url(", "style=", "осталось", "просроч"))
     # страница сервера панели (CSP без inline): та же панель, CSS и JS - постоянные адреса; проверки CSS ниже - и для нее
     servida = render.dashboard_html(ctx, datos(), cur_sint, servido=True)
-    assert servida == html.replace(f"<style>\n{render.CSS}\n</style>", '<link rel="stylesheet" href="/static/panel.css">') \
-        .replace(f"<script>\n{render.JS}\n</script>", '<script src="/static/panel.js"></script>')
-    assert "<style" not in servida and servida.count("<script") == 1 and "://" not in servida
+    assert "<style" not in servida and servida.count("<script") == 1 and "://" not in servida and "style=" not in servida
+    assert '<link rel="stylesheet" href="/static/panel.css">' in servida and '<script src="/static/panel.js"></script>' in servida
+    # вкладка «Карточки» - только на странице сервера, сразу после «Сегодня»; radio до .tabs (селектор ~)
+    assert "Карточки" not in html and 'id="tab-tarjetas"' not in html and "#tab-tarjetas:checked ~ #p-tarjetas" in render.CSS
+    assert servida.index('id="tab-hoy"') < servida.index('id="tab-tarjetas"') < servida.index('id="tab-temas"') \
+        < servida.index('<nav class="tabs">') < servida.index('id="p-hoy"') < servida.index('id="p-tarjetas"') < servida.index('id="p-temas"')
+    assert '<label for="tab-hoy">Сегодня</label><label for="tab-tarjetas">Карточки</label>' in servida
+    tarj = servida.split('<div id="p-tarjetas" class="panel">')[1].split('<div id="p-temas"')[0]
+    for x in ('id="repaso" tabindex="-1"', 'id="r-estado" role="status" aria-live="polite"', 'id="aj-respuesta"',
+              '<option value="auto" selected>', 'id="aj-minutos" min="5" max="120" step="1" value="15"', 'id="aj-teclas" checked'):
+        assert x in tarj, x
+    # словарь сервера - поиск через API: без полного списка и без id статичного фильтра (render.JS привязался бы к ним)
+    pal_s = servida.split('<div id="p-palabras" class="panel">')[1]
+    assert 'id="d-q"' in pal_s and 'data-f="es:debil"' in pal_s and 'id="d-ficha" hidden' in pal_s and 'id="d-mas" hidden' in pal_s
+    assert 'id="lista"' not in pal_s and 'id="buscar"' not in pal_s and "el andén" not in pal_s
+    d = datos(); d.state["perfil"].update(vocab_modo="anki", respuesta="escribir")
+    anki = render.dashboard_html(ctx, d, cur_sint, servido=True).split('<div id="p-tarjetas" class="panel">')[1].split("</section>")[0]
+    assert "В режиме Anki слова повторяются в Anki" in anki and 'id="repaso"' not in anki and "<a " not in anki
+    assert "ё" not in servida and "—" not in servida and "–" not in servida
     css = html.split("<style>")[1].split("</style>")[0]
     tokens = re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", css)  # токены цвета: только #rrggbb, в темной и светлой схеме
     assert tokens and all(re.fullmatch(r"#[0-9a-f]{6}", v.strip()) for _, v in tokens), tokens
@@ -102,6 +118,20 @@ def test_dashboard(ctx, cur_sint):
     assert all(hls(c)[2] < 0.25 or 0.08 < hls(c)[0] < 0.92 for c in colors), colors  # оттенок вне 330-30 градусов или почти серый
     nuevo = re.search(r"\.st-nuevo\s*\{[^}]*background(?:-color)?\s*:\s*var\((--[\w-]+)\)", css).group(1)
     assert all(hls(c[1:])[2] < 0.1 for c in vals[nuevo])  # nuevo нейтральный в обеих схемах
+def test_dashboard_lista_hasta_2000(ctx, cur_sint, monkeypatch):   # большой словарь: в файле только новые слова
+    monkeypatch.setattr(render, "LISTA_MAX", 3)
+    d = datos()
+    d.vocab["palabras"] = [{"id": i, "es": f"palabra{i:02}", "ru": ["x"], "ejemplos": []} for i in range(1, 6)]
+    html = render.dashboard_html(ctx, d, cur_sint)
+    lista = html.split('<div id="lista">')[1].split("</div>\n<p")[0]
+    assert [int(x) for x in re.findall(r">palabra(\d+)<", lista)] == [3, 4, 5]   # по алфавиту среди новых
+    assert "Здесь 3 новых слов из 5" in html and "«открой панель»" in html and "Словарь 5" in html
+    assert '<span class="k">Слов в словаре</span><span class="ru"></span><span class="v">5</span>' in html
+    assert "palabra01" in render.vocabulario_md(d) and "Карточки" not in html
+    d.vocab["palabras"] = d.vocab["palabras"][:3]
+    assert "новых слов из" not in render.dashboard_html(ctx, d, cur_sint)
+
+
 def test_dashboard_nivel_luego_errores(ctx, cur_sint):
     d = datos()
     s = d.state
