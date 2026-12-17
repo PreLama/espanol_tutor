@@ -13,7 +13,12 @@ function Install-Espanol {
 
     # не bash.exe из System32: это WSL, в нем нет ни Claude, ни папок ученика
     function Find-GitBash {
-        $raices = @("$env:ProgramFiles\Git", "$env:LOCALAPPDATA\Programs\Git")
+        $raices = @("$env:ProgramW6432\Git", "$env:ProgramFiles\Git", "$env:LOCALAPPDATA\Programs\Git")
+        # Git в своей папке и не в PATH: путь знает только реестр
+        foreach ($k in 'HKLM:\SOFTWARE\GitForWindows', 'HKCU:\SOFTWARE\GitForWindows') {
+            $p = (Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).InstallPath
+            if ($p) { $raices += $p }
+        }
         $git = Get-Command git.exe -ErrorAction SilentlyContinue
         if ($git) { $raices += Split-Path (Split-Path $git.Source) }
         foreach ($r in $raices) {

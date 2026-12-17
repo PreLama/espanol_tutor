@@ -199,6 +199,26 @@ def test_abrir_without_opener(tmp_path, monkeypatch):
     assert render.abrir(tmp_path / "x.html") is False
 
 
+def test_abrir_linux_no_espera(tmp_path, monkeypatch):
+    llamadas, respuestas = [], [render.subprocess.TimeoutExpired("xdg-open", 2), 3]
+
+    class Proc:
+        def __init__(self, argv, **kw):
+            llamadas.append((argv, kw))
+
+        def wait(self, timeout):
+            r = respuestas.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+    monkeypatch.setattr(render.sys, "platform", "linux")
+    monkeypatch.setattr(render.subprocess, "Popen", Proc)
+    assert render.abrir(tmp_path / "x.html") is True    # xdg-open стал браузером: не ждем его закрытия
+    assert render.abrir(tmp_path / "x.html") is False   # нет браузера или экрана: код 3
+    argv, kw = llamadas[0]   # браузер наследовал бы трубы и держал команду до закрытия окна
+    assert argv[0] == "xdg-open" and kw["stdout"] is render.subprocess.DEVNULL and kw["start_new_session"]
+
+
 def test_campo_and_search_hardening(ctx, cur_sint):
     d = datos()
     d.vocab["palabras"][0]["campo"] = '"><b>'

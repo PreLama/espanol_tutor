@@ -50,10 +50,13 @@ def test_estado_hook_sin_reintento(sb):
     assert r.returncode == 2 and r.stdout == "" and len(uv_calls(sb.pb)) == 1
 def test_git_bash(sb):   # имитация: путь к скрипту переводит cygpath, TZ из Git Bash не доходит до Python
     fake_uv(sb.pb, "ok", out="ok")
-    (sb.pb / "uname").write_text("#!/bin/sh\necho MINGW64_NT-10.0\n"); (sb.pb / "cygpath").write_text('#!/bin/sh\n[ -z "$TZ" ] || exit 1\necho "C:$2"\n')
+    (sb.pb / "uname").write_text("#!/bin/sh\necho MINGW64_NT-10.0\n"); (sb.pb / "cygpath").write_text('#!/bin/sh\necho "C:$2"\n')
     for f in ("uname", "cygpath"): (sb.pb / f).chmod(0o755)
+    sb.env["TZ"] = "Europe/Madrid"   # так ее задает Git Bash
     assert tutor(sb, "tema", "buscar", "/ser/").stdout == "ok"
-    assert uv_calls(sb.pb)[0]["argv"][4:] == ["C:" + str(sb.root / "scripts/tutor.py"), "tema", "buscar", "/ser/"]
+    (c,) = uv_calls(sb.pb)
+    assert c["argv"][4:] == ["C:" + str(sb.root / "scripts/tutor.py"), "tema", "buscar", "/ser/"]
+    assert (c["tz"], c["conv"]) == (None, "*")
 def test_por_path_con_espacios(sb):   # как Bash-инструмент: имя tutor через PATH
     fake_uv(sb.pb, "ok", out="ok")
     env = shell_env(sb.tmp, sb.root / "bin", sb.pb)

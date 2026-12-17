@@ -20,12 +20,13 @@ def llamada(i, comando, nombre="tutor"):
 
 
 def test_protocolo(tdir):
-    ini, lista, malo, otro = hablar(
+    ini, roto, lista, malo, otro = hablar(
         tdir, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"}, "no es json",
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, llamada(2, "estado", "otra"), {"jsonrpc": "2.0", "id": 3, "method": "x"})
     assert ini["result"]["protocolVersion"] == "2025-03-26" and ini["result"]["capabilities"] == {"tools": {}}
-    assert [t["name"] for t in lista["result"]["tools"]] == ["tutor"] and malo["error"] and otro["error"]
+    assert [t["name"] for t in lista["result"]["tools"]] == ["tutor"]
+    assert [x["error"]["code"] for x in (roto, malo, otro)] == [-32700, -32602, -32601]
 
 
 def test_comandos(tdir):

@@ -217,7 +217,7 @@ def test_solo_codex(entorno, tmp_path):
     import tomllib
     env, c, log = entorno; h = Path(env["HOME"]); (h / ".codex").mkdir()
     env = dict(env, CLAUDE_APP=str(tmp_path / "nada"), FAKE_SIN_CLT="1")          # ни Claude, ни служебных инструментов
-    c.mkdir(); (c / "AGENTS.md").write_text("Мое правило.\n"); (c / ".codex").mkdir(); (c / ".codex/config.toml").write_text('model = "x"\n')
+    c.mkdir(); (c / "AGENTS.md").write_text("Мое правило.\n"); (c / ".codex").mkdir(); (c / ".codex/config.toml").write_bytes(b'\xef\xbb\xbfmodel = "x"\n')  # BOM: PowerShell 5.1
     r = correr(env, str(c)); assert r.returncode == 0 and r.stdout.splitlines()[-1] == "готово", r.stdout + r.stderr
     assert calls(log, "claude") == [] and "что нового:" in r.stdout                # config.toml был до установки
     t = tomllib.loads((c / ".codex/config.toml").read_text()); s = t["mcp_servers"]["espanol"]
@@ -229,11 +229,17 @@ def test_solo_codex(entorno, tmp_path):
     (c / ".agents/skills/espanol/vieja").mkdir()                                   # скилл, убранный из новой версии
     assert correr(env, str(c)).returncode == 0 and not (c / ".agents/skills/espanol/vieja").exists()
     assert [(c / f).read_bytes() for f in ("AGENTS.md", ".codex/config.toml")] == antes
+    (c / ".codex/config.toml").write_text('[mcp_servers.espanol]\ncommand = "x"\n')   # без Claude сбой Codex - конец установки
+    r = correr(env, str(c)); assert r.returncode == 1 and "настройки Codex не записались" in r.stdout
 
 def test_claude_y_codex(entorno):
     env, c, log = entorno; (Path(env["HOME"]) / ".codex").mkdir()
     r = correr(env, str(c)); assert r.returncode == 0 and "5. плагин поставлен" in r.stdout and "6. Codex подключен" in r.stdout
     assert (c / ".codex/config.toml").exists() and (INSTALL, c.resolve()) in calls(log, "claude")
+    propio = '[mcp_servers.espanol]\ncommand = "x"\n'                              # своя таблица вне меток
+    (c / ".codex/config.toml").write_text(propio)
+    r = correr(env, str(c)); assert r.returncode == 0 and r.stdout.splitlines()[-1] == "готово", r.stdout  # Claude не страдает от сбоя Codex
+    assert "настройки Codex не записались" in r.stdout and (c / ".codex/config.toml").read_text() == propio
 
 @pytest.fixture
 def windows(entorno, tmp_path):
@@ -272,7 +278,8 @@ def test_windows_ventana(windows):
     assert r.returncode == 0 and (h / "Mis clases/.tutor").is_dir()
     assert "не выбрана" in correr(env).stdout.splitlines()[-1]
     r = correr(dict(env, FAKE_CARPETA=w(h))); assert r.returncode == 0 and (h / "Espanol/.tutor").is_dir()   # «Да» - создать Espanol
-    assert "синхронизации" in correr(env, w(h / "OneDrive - Escuela/Esp")).stdout or "раздвоиться" in correr(env, w(h / "OneDrive/Esp")).stdout
+    for nube in ("OneDrive - Escuela/Esp", "OneDrive/Esp"):
+        assert "4. папка в облаке" in correr(env, w(h / nube)).stdout   # не "OneDrive": он есть и в самом пути
     shutil.rmtree(h / "AppData"); shutil.rmtree(h / ".claude", ignore_errors=True)
     r = correr(env, w(h / "X")); assert r.returncode == 1 and "нет приложения Claude" in r.stdout
 

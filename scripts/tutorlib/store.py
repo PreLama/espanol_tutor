@@ -119,7 +119,7 @@ def _leer(ctx: Ctx) -> Datos:
             raise _falta(ctx, s.name)
         return blank()
     try:
-        s_txt = s.read_text(encoding="utf-8")
+        s_txt = s.read_text(encoding="utf-8-sig")
         state = json.loads(s_txt)
         major = int(str(state["schema_version"]).split(".")[0])
     except (ValueError, TypeError, KeyError):
@@ -133,14 +133,14 @@ def _leer(ctx: Ctx) -> Datos:
     if not e.exists():
         raise _falta(ctx, e.name)
     try:
-        v_txt = v.read_text(encoding="utf-8")
+        v_txt = v.read_text(encoding="utf-8-sig")
         vocab = json.loads(v_txt)
         if not _forma(vocab, palabras=list, repasos=list, next_id=int):
             raise ValueError
     except ValueError:
         raise _ilegible(v.name) from None
     try:
-        e_txt = e.read_text(encoding="utf-8")
+        e_txt = e.read_text(encoding="utf-8-sig")
         errores = _jsonl(e_txt)
         if not all(isinstance(x, dict) for x in errores):
             raise ValueError
@@ -296,11 +296,11 @@ def snapshot(ctx: Ctx, premig: bool = False) -> Path:
     for p in _paths(ctx):
         if p.exists():
             shutil.copy2(p, tmp / p.name)
-    os.rename(tmp, final)
+    _replace(tmp, final)   # Windows: свежую копию держит антивирус - те же повторы, что у файлов
     if premig:
         for old in _snaps(ctx):
             if old.name.endswith(PREMIG) and old != final:
-                shutil.rmtree(old)
+                shutil.rmtree(old, ignore_errors=True)
     return final
 
 
@@ -309,7 +309,7 @@ def rotate(ctx: Ctx) -> None:
     # снимки «из будущего» не считаются и не вытесняют настоящие
     plain = [p for p in _snaps(ctx) if not p.name.endswith(PREMIG) and _fecha(p) <= now]
     for old in plain[:max(0, len(plain) - ctx.cfg.SNAPSHOT_KEEP)]:
-        shutil.rmtree(old)
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def write_cycle(ctx: Ctx, mutate: Callable[[Datos], T]) -> tuple[T, list[str]]:

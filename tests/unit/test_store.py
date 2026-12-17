@@ -197,6 +197,14 @@ def test_write_atomic_keeps_old_file(tmp_path, monkeypatch):
     assert p.read_text() == "viejo" and [x.name for x in tmp_path.iterdir()] == ["state.json"]
 
 
+def test_bom_de_bloc_de_notas(ctx):
+    seed(ctx)
+    for p in store._paths(ctx):   # старый Блокнот и PowerShell 5.1 пишут UTF-8 с BOM
+        p.write_bytes(b"\xef\xbb\xbf" + p.read_bytes())
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(unidad="7"))
+    assert store.load(ctx).state["perfil"]["unidad"] == "7"
+
+
 def test_snapshot_by_age(ctx):
     seed(ctx)
     (ctx.tdir / "log.txt").write_text("x\n")
@@ -439,3 +447,6 @@ def test_ramas_windows(ctx, monkeypatch, tmp_path):   # сама Windows зде�
     monkeypatch.delattr(store.os, "fchmod")
     store.write_atomic(tmp_path / "a.txt", "uno\ndos\n")
     assert (tmp_path / "a.txt").read_bytes() == b"uno\ndos\n" and not fallos
+    fallos[:] = [PermissionError()]   # снимок: папку с только что скопированными файлами тоже держит антивирус
+    monkeypatch.setattr(store.time, "sleep", lambda _s: None)
+    assert store.snapshot(ctx).is_dir() and not fallos

@@ -37,8 +37,8 @@ jobs:
           tutor clase --json '{"palabras": [{"es": "el niño", "ru": ["ребенок"]}], "resumen_md": "/ser/ и estar"}'
           grep -q 'ребенок' .tutor/vocab.json
           grep -q '/ser/ и estar' clases/*.md
-          ! grep -q $'\r' .tutor/state.json
-          echo '{"source": "startup"}' | "$(dirname "$(command -v tutor)")/../hooks/session_start" | grep -q 'Состояние ученика'
+          if grep -q $'\r' .tutor/state.json; then echo 'CR в state.json'; exit 1; fi   # «! grep» под set -e не роняет шаг
+          echo '{"source": "startup"}' | "$(dirname "$(command -v tutor)")/../hooks/session_start" | grep -q 'Состояние ученика:'   # с двоеточием только живой ответ, не запасной rules/tutor.json
       - name: Летнее и зимнее время без базы zoneinfo
         shell: powershell
         run: |

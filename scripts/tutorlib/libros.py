@@ -194,12 +194,12 @@ def _catalogo(base: Path) -> dict:
 
 
 def _pdfs(base: Path) -> list[str]:
-    """Книги (FORMATOS) внутри libros/, кроме папок и файлов с «_» и «.» в начале (архив, тексты, служебное)."""
+    """Книги (FORMATOS) внутри libros/, кроме папок и файлов с «_», «.» и «~» в начале (архив, тексты, служебное, замок Word)."""
     if not base.is_dir():
         return []
     # NFC: имя из Finder бывает в NFD, а поле JSON нормализует textin; APFS находит файл в обеих формах
     return sorted(unicodedata.normalize("NFC", p.relative_to(base).as_posix()) for p in base.rglob("*") if p.suffix.lower() in FORMATOS and p.is_file()
-                  and not any(x.startswith(("_", ".")) for x in p.relative_to(base).parts))
+                  and not any(x.startswith(("_", ".", "~")) for x in p.relative_to(base).parts))
 
 
 def _pdf(ctx, ref: str) -> tuple[Path, str]:

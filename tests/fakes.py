@@ -221,7 +221,7 @@ MODE, CODE, MISS, OUT, DELAY = {mode!r}, {code!r}, {miss!r}, {out!r}, {delay!r}
 argv = sys.argv[1:]
 def log(stdin):
     with open({log!r}, "a", encoding="utf-8") as f:
-        f.write(json.dumps({{"argv": argv, "http_timeout": os.environ.get("UV_HTTP_TIMEOUT"), "stdin": stdin}}) + "\\n")
+        f.write(json.dumps({{"argv": argv, "http_timeout": os.environ.get("UV_HTTP_TIMEOUT"), "stdin": stdin, "tz": os.environ.get("TZ"), "conv": os.environ.get("MSYS2_ARG_CONV_EXCL")}}) + "\\n")
 def salir(c):
     sys.stdout.flush()
     if c > 128:

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 
 from tutorlib import bloque, store
@@ -77,11 +78,12 @@ def main(argv: list[str]) -> int:
                                                      for f in ("templates/agents_md_block.md", "rules/tutor.md")))
         toml = carpeta / ".codex" / "config.toml"
         toml.parent.mkdir(exist_ok=True)
-        texto, nuevo = toml.read_text(encoding="utf-8") if toml.exists() else "", config(a.uv, plugin, carpeta)
+        texto, nuevo = toml.read_text(encoding="utf-8-sig") if toml.exists() else "", config(a.uv, plugin, carpeta)
         if BLOQUE_RE.search(texto):
             texto = BLOQUE_RE.sub(lambda _: nuevo, texto)
         else:
             texto += ("\n" if texto and not texto.endswith("\n") else "") + nuevo
+        tomllib.loads(texto)   # своя таблица espanol вне меток или правка в Блокноте: Codex не прочел бы файл
         store.write_atomic(toml, texto)
     except (OSError, ValueError) as e:
         print(f"6. настройки Codex не записались ({e}): проверь права на папку и запусти установку снова")

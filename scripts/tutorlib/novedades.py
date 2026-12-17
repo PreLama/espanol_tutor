@@ -57,7 +57,7 @@ def _version(ctx) -> str | None:
 
 def _fuente(ctx) -> tuple[str, str] | None:
     try:
-        s = json.loads((ctx.root / ".claude/settings.local.json").read_text(encoding="utf-8"))
+        s = json.loads((ctx.root / ".claude/settings.local.json").read_text(encoding="utf-8-sig"))
         src = s["extraKnownMarketplaces"]["espanol"]["source"]
         repo, ref = src["repo"], src.get("ref", "stable")
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -96,7 +96,7 @@ def linea(ctx, bajar=None) -> str | None:
         return None
     f = ctx.tdir / ARCHIVO
     try:
-        c = json.loads(f.read_text(encoding="utf-8"))
+        c = json.loads(f.read_text(encoding="utf-8-sig"))
         c = c if isinstance(c, dict) else {}
     except (OSError, ValueError):
         c = {}

@@ -135,6 +135,13 @@ LIBRO = {"ruta": "aula.pdf", "titulo": "Aula de prueba", "nivel": "A2", "tipo": 
 macos = pytest.mark.skipif(sys.platform != "darwin", reason="PDFKit есть только в macOS")
 
 
+def test_candado_de_word_no_es_libro(ctx):
+    (ctx.root / "libros").mkdir()
+    for n in ("~$rcha3.docx", "Marcha3.docx"):   # ~$ - замок открытого в Word файла
+        (ctx.root / "libros" / n).write_bytes(b"x")
+    assert libros._pdfs(ctx.root / "libros") == ["Marcha3.docx"]
+
+
 def test_nuevos_sin_pdf_abre_carpeta(ctx, run, monkeypatch):
     abiertas = []
     monkeypatch.setattr(libros.render, "abrir", lambda p: abiertas.append(p) or True)

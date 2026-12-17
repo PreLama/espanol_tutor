@@ -47,21 +47,33 @@ def responder(m: dict) -> dict | None:
         res = {}
     elif metodo == "tools/list":
         res = {"tools": [HERRAMIENTA]}
-    elif metodo == "tools/call" and p.get("name") == "tutor" and isinstance((p.get("arguments") or {}).get("comando"), str):
+    elif metodo == "tools/call":
+        if p.get("name") != "tutor" or not isinstance((p.get("arguments") or {}).get("comando"), str):
+            return _error(m["id"], -32602, "unknown tool or no comando")
         texto, rc = llamar(p["arguments"]["comando"])
         res = {"content": [{"type": "text", "text": texto}], "isError": rc != 0}
     else:
-        return {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "unknown method or tool"}}
+        return _error(m["id"], -32601, "unknown method")
     return {"jsonrpc": "2.0", "id": m["id"], "result": res}
+
+
+def _error(id_, code: int, msg: str) -> dict:
+    return {"jsonrpc": "2.0", "id": id_, "error": {"code": code, "message": msg}}
 
 
 def servir() -> int:
     for ln in sys.stdin:
+        if not ln.strip():
+            continue
         try:
             m = json.loads(ln)
         except ValueError:
-            continue
-        r = responder(m) if isinstance(m, dict) else None
+            r = _error(None, -32700, "parse error")
+        else:
+            try:   # сбой одного вызова (антивирус не дал запустить процесс и т.п.) не роняет сервер
+                r = responder(m) if isinstance(m, dict) else _error(None, -32600, "invalid request")
+            except Exception as exc:
+                r = _error(m.get("id") if isinstance(m, dict) else None, -32603, f"{type(exc).__name__}")
         if r:
             print(json.dumps(r, ensure_ascii=False), flush=True)
     return 0

@@ -38,7 +38,7 @@ def url(cfg, r: dict) -> str | None:
 def cmd_reporte(ctx, args, _stdin):
     r = parse(args.json or "", ctx.cfg)
     r = {"t": ctx.clock().isoformat(timespec="seconds"), **r, "version": novedades._version(ctx) or "dev"}
-    with (ctx.tdir / ARCHIVO).open("a", encoding="utf-8") as f:   # копия: отзыв не пропадет без сети или формы
+    with (ctx.tdir / ARCHIVO).open("a", encoding="utf-8", newline="") as f:   # копия: отзыв не пропадет без сети или формы
         f.write(json.dumps(r, ensure_ascii=False) + "\n")
     enlace = url(ctx.cfg, r)
     if enlace is None:

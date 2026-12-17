@@ -37,7 +37,7 @@ def log_failure(root: Path | None, sub: str, code: int, exc: BaseException) -> N
         if log.exists() and log.stat().st_size > LOG_MAX:
             tail = log.read_bytes()[-LOG_MAX // 2:]
             log.write_bytes(tail[tail.find(b"\n") + 1:])   # без обрезанной первой строки
-        with open(log, "a", encoding="utf-8") as f:
+        with open(log, "a", encoding="utf-8", newline="") as f:
             f.write(f"{ts} {sub} {code} {type(exc).__name__}{':' + kind if isinstance(kind, str) else ''} {where}\n")
     except OSError:
         pass

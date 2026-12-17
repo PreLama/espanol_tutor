@@ -26,6 +26,8 @@ done
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 LOG=$(mktemp "${TMPDIR:-/tmp}/espanol-instalar.XXXXXXXX")   # не mktemp -t: в Git Bash он понимает шаблон иначе
+VER_LOG=$LOG   # путь для ученика: в Windows /tmp/... в Проводнике не открыть
+[ -n "$WIN" ] && VER_LOG=$(cygpath -w "$LOG")
 
 fallo() { echo "$1"; exit 1; }
 # последние строки журнала на экран: путь к файлу сам по себе ученику ничего не объясняет
@@ -118,7 +120,7 @@ if [ -z "$CLAUDE" ]; then
     V="$(sw_vers -productVersion 2>/dev/null)"
     case "${V%%.*}" in 10|11|12) fallo "3. на этом Mac стоит macOS $V, а Claude Code работает с macOS 13: обнови систему и запусти установку снова" ;; esac
     causa
-    fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $LOG)"
+    fallo "3. не поставилась командная строка Claude: проверь интернет и запусти установку снова (подробности: $VER_LOG)"
 fi
 echo "3. приложение Claude на месте"
 fi
@@ -177,7 +179,7 @@ elegir_carpeta() {
             d="$HOME/Espanol"
         fi
         if sincronizada "$d"; then
-            [ "$(boton "Эта папка может синхронизироваться с iCloud: тогда записи репетитора иногда раздваиваются. Надежнее папка прямо в домашней папке." "Выбрать другую" "Все равно здесь")" = "Все равно здесь" ] || continue
+            [ "$(boton "Эта папка может синхронизироваться с iCloud, OneDrive или Dropbox: тогда записи репетитора иногда раздваиваются. Надежнее папка прямо в домашней папке." "Выбрать другую" "Все равно здесь")" = "Все равно здесь" ] || continue
         fi
         # непустая папка без репетитора: заниматься в ней или в отдельной папке внутри
         if [ ! -d "$d/.tutor" ] && [ -n "$(ls -A "$d" 2>/dev/null | grep -v -x -e .DS_Store -e .localized)" ]; then
@@ -207,7 +209,7 @@ mkdir -p "$CARPETA" && CARPETA="$(cd "$CARPETA" && pwd)" || fallo "4. не уд�
 # .tutor в домашней папке сделал бы папкой ученика весь дом
 [ "$(cd "$CARPETA" && pwd -P)" != "$CASA" ] || fallo "4. заниматься прямо в домашней папке нельзя: запусти установку снова и выбери или создай отдельную папку"
 mkdir -p "$CARPETA/.tutor" "$CARPETA/libros" || fallo "4. не удалось создать папку $CARPETA"
-sincronizada "$CARPETA" && echo "4. папка в iCloud, на Рабочем столе или в Документах: данные могут раздвоиться, лучше ~/Espanol"
+sincronizada "$CARPETA" && echo "4. папка в облаке (iCloud, OneDrive, Dropbox), на Рабочем столе или в Документах: данные могут раздвоиться, лучше ~/Espanol"
 if git -C "$CARPETA" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     echo "4. папка внутри git-репозитория: данные ученика могут попасть в коммит"
 fi
@@ -215,7 +217,7 @@ echo "4. папка $CARPETA"
 
 # 5. Плагин: только через CLI в local scope; запасного пути нет (9.3 g)
 cd "$CARPETA" || fallo "5. нет доступа к папке $CARPETA"
-NO_PLUGIN="5. плагин не поставился: запусти установку снова, а если не помогло - пришли эти строки тому, кто дал тебе репетитора (подробности: $LOG)"
+NO_PLUGIN="5. плагин не поставился: запусти установку снова, а если не помогло - пришли эти строки тому, кто дал тебе репетитора (подробности: $VER_LOG)"
 # репозиторий открытый: ключи SSH не нужны, а медленной сети мало двух минут по умолчанию
 export CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1 CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=300000
 novedades() {
@@ -252,8 +254,12 @@ fi
 py --repo "$REPO" --ref "$REF" "$@" "$CARPETA" || exit 1
 echo "6. настройки папки записаны"
 if [ -n "$CON_CODEX" ]; then
-    pyrun instalar_codex.py --tgz "$T/a.tgz" --src "$A" --uv "$UV" "$CARPETA" || exit 1
-    echo "6. Codex подключен: открой в нем эту папку, разреши доверять ей и напиши hola"
+    # у ученика Claude сбой части Codex не отменяет кнопку, памятки и проверку плагина
+    if pyrun instalar_codex.py --tgz "$T/a.tgz" --src "$A" --uv "$UV" "$CARPETA"; then
+        echo "6. Codex подключен: открой в нем эту папку, разреши доверять ей и напиши hola"
+    elif [ -z "$CON_CLAUDE" ]; then
+        exit 1
+    fi
 fi
 
 # данные ученика не создаются и не мигрируют: это делает первая запись в сессии
@@ -279,7 +285,7 @@ echo "8. памятки в папке Памятки"
 
 # 9. Итог
 if [ -n "$CON_CLAUDE" ]; then
-NO_VISTO="9. не смог проверить установку: покажи это тому, кто ставил репетитора (подробности: $LOG)"
+NO_VISTO="9. не смог проверить установку: покажи это тому, кто ставил репетитора (подробности: $VER_LOG)"
 "$CLAUDE" plugin list --json >"$T/l.json" 2>>"$LOG" || fallo "$NO_VISTO"
 rc=0
 py --comprobar "$T/l.json" "$CARPETA" || rc=$?

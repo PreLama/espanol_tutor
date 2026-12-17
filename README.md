@@ -20,7 +20,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/PreLama/espanol_tutor/st
 irm https://raw.githubusercontent.com/PreLama/espanol_tutor/stable/instalar.ps1 | iex
 ```
 
-Пароль не нужен; Windows может спросить разрешение поставить Git. Нужна macOS 13 или Windows 10 1809 и новее. Выбери или создай папку для занятий с любым именем (отдельную, не в iCloud и не в Dropbox). Потом: Claude → Code → твоя папка → Доверять → напиши hola. В Codex: открой папку, разреши доверять ей, напиши hola; установщик подключает его, если Codex хоть раз запускали. Подсказки в поле ввода выдают ответы на задания: выключи их в настройках Claude, Code → Prompt suggestions.
+Пароль не нужен; Windows может спросить разрешение поставить Git. Нужна macOS 13 или Windows 10 1809 и новее. Выбери или создай папку для занятий с любым именем (отдельную, не в iCloud, OneDrive или Dropbox). Потом: Claude → Code → твоя папка → Доверять → напиши hola. В Codex: открой папку, разреши доверять ей, напиши hola; установщик подключает его, если Codex хоть раз запускали. Подсказки в поле ввода выдают ответы на задания: выключи их в настройках Claude, Code → Prompt suggestions.
 
 Подробная памятка - [guias/1-instalar.html](guias/1-instalar.html).
 

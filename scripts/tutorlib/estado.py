@@ -16,7 +16,7 @@ ORDEN = "\n\nПервой фразой первого ответа скажи д
 ORDEN_OFERTA = ("\n\nСтрока открытия: «{}» Предложи ее своими словами, только если ученик просто поздоровался "
                 "или спросил, чем заняться; пришел с другим - отвечай, о ней молчи.")
 SIN_FECHA = datetime.min.replace(tzinfo=timezone.utc)
-COPIAS = ("в папке репетитора есть копии от синхронизации ({}): папку нельзя держать в iCloud или Dropbox, "
+COPIAS = ("в папке репетитора есть копии от синхронизации ({}): папку нельзя держать в iCloud, OneDrive или Dropbox, "
           "покажи это тому, кто ставил репетитора")
 
 
@@ -148,7 +148,7 @@ def checks(ctx) -> list[str]:
     except (OSError, subprocess.TimeoutExpired):
         out.append(CLT)
     try:
-        copias = sorted(f.name for f in ctx.tdir.iterdir() if f.name.startswith(("state ", "vocab ", "errores ")))
+        copias = sorted(f.name for f in ctx.tdir.iterdir() if f.name.startswith(("state ", "vocab ", "errores ", "state-", "vocab-", "errores-")))
     except OSError:
         copias = []
     if copias:
@@ -172,7 +172,7 @@ def _cola(path, n: int) -> list[str]:
 def diag(ctx) -> str:
     out = [f"plugin: {ctx.plugin.name if novedades.en_cache(ctx) else 'dev'}"]
     try:
-        v = json.loads(store._paths(ctx)[0].read_text(encoding="utf-8")).get("schema_version", "-")
+        v = json.loads(store._paths(ctx)[0].read_text(encoding="utf-8-sig")).get("schema_version", "-")
     except FileNotFoundError:
         v = "нет"
     except (OSError, ValueError, AttributeError):

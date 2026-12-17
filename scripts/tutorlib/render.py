@@ -679,8 +679,15 @@ def abrir(path: Path) -> bool:
         if sys.platform == "win32":
             os.startfile(path)
             return True
-        return subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
-                              capture_output=True).returncode == 0
+        if sys.platform == "darwin":
+            return subprocess.run(["open", str(path)], capture_output=True).returncode == 0
+        # xdg-open бывает родителем браузера: ожидание его вывода висело бы до закрытия окна
+        p = subprocess.Popen(["xdg-open", str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        try:   # быстрый выход - ответ xdg-open (нет браузера, нет экрана); дольше - он и есть открытая программа
+            return p.wait(timeout=2) == 0
+        except subprocess.TimeoutExpired:
+            return True
     except OSError:
         return False
 

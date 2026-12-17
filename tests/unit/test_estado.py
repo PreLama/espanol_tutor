@@ -111,9 +111,13 @@ def test_plain_repasar(ctx, monkeypatch):
     assert "repasar: anki" in estado.plain(ctx, d).splitlines()
 def test_checks_one_line_each(ctx, xcode):
     assert estado.checks(ctx) == []
-    for name in ("state.json", "state 2.json", "vocab 2.json"):
+    (ctx.tdir / "state.json").write_text("{}", encoding="utf-8")
+    assert estado.checks(ctx) == []
+    (ctx.tdir / "vocab-PORTATIL.json").write_text("{}", encoding="utf-8")   # так конфликт называет OneDrive
+    assert "(vocab-PORTATIL.json)" in estado.checks(ctx)[0]
+    for name in ("state 2.json", "vocab 2.json"):
         (ctx.tdir / name).write_text("{}", encoding="utf-8")
-    copias = "в папке репетитора есть копии от синхронизации (state 2.json): папку нельзя держать в iCloud или Dropbox, покажи это тому, кто ставил репетитора"
+    copias = "в папке репетитора есть копии от синхронизации (state 2.json): папку нельзя держать в iCloud, OneDrive или Dropbox, покажи это тому, кто ставил репетитора"
     assert estado.checks(ctx) == [copias]
     xcode(1)
     assert estado.checks(ctx) == ["нет служебных инструментов macOS: запусти «Обновить репетитора» в папке занятий", copias]

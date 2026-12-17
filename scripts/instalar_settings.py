@@ -66,7 +66,7 @@ def instalado(plugins: list[dict], carpeta: Path) -> bool:
 
 def _lista(f: Path) -> list[dict]:
     try:
-        v = json.loads(Path(f).read_text(encoding="utf-8"))
+        v = json.loads(Path(f).read_text(encoding="utf-8-sig"))
         if not isinstance(v, list) or not all(
                 isinstance(p, dict) and isinstance(p.get("id"), str) and isinstance(p.get("scope"), str)
                 and (p.get("projectPath") is None or isinstance(p["projectPath"], str)) for p in v):
@@ -96,7 +96,7 @@ def main(argv: list[str]) -> int:
         path = path.resolve()   # запись идет в цель ссылки, ссылка остается
     malo = path
     try:
-        texto = path.read_text(encoding="utf-8") if path.exists() else ""
+        texto = path.read_text(encoding="utf-8-sig") if path.exists() else ""
         s = json.loads(texto) if texto.strip() else {}
         plugins = None
         if a.aislar:
@@ -107,7 +107,7 @@ def main(argv: list[str]) -> int:
         # что отключила изоляция, помнит файл рядом: запуск без --aislar возвращает ровно это и чужие false не трогает
         nota = path.with_name("espanol-aislado.json")
         malo = nota
-        prev = json.loads(nota.read_text(encoding="utf-8")) if nota.exists() else {"ids": [], "sync": False}
+        prev = json.loads(nota.read_text(encoding="utf-8-sig")) if nota.exists() else {"ids": [], "sync": False}
         if not (isinstance(prev, dict) and isinstance(prev.get("ids"), list) and "sync" in prev):
             raise ValueError
         if plugins is not None:
