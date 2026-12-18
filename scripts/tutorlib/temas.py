@@ -2,7 +2,7 @@
 from datetime import timedelta, tzinfo
 
 from tutorlib import cli, curriculum, dias, store, textin
-from tutorlib.dias import local_day, parse_iso
+from tutorlib.dias import local_day, parse_iso, utc_iso
 from tutorlib.codigos import BAD_CALL, TutorError
 
 LEVELS = curriculum.LEVELS
@@ -31,17 +31,22 @@ def practicada(e: dict) -> bool:   # был блок практики, не ле
     return any(not x.get("pl") for x in e.get("res", []))
 
 
+def _serie(res: list, cfg) -> tuple[list, list]:
+    """Верные в окне из 5 блоков и моменты верных, по которым меряются дни и разрыв для «уверенно»."""
+    oks = [x for x in res[-cfg.DOMINADO_LAST:] if x["r"] == "ok"]
+    # разрыв меряется и по всей серии верных после последнего провала: иначе у занимающегося каждый день
+    # окно из 5 блоков съезжает, недели в нем нет, и тема не становится «уверенно» никогда (аудит темпа)
+    ult = max((i for i, x in enumerate(res) if x["r"] != "ok"), default=-1)
+    return oks, sorted(parse_iso(x["t"]) for x in [*oks, *res[ult + 1:]])
+
+
 def recompute(e: dict, cfg, tz: tzinfo) -> str:
     res = e["res"]
     def bad(xs):
         return sum(x["r"] != "ok" for x in xs)
     if e.get("estado") == "dominado":
         return "practicando" if bad(res[-cfg.ROLLBACK_LAST:]) >= cfg.ROLLBACK_FAIL else "dominado"
-    oks = [x for x in res[-cfg.DOMINADO_LAST:] if x["r"] == "ok"]
-    # разрыв меряется и по всей серии верных после последнего провала: иначе у занимающегося каждый день
-    # окно из 5 блоков съезжает, недели в нем нет, и тема не становится «уверенно» никогда (аудит темпа)
-    ult = max((i for i, x in enumerate(res) if x["r"] != "ok"), default=-1)
-    ts = sorted(parse_iso(x["t"]) for x in [*oks, *res[ult + 1:]])
+    oks, ts = _serie(res, cfg)
     # два блока вокруг границы дня - не два дня: между первым и последним ok нужен разрыв
     if len(oks) >= cfg.DOMINADO_OK and len({local_day(t, tz, cfg.DAY_START_H) for t in ts}) >= cfg.DOMINADO_DAYS \
             and ts[-1] - ts[0] >= timedelta(hours=cfg.DOMINADO_GAP_H):
@@ -49,6 +54,27 @@ def recompute(e: dict, cfg, tz: tzinfo) -> str:
     if len(res) >= cfg.PRACTICANDO_MIN and any(x["r"] == "ok" for x in res):
         return "practicando"
     return "visto" if e["bases"] or practicada(e) else "nuevo"
+
+
+def falta_dominado(e: dict, cfg, tz: tzinfo, now) -> str | None:
+    """Чего «тренируем» не хватает до «уверенно»: условия recompute по сегодняшним результатам."""
+    if e.get("estado") != "practicando":
+        return None
+    hoy = utc_iso(now)
+    res, k = list(e["res"]), 0
+    while sum(x["r"] == "ok" for x in res[-cfg.DOMINADO_LAST:]) < cfg.DOMINADO_OK:   # верные сегодня, пока окно не наберется
+        res.append({"t": hoy, "r": "ok"})
+        k += 1
+    ts = _serie(res, cfg)[1]
+    # дни и неделя - по серии после добавленных верных: окно съезжает, и старые верные из счета уходят
+    dias_ok = {local_day(t, tz, cfg.DAY_START_H) for t in ts[:len(ts) - k]}
+    falta = [f"верных блоков еще {k}"] if k else []
+    if (d := cfg.DOMINADO_DAYS - len(dias_ok)) > 0:
+        falta.append(f"дней с верным блоком еще {d}")
+    hasta = ts[0] + timedelta(hours=cfg.DOMINADO_GAP_H)
+    if hasta > now:
+        falta.append(f"последний верный не раньше {hasta.astimezone(tz):%d.%m %H:%M}")
+    return "до уверенно: " + ", ".join(falta) if falta else None
 
 
 def add_result(state, tid, r: str, t: str, placement: bool, cfg, tz: tzinfo, extra: dict | None = None) -> str:
@@ -217,7 +243,7 @@ def canon(state, cur, cfg=None, tz=None) -> None:
         c["temas"] = list(dict.fromkeys(curriculum.canonical(cur, x) for x in c["temas"]))
 
 
-def _linea(state, cur, tid, nivel) -> str:
+def _linea(state, cur, tid, nivel, ctx) -> str:
     e = {"estado": "nuevo", "bases": [], **_entrada(state, cur, tid)}
     if tid.startswith("p:"):
         p = state["personales"][tid]
@@ -241,6 +267,8 @@ def _linea(state, cur, tid, nivel) -> str:
         if faltan:
             why.append("нужны " + ", ".join(faltan))
         parts.append("рано: " + "; ".join(why))
+    if falta := falta_dominado(e, ctx.cfg, ctx.tz, ctx.clock()):
+        parts.append(falta)
     if trampa:
         parts.append(f"ловушка: {trampa}")
     return " | ".join(parts)
@@ -256,7 +284,7 @@ def cmd_tema_buscar(ctx, args, _stdin):
     canon(state, cur, ctx.cfg, ctx.tz)
     ids = curriculum.buscar(cur, state["personales"], texto, ctx.cfg.SEARCH_LIMIT)
     nivel = state["perfil"].get("nivel")
-    lines = [_linea(state, cur, tid, nivel) for tid in ids]
+    lines = [_linea(state, cur, tid, nivel, ctx) for tid in ids]
     if ids and ids[0] in cur:   # объем - только у лучшего совпадения: остальные строки нужны для выбора id
         lines[0] += f" | объем: {cur[ids[0]].suma}"
     print("\n".join(lines) or "совпадений нет", file=ctx.out)
