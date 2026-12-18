@@ -4,7 +4,6 @@ import json
 from tutorlib import anki, cli, dias, lexico, memoria, store, textin
 from tutorlib.ctx import Ctx
 from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
-from tutorlib.memoria import SCHEDULER  # noqa: F401 (для тестов)
 
 GENERO = {a: "m" if a in ("el", "un", "los", "unos") else "f" for a in textin.ARTICLES}  # el billete = un billete
 

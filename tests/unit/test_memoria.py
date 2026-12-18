@@ -359,7 +359,7 @@ def test_etiquetas_y_nota(ctx):
 
 
 def test_planificador_retencion():
-    assert memoria.SCHEDULER.desired_retention == 0.9 and vocab.SCHEDULER is memoria.SCHEDULER
+    assert memoria.SCHEDULER.desired_retention == 0.9
 
 
 def test_ms_con_tope(poner_palabras, ctx, tdir):   # открытая на час карточка не съедает бюджет следующего дня

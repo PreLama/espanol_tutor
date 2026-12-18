@@ -70,7 +70,6 @@ class Config:
     APERTURA_CANAL: str = "contexto"  # 6.2: опыт 9.3 (b) - systemMessage во вкладке Code не виден
     APERTURA_SOURCES: tuple[str, ...] = ("startup", "resume")  # 5.5: опыт 9.3 (k) - вчерашний чат открывается с resume
     REPETIDO_MIN: int = 10  # тот же урок после границы дня в это окно - повтор, а не новый урок, мин
-    ANALISIS_DIAS: int = 30  # vocab analisis: окно удержания по умолчанию, дней
     ANALISIS_MIN: int = 10  # ответов в окне, меньше - удержание не называется («мало данных»)
     ANALISIS_TOP: int = 8  # слов в каждом списке vocab analisis
     SIN_MARCAR_MAX: int = 30  # слов в одном выводе vocab sin_marcar

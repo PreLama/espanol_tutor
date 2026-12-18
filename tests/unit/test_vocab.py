@@ -69,7 +69,7 @@ def vencer(ctx, rev, ids):  # «fallo» 08.12 - срок 09.12: к 11.12 сло�
 def due_ids(cola_de): return [i for i, _, _ in cola_de()]
 
 def test_planificador():
-    s = vocab.SCHEDULER
+    s = memoria.SCHEDULER
     assert (s.learning_steps, s.relearning_steps, s.enable_fuzzing) == ((), (), False)
 # 1/1/2/8 дня: w[0..3] = 0.212, 1.2931, 2.3065, 8.2956, при retention 0.9 первый интервал = round(S), не меньше 1;
 # числа из чтения исходников, не из прогона: при расхождении правится ожидание, а не планировщик

@@ -27,7 +27,6 @@ import dataclasses
 import hmac
 import http.client
 import json
-import math
 import os
 import re
 import secrets
