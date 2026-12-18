@@ -1,4 +1,4 @@
-"""Память слов: две карточки на слово, очередь дня, оценка, отмена, слабые слова (план карточек, этап 2).
+"""Память слов: две карточки на слово (и карточка рода по просьбе агента), очередь дня, оценка, отмена, слабые слова (план карточек, этап 2).
 
 Журнал повторов только дописывается: отмена - строка deshacer, которая гасит прежнюю оценку; читатели берут vivas().
 """
@@ -9,13 +9,13 @@ from itertools import islice
 
 from fsrs import Card, Rating, Scheduler, State
 
-from tutorlib import dias, store
+from tutorlib import dias, store, textin
 from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
 from tutorlib.ctx import Config
 
 SCHEDULER = Scheduler(desired_retention=0.9, learning_steps=(), relearning_steps=(), enable_fuzzing=False)
 RATING = {"ok": Rating.Good, "pista": Rating.Hard, "fallo": Rating.Again, "facil": Rating.Easy}
-CAMPO = {"rec": "fsrs", "prod": "fsrs_prod"}
+CAMPO = {"rec": "fsrs", "prod": "fsrs_prod", "gen": "fsrs_gen"}
 FUENTES = ("panel", "anki", "ejercicio")   # прежние строки журнала с src chat читаются, новых нет
 _DECAY = -SCHEDULER.parameters[20]
 _FACTOR = 0.9 ** (1 / _DECAY) - 1
@@ -34,7 +34,9 @@ def abre_prod(s: object, dias_rec: int) -> bool:
 def tarjetas(p: dict) -> tuple[str, ...]:
     if p.get("forma"):
         return ("prod",)
-    return ("rec", "prod") if abierta(p) else ("rec",)
+    # род (el/la) - последней: tarjetas(p)[0] остается первой карточкой слова
+    # слово правили и артикль el/la пропал - карточка рода молчит, пока он не вернется
+    return ("rec", "prod")[:1 + abierta(p)] + (("gen",) if p.get("genero") and textin.genero(p["es"]) else ())
 
 
 def estado(p: dict, t: str) -> dict | None:
@@ -127,7 +129,7 @@ def _hoy(d, ctx) -> tuple[dict[int, set], dict[str, int], int]:
         t = de_fila(r, p)
         hechas.setdefault(p["id"], set()).add(t)
         nueva_ = "antes" in r and r["antes"] is None   # у старых строк antes нет: в день переноса их новые не в счет
-        if nueva_:
+        if nueva_ and t != "gen":   # карточку рода ставит агент после ошибки: она идет вне лимита новых
             nuevas["prod" if t == "prod" and not p.get("forma") else "pal"] += 1
             nuevas["forma"] += bool(p.get("forma"))
         if r.get("src") not in ("ejercicio", "anki"):
@@ -139,6 +141,9 @@ def _elegir(p: dict, hechas: dict, ahora: datetime, hoy, ctx) -> dict | None:
     """Карточка слова на сегодня; слово с оценкой сегодня ждет завтра: две карточки слова в один день не идут."""
     if p.get("suspendida") or p["id"] in hechas:
         return None
+    # новую карточку рода поставил агент после ошибки: она идет раньше сроков слова (ошибка и сдвинула rec на сейчас)
+    if "gen" in tarjetas(p) and estado(p, "gen") is None and not nueva(p):
+        return {"p": p, "tarjeta": "gen", "nueva": True, "rr": None, "due": None}
     vencidas = []
     for t in tarjetas(p):
         c = estado(p, t)
@@ -165,10 +170,13 @@ def cola(d, ctx) -> list[dict]:
     неиспользованная половина переходит другой. Элемент: {p, tarjeta, nueva, rr, due}."""
     ahora, hoy = ctx.clock(), dias.today(ctx)
     hechas, hecho, gasto = _hoy(d, ctx)
-    vencidas, n_pal, n_prod = [], [], []
+    vencidas, n_pal, n_prod, n_gen = [], [], [], []
     for p in d.vocab["palabras"]:
         e = _elegir(p, hechas, ahora, hoy, ctx)
         if e is None:
+            continue
+        if e["nueva"] and e["tarjeta"] == "gen":
+            n_gen.append(e)
             continue
         (n_prod if e["nueva"] and e["tarjeta"] == "prod" and not p.get("forma") else n_pal if e["nueva"] else vencidas).append(e)
     vencidas.sort(key=lambda e: (e["rr"], e["due"], e["p"]["id"]))
@@ -189,7 +197,7 @@ def cola(d, ctx) -> list[dict]:
     w = min(len(n_pal), max(0, dia // 2 - hecho["pal"]), n)
     k = min(len(n_prod), n - w)
     w = min(len(n_pal), n - k)
-    return vencidas + n_prod[:k] + n_pal[:w]
+    return n_gen + vencidas + n_prod[:k] + n_pal[:w]
 
 
 def nuevas_pendientes(d) -> int:
@@ -236,6 +244,7 @@ def review(d, pid: int, outcome: str, ctx, tarjeta: str | None = None, src: str 
     t = tarjeta or _por_defecto(p, filas, now, hoy, ctx)
     if t not in tarjetas(p):
         raise TutorError(BAD_CALL, "у формы глагола только карточка RU-ES" if p.get("forma") else
+                         "карточки рода у этого слова нет: ее ставит tutor vocab genero" if t == "gen" else
                          "карточка RU-ES этого слова еще закрыта: она откроется, когда слово закрепится в узнавании")
     mias = [r for r in filas if de_fila(r, p) == t and r.get("r") in RATING]
     fila = {"t": None, "palabra": pid, "tarjeta": t, "r": outcome, "rating": RATING[outcome].name.lower(), "src": src}
@@ -296,7 +305,8 @@ def ejercicio(d, pid: int, resultado: str, ctx) -> dict:
 
     Карточка - RU-ES, если открыта и уже оценивалась, иначе узнавание; у новой карточки срока нет, она и так придет новой."""
     p = _palabra(d, pid)
-    t = next((t for t in reversed(tarjetas(p)) if estado(p, t)), tarjetas(p)[-1])
+    ts = [t for t in tarjetas(p) if t != "gen"]   # ошибка в упражнении - о слове, а не о его роде
+    t = next((t for t in reversed(ts) if estado(p, t)), ts[-1])
     now = ctx.clock()
     fila = {"t": dias.utc_iso(now), "palabra": pid, "tarjeta": t, "r": "visto" if resultado == "ok" else "adelantar",
             "ej": resultado, "src": "ejercicio", "practica": True}
@@ -353,7 +363,7 @@ def analisis_palabra(p: dict, rows: list[dict], ahora: datetime, cfg=Config) -> 
         out[t] = {"reps": len(g), "lapsos": lapsos, "fallos": round(fallos / len(ult), 2) if ult else None,
                   "s": c.get("stability"), "d": c.get("difficulty"), "rr": rr(c, ahora), "p": pv,
                   "debil": pv < cfg.DEBIL_P, "sanguijuela": pv < cfg.SANGUIJUELA_P}
-    s = [out[t]["s"] for t in out]
+    s = [out[t]["s"] for t in ("rec", "prod") if t in out]
     brecha = out["rec"]["s"] - out["prod"]["s"] if not p.get("forma") and len(s) == 2 and None not in s else None
     tags = [etapa(p, cfg)]
     tags += [x for x in ("debil", "sanguijuela") if any(c[x] for c in out.values())]

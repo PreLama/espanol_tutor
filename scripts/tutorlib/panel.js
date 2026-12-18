@@ -51,7 +51,8 @@ const UI = {z: []};   // кнопки и поле повтора: создают
 // строка состояния под столом: части - текст и узлы, испанское слово идет со своим lang (иначе его читает русский голос)
 function estado(...partes) { $("r-estado").replaceChildren(...partes.filter(Boolean)); }
 const enLengua = (texto, lengua) => el("span", {lang: lengua, text: texto});
-const palabra = (c) => enLengua(c.frente, c.tarjeta === "rec" ? "es" : "ru");
+const palabra = (c) => c.tarjeta === "gen" ? enLengua(c.reverso, "es") : enLengua(c.frente, c.tarjeta === "rec" ? "es" : "ru");
+const GENEROS = ["el", "la"];
 function boton(texto, tecla, accion, extra) {
   return el("button", {type: "button", class: "btn", "aria-keyshortcuts": tecla, onclick: accion, ...extra},
     texto + " ", tecla ? el("kbd", {"aria-hidden": "true", text: tecla === "Space" ? "пробел" : tecla}) : null);
@@ -91,6 +92,8 @@ function armar() {
     }})));
   juego("escribir", el("div", {class: "typ"}, el("div", {class: "fld"}, UI.rotulo, el("div", {class: "field"}, UI.art, UI.resp)),
     boton("Проверить", "Enter", comprobar, {class: "btn prim"}), deshacerBoton()), UI.letras);
+  UI.gen = GENEROS.map((a, i) => boton(a, String(i + 1), () => elegir(a), {lang: "es", "aria-describedby": "r-fq"}));
+  juego("genero", el("div", {class: "brow"}, ...UI.gen, deshacerBoton()));
   juego("vacio", el("div", {class: "brow"}, deshacerBoton()));
   // высота вердикта сдвигает оценки вниз внутри уже занятого места
   new ResizeObserver(() => acts.style.setProperty("--say", $("r-estado").offsetHeight + "px")).observe($("r-estado"));
@@ -107,19 +110,21 @@ function fase(f) {
   }
   for (const b of UI.z) b.disabled = !R.hechas.length;
   // очередь кончилась - фокус на столе, не на «Отменить»: лишний пробел по привычке не отменит последний ответ; Z работает
-  enfocar(f === "escribir" ? UI.resp : f === "frente" ? UI.ver : f ? UI.notas[R.sug] : repaso);
+  // у рода фокус на столе, не на «el»: Enter по привычке не выберет артикль за ученика
+  enfocar(f === "escribir" ? UI.resp : f === "frente" ? UI.ver : f && f !== "genero" ? UI.notas[R.sug] : repaso);
 }
 
 // лицо карты: угловые индексы (вид карточки и язык лица), слово, пример
 function cara(c, atras) {
-  const es = atras ? c.tarjeta === "prod" : c.tarjeta === "rec";
+  const es = c.tarjeta === "gen" || (atras ? c.tarjeta === "prod" : c.tarjeta === "rec");
   const tipo = c.tipo === "ФОРМА" ? "форма" : c.tipo, k = c.nueva && !atras ? tipo + ", новая" : tipo;
   const idx = (cls, oculto) => el("p", {class: cls, "aria-hidden": oculto ? "true" : null},
     el("span", {class: "k", text: k}), el("span", {class: "d", text: es ? "ES" : "RU"}));
   const texto = atras ? c.reverso : c.frente;
   const mid = el("div", {class: "mid"}, el("p", {class: "word" + (es ? " es" : "") + (texto.length > 10 ? " long" : ""),
     lang: es ? "es" : "ru", text: texto}));
-  if (c.ejemplo && (atras ? c.tarjeta === "rec" : c.tarjeta === "prod")) mid.append(el("p", {class: "ex es", lang: "es", text: c.ejemplo}));
+  if (c.traduccion && !atras) mid.append(el("p", {class: "ex", text: c.traduccion}));
+  if (c.ejemplo && (atras ? c.tarjeta !== "prod" : c.tarjeta === "prod")) mid.append(el("p", {class: "ex es", lang: "es", text: c.ejemplo}));
   if (atras && c.nota) mid.append(el("p", {class: "ex", text: c.nota}));
   return el("div", {class: "in" + (atras ? " ans" : ""), id: atras ? "r-ans" : null}, idx("idx"), mid, idx("idx bot", true));
 }
@@ -231,7 +236,7 @@ function mostrar(desde) {
     UI.art.hidden = !c.articulo;
   }
   repartir(c, desde);
-  fase(c.escribir ? "escribir" : "frente");
+  fase(c.escribir ? "escribir" : c.tarjeta === "gen" ? "genero" : "frente");
 }
 
 function notas(tope, sug = 2) {   // tope - выше этой оценки ученик не ставит, sug - предложенная (Enter)
@@ -270,6 +275,22 @@ async function comprobar() {
   } finally {
     R.ocupado = false;
   }
+}
+
+// род: верный артикль - сразу «Помню», неверный - ответ на обороте и только «Не помню»
+function elegir(a) {
+  const c = R.cola[R.i];
+  if (R.fase !== "genero" || R.ocupado || !c) return;
+  R.resp = a;
+  voltear(true);
+  if (a === c.respuestas[0]) {
+    notas(3);
+    fase("propuesta");   // ответ не дошел до сервера - на столе остаются оценки, Enter повторит «Помню»
+    return calificar("ok");
+  }
+  estado("Неверно: ", enLengua(c.reverso, "es"));
+  notas(0, 0);
+  fase("propuesta");
 }
 
 async function calificar(r) {
@@ -364,6 +385,7 @@ if (repaso) {
     else if (enter && R.fase === "reverso") calificar("ok");
     else if (enter && R.fase === "propuesta") calificar(NOTAS[R.sug][0]);
     else if (n && (R.fase === "reverso" || R.fase === "propuesta")) calificar(NOTAS[n[2] - 1][0]);
+    else if (n && R.fase === "genero" && GENEROS[n[2] - 1]) elegir(GENEROS[n[2] - 1]);
     else if (e.code === "KeyZ") deshacer();
     else return;
     e.preventDefault();
@@ -480,9 +502,10 @@ function pintarFicha(f, m) {
   if (!forma) filas.push(["Узнавание ES-RU", estadoTarjeta(f.tarjetas.rec)]);
   filas.push(["Произведение RU-ES", f.tarjetas.prod.abierta ? estadoTarjeta(f.tarjetas.prod)
     : "откроется, когда слово закрепится в узнавании"]);
+  if (f.tarjetas.gen && f.tarjetas.gen.abierta) filas.push(["Род el/la", estadoTarjeta(f.tarjetas.gen)]);
   if (f.hermana_manana) filas.push(["Вторая карточка", "придет не раньше завтра: в один день слово идет одной карточкой"]);
   const reps = f.repasos.slice(-10).reverse().map((r) => el("li", {},
-    el("span", {class: "num", text: fecha(r.t)}), el("span", {class: "cap", text: r.tarjeta === "prod" || forma ? "RU-ES" : "ES-RU"}),
+    el("span", {class: "num", text: fecha(r.t)}), el("span", {class: "cap", text: r.tarjeta === "gen" ? "Род" : r.tarjeta === "prod" || forma ? "RU-ES" : "ES-RU"}),
     el("span", {text: (NOTA_RU[r.r] || r.r) + (r.practica && r.src !== "ejercicio" ? ", повтор в тот же день" : "") + (r.resp ? ": " : "")},
       r.resp ? el("span", {lang: "es", text: r.resp}) : null),
     el("span", {class: "cap", text: FUENTE_RU[r.src] || ""})));

@@ -49,7 +49,7 @@ def analizar(q: str) -> tuple[list[str], dict[str, list]]:
             if v not in ESTADOS:
                 raise textin.Invalid(f"es:{v} - состояния: {', '.join(ESTADOS)}")
         elif k == "tarjeta" and v not in memoria.CAMPO:
-            raise textin.Invalid(f"tarjeta:{v} - карточки rec и prod")
+            raise textin.Invalid(f"tarjeta:{v} - карточки rec, prod и gen")
         elif k == "orden" and v not in ORDEN:
             raise textin.Invalid(f"orden:{v} - порядок id или debil")
         f[k].append(v)
@@ -82,7 +82,8 @@ def _sql(texto: list[str], f: dict) -> tuple[str, list]:
         a.append(c)
     for t in f["tarjeta"]:
         abierta = "(json_extract(p.datos, '$.forma') IS NOT NULL OR json_extract(p.datos, '$.prod_abierta') = 1)"
-        w.append(abierta if t == "prod" else "json_extract(p.datos, '$.forma') IS NULL")
+        w.append(abierta if t == "prod" else "json_extract(p.datos, '$.genero') = 1" if t == "gen"
+                 else "json_extract(p.datos, '$.forma') IS NULL")
     if "pausa" in f["es"]:
         w.append("json_extract(p.datos, '$.suspendida') = 1")
     # предварительный отбор в SQL, точная проверка - в Python (memoria): без него 50 тысяч слов разбираются целиком
@@ -184,14 +185,14 @@ def ficha(ctx, pid: int, ultimas: int = 20) -> dict | None:
     hoy_t = {memoria.de_fila(r, p) for r in vivas if r.get("r") in memoria.RATING and not r.get("practica")
              and dias.local_day(dias.parse_iso(r["t"]), ctx.tz, cfg.DAY_START_H) == hoy}
     tarjetas = {}
-    for t in ("rec", "prod"):
+    for t in ("rec", "prod", "gen"):
         c = memoria.estado(p, t)
         due = dias.local_day(dias.parse_iso(c["due"]), ctx.tz, cfg.DAY_START_H).isoformat() if c and c.get("due") else None
         tarjetas[t] = {"abierta": t in memoria.tarjetas(p), "due": due, "hoy": t in hoy_t, **a["tarjetas"].get(t, {})}
     return {"palabra": p, "tarjetas": tarjetas, "brecha_s": a["brecha_s"],
             "estado": ["pausa" if x == "en_pausa" else x for x in a["tags"]],
             # в один день две карточки слова не идут: оцененная сегодня держит сестру до завтра
-            "hermana_manana": bool(hoy_t) and len(memoria.tarjetas(p)) == 2,
+            "hermana_manana": bool(hoy_t) and len(memoria.tarjetas(p)) >= 2,
             "repasos": vivas[-ultimas:], "fila": fila(p, etiquetas_de(p, rows, ahora, cfg), ctx)}
 
 

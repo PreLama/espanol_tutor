@@ -137,6 +137,18 @@ def articulo(es: str) -> str | None:
     return w[0] if len(w) > 1 and w[0].casefold() in ARTICLES else None
 
 
+def genero(es: str) -> str | None:
+    """Артикль для карточки рода: только el или la перед самим словом (el/la estudiante, los, un - нет)."""
+    a = articulo(es)
+    return a.casefold() if a and a.casefold() in ("el", "la") else None
+
+
+def sin_articulo(es: str) -> str:
+    """Слово без артикля в начале и без помет рода (m.), (f.): лицо карточки рода не выдает ответ."""
+    s = " ".join(_MARCAS.sub(" ", es).split())
+    return s.split(" ", 1)[1] if articulo(s) else s
+
+
 def _art(s: str) -> tuple[str | None, str]:
     w = s.split(" ", 1)
     return (w[0], w[1]) if len(w) == 2 and w[0] in ARTICLES else (None, s)

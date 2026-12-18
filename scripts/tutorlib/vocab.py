@@ -1,5 +1,6 @@
 """Карточки словаря: дубликаты, слияние, удаление (дизайн 5.6)."""
 import json
+from datetime import timezone
 
 from tutorlib import anki, cli, dias, lexico, memoria, store, textin
 from tutorlib.ctx import Ctx
@@ -195,13 +196,13 @@ def _anki(d: store.Datos) -> bool:
 
 def _tarjeta(p: dict, t: str = "rec", n: int = 0) -> dict:
     es, ru = p["es"], ", ".join(p["ru"])
-    pregunta, respuesta = (es, ru) if t == "rec" else (ru, es)
+    pregunta, respuesta = (es, ru) if t == "rec" else (textin.sin_articulo(es), es) if t == "gen" else (ru, es)
     # примеры по очереди, чтобы слово не запоминалось одной фразой; при узнавании слово уже в вопросе - пример целиком
     ej = p["ejemplos"][n % len(p["ejemplos"])] if p["ejemplos"] else ""
     if t == "prod" and (f := textin.forma_en(ej)) and f.casefold() not in es.casefold():
         respuesta += f" (во фразе: {f})"   # в пропуск ученик пишет форму из фразы, а не словарную
     return {"id": p["id"], "tarjeta": t, "pregunta": pregunta, "respuesta": respuesta,
-            "ejemplo": textin.completar(ej, es) if ej and t == "rec" else textin.hueco(ej)}
+            "ejemplo": textin.completar(ej, es) if ej and t != "prod" else textin.hueco(ej)}
 
 
 def respuestas(p: dict, t: str, n: int = 0) -> list[str]:
@@ -209,6 +210,8 @@ def respuestas(p: dict, t: str, n: int = 0) -> list[str]:
     примера (ее и пишут в пропуск) и оба рода у «el/la estudiante»."""
     if t == "rec":
         return list(p["ru"])
+    if t == "gen":
+        return [textin.genero(p["es"])]
     es = p["es"]
     out = textin.variantes_articulo(es)
     ej = p["ejemplos"][n % len(p["ejemplos"])] if p["ejemplos"] else ""
@@ -227,6 +230,21 @@ def poner_nota(p: dict, texto: str | None, cfg) -> None:
         p.pop("nota", None)
     else:
         p["nota"] = textin.field(texto, "nota", cfg.FIELD_MAX, multiline=True)
+
+
+def poner_genero(p: dict, si: bool, ahora) -> str:
+    """Карточка рода: открыть (уже открытая с прошлыми ответами идет на ближайший повтор) или убрать; история остается."""
+    if not si:
+        p["genero"] = False
+        return "карточка рода убрана, ответы остаются в истории"
+    if p.get("forma") or not textin.genero(p["es"]):
+        raise TutorError(REFUSED, "карточка рода - только у существительного с артиклем el или la в словаре "
+                                  "(el mapa, la llave); el/la, los/las, un/una и слово без артикля не подходят")
+    abierta, p["genero"] = bool(p.get("genero")), True
+    c = p.get("fsrs_gen")
+    if c and dias.parse_iso(c["due"]) > ahora:
+        p["fsrs_gen"] = {**c, "due": ahora.astimezone(timezone.utc).isoformat()}
+    return "карточка рода придет в ближайший повтор" if abierta or c else "карточка рода открыта, придет в ближайший повтор"
 
 
 def suspender(p: dict, si: bool = True) -> None:

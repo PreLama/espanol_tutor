@@ -47,7 +47,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from tutorlib import cli, consulta, curriculum, dias, lexico, memoria, perfil, render, store, textin, vocab
 from tutorlib.codigos import BAD_CALL, INTERNAL, REFUSED, TutorError, log_failure
 
-API = 2   # растет, когда меняется API: tutor panel заменяет сервер прежней версии
+API = 3   # растет, когда меняется API: tutor panel заменяет сервер прежней версии
 TUTOR = Path(__file__).resolve().parents[1] / "tutor.py"
 ARCHIVO = "servidor.json"
 CANDADO = "servidor.lock"
@@ -62,7 +62,7 @@ CLAVE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 PALABRA = re.compile(r"/api/palabra/([1-9][0-9]{0,8})")
 IR = re.compile(r"repaso|palabras|palabra:[1-9][0-9]{0,8}|buscar:.+", re.S)
 PROPUESTA = {"exacto": "ok", "tilde": "pista"}   # остальные вердикты - fallo; повысить можно только точный ответ, до «Легко»
-TIPO = {"rec": "ES-RU", "prod": "RU-ES"}
+TIPO = {"rec": "ES-RU", "prod": "RU-ES", "gen": "РОД"}
 
 ANKI = "в режиме Anki слова повторяются в Anki: открой Anki"
 SIN_COOKIE = "Панель открывается через репетитора: скажи ему «открой панель»"
@@ -536,6 +536,8 @@ def _sin_anki(d) -> None:
 def _respuesta(perfil: dict, t: str) -> bool:
     """Ввод ответа: auto - на RU-ES (и у форм), кнопки - на узнавании."""
     modo = perfil.get("respuesta") or "auto"
+    if t == "gen":
+        return False   # род - выбор из el и la, без ввода
     return modo == "escribir" or (modo == "auto" and t == "prod")
 
 
@@ -550,7 +552,8 @@ def tarjeta_vista(p: dict, t: str, n: int, perfil: dict, nueva: bool) -> dict:
             "escribir": _respuesta(perfil, t), "respuestas": vocab.respuestas(p, t, n),
             # в примере с пропуском артикль уже стоит перед ___, иначе панель пишет его перед полем ввода
             "articulo": textin.articulo(p["es"]) if t == "prod" and "___" not in c["ejemplo"] else None,
-            "forma": vocab.etiqueta(p["forma"]) if p.get("forma") else None, "nota": p.get("nota")}
+            "forma": vocab.etiqueta(p["forma"]) if p.get("forma") else None, "nota": p.get("nota"),
+            "traduccion": ", ".join(p["ru"]) if t == "gen" else None}
 
 
 def api_estado(srv: Servidor, _q) -> tuple[int, dict]:

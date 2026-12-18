@@ -1,5 +1,6 @@
 import re, unicodedata
 import pytest
+from tutorlib import textin
 from tutorlib.textin import Invalid, completar, dup_key, hueco, field, ru_key, search_key, slug
 def nfd(s): return unicodedata.normalize("NFD", s)
 def test_field_accepts(cfg):
@@ -63,3 +64,9 @@ def test_completar_forma_en_llaves():
     assert completar("{Llevo} dos años estudiando español.", "llevar + tiempo + gerundio") == \
         "Llevo dos años estudiando español."
     assert hueco("{Llevo} dos años estudiando español.") == "___ dos años estudiando español."
+
+
+def test_genero_y_sin_articulo():
+    assert [textin.genero(x) for x in ("El día", "la mano", "el/la estudiante", "los ojos", "una casa", "mapa")] == \
+        ["el", "la", None, None, None, None]
+    assert [textin.sin_articulo(x) for x in ("el mapa (m.)", "la mano", "mapa")] == ["mapa", "mano", "mapa"]

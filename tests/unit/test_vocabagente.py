@@ -295,6 +295,39 @@ def test_pausa(poner_palabras, run, ctx, cola_de):
     assert sorted(i for i, _, _ in cola_de()) == [1, 2]
 
 
+def test_genero(poner_palabras, run, ctx, cola_de, rev):
+    from tutorlib import servidor
+    ctx.clock = lambda: H
+    poner_palabras({"es": "el mapa", "ru": ["карта"], "ejemplo": "Dobla el ___."}, {"es": "el/la estudiante", "ru": ["студент"]},
+                   {"es": "los ojos", "ru": ["глаза"]})
+    for ref in ("2", "3"):   # оба рода и множественное число - не карточка рода
+        assert run("vocab", "genero", ref)[0] != 0
+    rev(1, "ok")
+    assert run("resultado", "indefinido", "fallo", "--error", "concordancia", "--palabra", "1")[0] == 0   # rec - на сейчас
+    assert run("vocab", "genero", "mapa") == (0, "el mapa (id 1): карточка рода открыта, придет в ближайший повтор\n")
+    assert memoria.tarjetas(pal(ctx)) == ("rec", "gen")
+    assert 1 not in [i for i, _, _ in cola_de()]   # сегодня слово уже было: одна карточка слова в день
+    ctx.clock = lambda: H + timedelta(days=1)
+    assert cola_de()[0] == (1, "gen", True)   # вне лимита новых, первой
+    v = servidor.tarjeta_vista(pal(ctx), "gen", 0, {"respuesta": "escribir"}, True)
+    assert (v["frente"], v["reverso"], v["respuestas"], v["escribir"], v["traduccion"], v["ejemplo"]) == \
+        ("mapa", "el mapa", ["el"], False, "карта", "Dobla el mapa.")
+    rev(1, "ok", "gen")
+    assert run("resultado", "indefinido", "fallo", "--error", "lexico", "--palabra", "1")[0] == 0
+    assert store.load(ctx).vocab["repasos"][-1]["tarjeta"] == "rec"   # ошибка в упражнении - не о роде
+    due = pal(ctx)["fsrs_gen"]["due"]
+    assert run("vocab", "genero", "1")[1].startswith("el mapa (id 1): карточка рода придет в ближайший повтор")
+    assert pal(ctx)["fsrs_gen"]["due"] == "2026-12-12T10:00:00+00:00" < due   # срок - сейчас, оценки FSRS нет
+    assert run("vocab", "genero", "1", "--quitar")[0] == 0 and memoria.tarjetas(pal(ctx)) == ("rec",)
+
+
+def test_genero_anki(poner_palabras, run, ctx):
+    poner_palabras({"es": "el mapa", "ru": ["карта"]})
+    store.write_cycle(ctx, lambda d: d.state["perfil"].update(vocab_modo="anki"))
+    code, out = run("vocab", "genero", "1")
+    assert code != 0 and "режиме Anki" in out and not pal(ctx).get("genero")
+
+
 def test_consulta_con_guion_llega_a_la_busqueda(mundo, run):   # «-mente» - текст запроса, а не опция (код 10)
     assert run("vocab", "buscar", "-mente", "--limite", "3")[0] == 0
     assert run("vocab", "para_ejercicio", "-mente", "-n", "3")[0] == 0

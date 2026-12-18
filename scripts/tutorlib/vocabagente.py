@@ -14,7 +14,7 @@ from tutorlib.codigos import BAD_CALL, REFUSED, TutorError
 BUSCAR_EJEMPLO = "tutor vocab buscar 'tag:verbo es:debil nivel:a2 comida'"
 GRUPOS = ("tag", "et", "campo", "categoria")
 SIN_GRUPO = {"tag": "без тега", "et": "без своего тега", "campo": "без темы", "categoria": "без части речи"}
-NOMBRE = {"rec": "ES-RU", "prod": "RU-ES"}
+NOMBRE = {"rec": "ES-RU", "prod": "RU-ES", "gen": "род"}
 GRUPOS_MAX = 12
 PARA_MAX = 30
 CONFUSION_MIN = 2   # путаница - не меньше стольких неверных вводов одного слова вместо другого
@@ -178,7 +178,7 @@ def cmd_analisis(ctx, args, _stdin):
     brecha = []
     for w in ws:
         p, a = w["p"], w["a"]
-        if p.get("forma") or len(memoria.tarjetas(p)) < 2:
+        if p.get("forma") or "prod" not in memoria.tarjetas(p):
             continue
         rec = a["tarjetas"]["rec"]
         m = w["rec"]["prod"][-cfg.VENTANA_DEBIL:]
@@ -446,6 +446,17 @@ def cmd_pausa(ctx, args, _stdin):
     return 0
 
 
+def cmd_genero(ctx, args, _stdin):
+    def mutate(d):
+        if store.is_anki(d.state["perfil"]):
+            raise TutorError(REFUSED, "в режиме Anki карточки рода нет: она есть только в карточках панели")
+        p = _una(ctx, d, " ".join(args.ref))
+        return p["id"], p["es"], vocab.poner_genero(p, not args.quitar, ctx.clock())
+    (pid, es, msg), marks = store.write_cycle(ctx, mutate)
+    print("\n".join([f"{es} (id {pid}): {msg}", *marks]), file=ctx.out)
+    return 0
+
+
 def setup(g):
     b = g.add_parser("buscar")
     b.add_argument("consulta", nargs="*")
@@ -472,3 +483,7 @@ def setup(g):
     s.add_argument("ref", nargs="+")
     s.add_argument("--quitar", action="store_true")
     s.set_defaults(_func=cmd_pausa)
+    r = g.add_parser("genero")
+    r.add_argument("ref", nargs="+")
+    r.add_argument("--quitar", action="store_true")
+    r.set_defaults(_func=cmd_genero)
