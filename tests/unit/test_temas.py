@@ -1,3 +1,4 @@
+import copy
 import dataclasses
 from datetime import datetime, timedelta, timezone
 from dataclasses import replace
@@ -249,3 +250,17 @@ def test_dominado_serie_en_un_dia(add):   # серия блоков: три ве
     s = st()
     assert [add(s, 'presente', 'ok', t) for t in (D10, D10, D10, '2026-12-17T10:00:00Z')][-1] == 'practicando'
     assert add(s, 'presente', 'ok', '2026-12-18T10:00:00Z') == 'dominado'   # третий день
+
+
+def test_falta_dominado(add, ctx):   # подсказка «до уверенно» называет ровно то, чего не хватает recompute
+    falta = lambda s: temas.falta_dominado(s['temas']['presente'], ctx.cfg, ctx.tz, NOW)
+    s = st()
+    assert [add(s, 'presente', r) for r in ('pista', 'pista', 'ok')][-1] == 'practicando'
+    assert falta(s) == 'до уверенно: верных блоков еще 3, дней с верным блоком еще 2, последний верный не раньше 18.12 11:00'
+    s = st()
+    assert [add(s, 'presente', 'ok', f'2026-12-{d:02d}T10:00:00Z') for d in (8, 9, 10, 11)][-1] == 'practicando'
+    assert falta(s) == 'до уверенно: последний верный не раньше 15.12 11:00'   # не хватает только недели
+    s2 = copy.deepcopy(s)
+    assert add(s2, 'presente', 'ok', '2026-12-15T09:59:00Z') == 'practicando'   # минутой раньше - еще нет
+    assert add(s, 'presente', 'ok', '2026-12-15T10:00:00Z') == 'dominado'       # в названный срок - уверенно
+    assert falta(s) is None and temas.falta_dominado({'estado': 'visto', 'res': []}, ctx.cfg, ctx.tz, NOW) is None
