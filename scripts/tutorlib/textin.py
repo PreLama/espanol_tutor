@@ -128,6 +128,15 @@ def variantes_articulo(s: str) -> list[str]:
     return [f"{a} {s[m.end():]}" for a in re.split(r"\s*/\s*", m.group().strip())]
 
 
+def articulo(es: str) -> str | None:
+    """Артикль в начале слова («el», «el/la»), если после него есть само слово; иначе None."""
+    s = es.strip()
+    if m := _ART_PAR_INICIO.match(s):
+        return m.group().strip()
+    w = s.split()
+    return w[0] if len(w) > 1 and w[0].casefold() in ARTICLES else None
+
+
 def _art(s: str) -> tuple[str | None, str]:
     w = s.split(" ", 1)
     return (w[0], w[1]) if len(w) == 2 and w[0] in ARTICLES else (None, s)

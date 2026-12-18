@@ -41,7 +41,7 @@ const NOTAS = [["fallo", "Не помню", "1"], ["pista", "С трудом", "
 const VEREDICTO = {exacto: "Верно", tilde: "Верно, но с ошибкой в тильде", articulo: "Артикль или род не тот",
   casi: "Почти: одна буква", no: "Неверно"};
 const LETRAS = ["á", "é", "í", "ó", "ú", "ü", "ñ", "¿", "¡"];
-const R = {cola: [], i: 0, fase: null, t0: 0, ocupado: false, hechas: [], tope: 3, resp: null, fin: false, nuevas: 0,
+const R = {cola: [], i: 0, fase: null, t0: 0, ocupado: false, hechas: [], tope: 3, sug: 2, resp: null, fin: false, nuevas: 0,
   reparto: 0};
 const repaso = $("repaso");
 const RM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -82,13 +82,14 @@ function armar() {
     if (e.key === "Enter" && !e.isComposing && !UI.resp.readOnly) { e.preventDefault(); comprobar(); }
   });
   UI.rotulo = el("label", {class: "cap", for: "r-resp"});
+  UI.art = el("span", {class: "pre", lang: "es"});
   UI.letras = el("div", {class: "tl", role: "group", "aria-label": "Буквы с тильдой"},
     ...LETRAS.map((x) => el("button", {type: "button", class: "btn", lang: "es", text: x, onclick: () => {
       if (UI.resp.readOnly) return;
       UI.resp.setRangeText(x, UI.resp.selectionStart, UI.resp.selectionEnd, "end");
       UI.resp.focus();
     }})));
-  juego("escribir", el("div", {class: "typ"}, el("div", {class: "fld"}, UI.rotulo, el("div", {class: "field"}, UI.resp)),
+  juego("escribir", el("div", {class: "typ"}, el("div", {class: "fld"}, UI.rotulo, el("div", {class: "field"}, UI.art, UI.resp)),
     boton("Проверить", "Enter", comprobar, {class: "btn prim"}), deshacerBoton()), UI.letras);
   juego("vacio", el("div", {class: "brow"}, deshacerBoton()));
   // высота вердикта сдвигает оценки вниз внутри уже занятого места
@@ -106,7 +107,7 @@ function fase(f) {
   }
   for (const b of UI.z) b.disabled = !R.hechas.length;
   // очередь кончилась - фокус на столе, не на «Отменить»: лишний пробел по привычке не отменит последний ответ; Z работает
-  enfocar(f === "escribir" ? UI.resp : f === "frente" ? UI.ver : f ? UI.notas[f === "propuesta" ? R.tope : 2] : repaso);
+  enfocar(f === "escribir" ? UI.resp : f === "frente" ? UI.ver : f ? UI.notas[R.sug] : repaso);
 }
 
 // лицо карты: угловые индексы (вид карточки и язык лица), слово, пример
@@ -226,23 +227,26 @@ function mostrar(desde) {
     UI.resp.lang = c.tarjeta === "rec" ? "ru" : "es";
     UI.rotulo.textContent = c.tarjeta === "rec" ? "Перевод" : "Слово по-испански";
     UI.letras.classList.toggle("off", c.tarjeta === "rec");
+    UI.art.textContent = c.articulo || "";
+    UI.art.hidden = !c.articulo;
   }
   repartir(c, desde);
   fase(c.escribir ? "escribir" : "frente");
 }
 
-function notas(tope, propuesta) {   // tope - индекс предложенной оценки: выше нее ученик не ставит
+function notas(tope, sug = 2) {   // tope - выше этой оценки ученик не ставит, sug - предложенная (Enter)
   R.tope = tope;
+  R.sug = sug;
   UI.notas.forEach((b, i) => {
     b.disabled = i > tope;
-    b.classList.toggle("prim", i === (propuesta ? tope : 2));
+    b.classList.toggle("prim", i === sug);
   });
 }
 
 function revelar() {
   if (R.fase !== "frente") return;
   voltear(true);
-  notas(3, false);
+  notas(3);
   fase("reverso");
 }
 
@@ -252,13 +256,14 @@ async function comprobar() {
   R.ocupado = true;
   try {
     const v = await api("/api/comprobar", {pid: c.pid, tarjeta: c.tarjeta, resp: inp.value, n: c.n});
-    R.resp = inp.value;
+    const lengua = c.tarjeta === "rec" ? "ru" : "es", dicho = inp.value.trim() && [c.articulo, inp.value.trim()].filter(Boolean).join(" ");
+    R.resp = dicho || inp.value;
     inp.readOnly = true;
-    const lengua = c.tarjeta === "rec" ? "ru" : "es", dicho = inp.value.trim();
     estado(VEREDICTO[v.veredicto], ...(v.veredicto === "exacto" ? [] : [". Твой ответ: ", dicho ? enLengua(dicho, lengua) : "пусто",
       ", верно: ", enLengua(v.respuestas.join(", "), lengua)]));
     voltear(true);
-    notas(NOTAS.findIndex(([r]) => r === v.propuesta), true);
+    const s = NOTAS.findIndex(([r]) => r === v.propuesta);
+    notas(v.veredicto === "exacto" ? 3 : s, s);   // точный ответ можно оценить и «Легко», остальные - не выше предложенной
     fase("propuesta");
   } catch (e) {
     estado(e.linea || "Ответ не проверен: связь с репетитором прервалась");
@@ -357,7 +362,7 @@ if (repaso) {
     const n = /^(Digit|Numpad)([1-4])$/.exec(e.code);
     if (enter && R.fase === "frente") revelar();
     else if (enter && R.fase === "reverso") calificar("ok");
-    else if (enter && R.fase === "propuesta") calificar(NOTAS[R.tope][0]);
+    else if (enter && R.fase === "propuesta") calificar(NOTAS[R.sug][0]);
     else if (n && (R.fase === "reverso" || R.fase === "propuesta")) calificar(NOTAS[n[2] - 1][0]);
     else if (e.code === "KeyZ") deshacer();
     else return;

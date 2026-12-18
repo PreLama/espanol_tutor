@@ -359,6 +359,7 @@ body:has(#tab-tarjetas:checked) main{flex:1;min-height:0;display:flex;flex-direc
 .field input{border:0;background:var(--tile);color:var(--text);font-family:inherit;font-size:var(--fs-m);width:100%;outline:none}
 .field:focus-within{outline:2px solid var(--action);outline-offset:2px}
 .field input:read-only{color:var(--text2)}
+.field .pre{color:var(--text2);font-size:var(--fs-m);margin-right:6px;white-space:nowrap}
 .tl{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .tl.off{visibility:hidden}
 .tl .btn{width:32px;height:32px;padding:0;font-size:var(--fs-m)}

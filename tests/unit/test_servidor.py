@@ -350,12 +350,17 @@ def test_escribir_perfil_respuesta(ctx):
          "forma": {"inf": "tener", "tiempo": "indefinido", "persona": "ellos"}}
     v = servidor.tarjeta_vista(f, "prod", 0, {}, False)
     assert (v["tipo"], v["escribir"], v["respuestas"], v["forma"]) == ("ФОРМА", True, ["tuvieron"], f["ru"][0])
+    # артикль у поля - только без пропуска в примере: в примере он уже стоит перед ___
+    art = lambda es, ej: servidor.tarjeta_vista({**p, "es": es, "ejemplos": ej}, "prod", 0, {}, False)["articulo"]
+    assert (art("el billete", ["Compré el {billete}."]), art("el billete", []), art("el/la estudiante", []),
+            art("acostarse", []), art("un poco de", [])) == (None, "el", "el/la", None, "un")
+    assert servidor.tarjeta_vista({**p, "ejemplos": []}, "rec", 0, {}, False)["articulo"] is None
 
 
 def test_comprobar(srv, ctx):
     sesion = entrar(srv)
     store.write_cycle(ctx, lambda d: d.vocab["palabras"][0].update(ejemplos=["Compré el {billete} ayer."], prod_abierta=True))
-    casos = {"el billete": "exacto", "billete": "articulo", "la billete": "articulo", "el bíllete": "tilde",
+    casos = {"el billete": "exacto", "billete": "exacto", "  billete ": "exacto", " el billete\t": "exacto", "la billete": "articulo", "el bíllete": "tilde",
              "el bilete": "casi", "el perro": "no", "": "no", "El Billete.": "exacto"}
     for resp, v in casos.items():
         st, b, _ = pedir(srv, "POST", "/api/comprobar", {"pid": 1, "tarjeta": "prod", "resp": resp, "n": 0}, cookie=sesion)

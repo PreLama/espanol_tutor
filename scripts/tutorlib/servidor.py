@@ -61,7 +61,7 @@ SESIONES_MAX = 32
 CLAVE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 PALABRA = re.compile(r"/api/palabra/([1-9][0-9]{0,8})")
 IR = re.compile(r"repaso|palabras|palabra:[1-9][0-9]{0,8}|buscar:.+", re.S)
-PROPUESTA = {"exacto": "ok", "tilde": "pista"}   # остальные вердикты - fallo; ученик может только понизить
+PROPUESTA = {"exacto": "ok", "tilde": "pista"}   # остальные вердикты - fallo; повысить можно только точный ответ, до «Легко»
 TIPO = {"rec": "ES-RU", "prod": "RU-ES"}
 
 ANKI = "в режиме Anki слова повторяются в Anki: открой Anki"
@@ -548,6 +548,8 @@ def tarjeta_vista(p: dict, t: str, n: int, perfil: dict, nueva: bool) -> dict:
     return {"pid": p["id"], "tarjeta": t, "tipo": "ФОРМА" if p.get("forma") else TIPO[t], "nueva": nueva,
             "frente": c["pregunta"], "reverso": c["respuesta"], "ejemplo": c["ejemplo"], "n": n,
             "escribir": _respuesta(perfil, t), "respuestas": vocab.respuestas(p, t, n),
+            # в примере с пропуском артикль уже стоит перед ___, иначе панель пишет его перед полем ввода
+            "articulo": textin.articulo(p["es"]) if t == "prod" and "___" not in c["ejemplo"] else None,
             "forma": vocab.etiqueta(p["forma"]) if p.get("forma") else None, "nota": p.get("nota")}
 
 
@@ -640,6 +642,8 @@ def api_comprobar(srv: Servidor, b: dict) -> tuple[int, dict]:
     n = b["n"] if "n" in b else len(d.vocab["repasos"])   # n из карточки: после оценки строк больше, пример был другой
     esperadas = vocab.respuestas(p, t, _int(n, "n", 0, ENTERO_MAX))
     v = textin.veredicto(resp, esperadas)
+    if t == "prod" and (a := textin.articulo(p["es"])) and resp.strip():   # артикль дан на карточке: слово без него верно
+        v = min(v, textin.veredicto(f"{a} {resp}", esperadas), key=textin.VEREDICTOS.index)
     return 200, {"veredicto": v, "propuesta": PROPUESTA.get(v, "fallo"), "respuestas": esperadas}
 
 
