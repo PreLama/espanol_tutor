@@ -16,6 +16,7 @@ jobs:
       ESPANOL_CARPETA: C:\clases de prueba
     steps:
       - uses: actions/checkout@v4
+      # PowerShell 5.1 читает скрипт шага без BOM как ANSI: внутри run только ASCII
       - name: Установка и повторный запуск в Windows PowerShell 5.1
         shell: powershell
         run: |
@@ -23,10 +24,10 @@ jobs:
           foreach ($vez in 1, 2) {
             $salida = Get-Content -Raw -Encoding UTF8 instalar.ps1 | Invoke-Expression | Out-String
             Write-Host $salida
-            if ($LASTEXITCODE -ne 0) { throw "установка $vez закончилась с кодом $LASTEXITCODE" }
+            if ($LASTEXITCODE -ne 0) { throw "install $vez exited with code $LASTEXITCODE" }
           }
-          if (-not (Test-Path "$env:ESPANOL_CARPETA\CLAUDE.md")) { throw 'установка не дошла до конца' }
-          if (-not (Select-String -Quiet 'espanol@espanol' "$env:ESPANOL_CARPETA\.claude\settings.local.json")) { throw 'плагин не включен' }
+          if (-not (Test-Path "$env:ESPANOL_CARPETA\CLAUDE.md")) { throw 'install did not finish' }
+          if (-not (Select-String -Quiet 'espanol@espanol' "$env:ESPANOL_CARPETA\.claude\settings.local.json")) { throw 'plugin not enabled' }
       - name: Команды tutor в Git Bash
         shell: bash
         run: |
@@ -45,7 +46,7 @@ jobs:
           tzutil /s "Romance Standard Time"
           $env:PYTHONPATH = "scripts"
           & "$env:USERPROFILE\.local\bin\uv.exe" run --no-project --python 3.12 python -c "from datetime import datetime as D, timezone as T; from tutorlib.ctx import local_tz; z = local_tz({}); print([D(2026, m, 1, tzinfo=T.utc).astimezone(z).hour for m in (1, 7)]); assert [D(2026, m, 1, tzinfo=T.utc).astimezone(z).hour for m in (1, 7)] == [1, 2]"
-          if ($LASTEXITCODE -ne 0) { throw 'пояс' }
+          if ($LASTEXITCODE -ne 0) { throw 'time zone' }
       - name: Сервер MCP для Codex
         shell: bash
         env:
